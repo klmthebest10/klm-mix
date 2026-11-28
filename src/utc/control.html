@@ -487,6 +487,9 @@ function renderAir(){
 
 const opt = (list,cur) => list.map(o=>`<option value="${o.id}" ${o.id===cur?'selected':''}>${esc(o.n)}</option>`).join('');
 const chips = (k,list,cur) => `<div class="chips">${list.map(o=>`<button class="chip ${o.id===cur?'act':''}" data-set="${k}" data-v="${o.id}">${esc(o.n)}</button>`).join('')}</div>`;
+// di dalam KLM (panel lengkap): judul daftar, tombol sebelumnya/berikutnya/sembunyikan & keterangan yang sudah ada di tempat lain disembunyikan
+const EMB = () => document.documentElement.classList.contains('klm-embed');
+const AH = (k,v,push) => `<label class="mini${push?' push':''}">Auto-hide <select data-k="${k}.autoHide" data-num>${[0,5,8,10,15,20,30,60].map(x=>`<option value="${x}" ${Number(v)===x?'selected':''}>${x?x+' detik':'Mati'}</option>`).join('')}</select></label>`;
 const seg = (k,list,cur,num) => `<div class="seg">${list.map(o=>`<button class="${String(o[0])===String(cur)?'act':''}" data-set="${k}" data-v="${o[0]}" ${num?'data-num':''}>${o[1]}</button>`).join('')}</div>`;
 const rng = (k,label,min,max,step,val,unit='') => `<label class="fld rg"><span>${label} <b>${val}${unit}</b></span><input type="range" data-k="${k}" data-num data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
 const ck = (k,label,val) => `<label class="ck"><input type="checkbox" data-k="${k}" ${val?'checked':''}> ${label}</label>`;
@@ -574,6 +577,11 @@ function pLT(){
       <button class="take" data-act="take" data-l="lt" data-id="${it.id}">${on?'■ SEMBUNYIKAN':'▶ TAMPILKAN'}</button>
     </div>`;
   }).join('') || '<div class="hint">Belum ada lower third. Tambahkan di bawah.</div>';
+  if (EMB()) return `
+  <div class="box">
+    <div class="bar" style="margin-bottom:10px">${seg('lt.multi',[[0,'Satu per satu (switch)'],[1,'Banyak sekaligus']],c.multi?1:0,true)}${AH('lt',c.autoHide)}</div>
+    ${c.multi?'<div class="hint" style="margin-bottom:10px">Tiap lower third punya tombol TAMPILKAN & posisi sendiri, jadi bisa tampil bersamaan di tempat berbeda. Bisa juga digeser langsung di Preview.</div>':''}
+    <div class="list${c.items.length>1?' two':''}">${items}</div>` + ltTail(c,E) + ltStyle(c,E);
   return `
   <div class="box">
     <h3>Daftar Lower Third <span class="hint">(${c.items.length})</span></h3>
@@ -584,9 +592,12 @@ function pLT(){
       ${c.multi?'':`<button data-act="prev" data-l="lt">◀ Sebelumnya</button>
       <button data-act="next" data-l="lt">Berikutnya ▶</button>`}
       <button class="btn-red" data-act="hide" data-l="lt">Sembunyikan LT</button>
-      <label class="mini">Auto-hide <select data-k="lt.autoHide" data-num>${[0,5,8,10,15,20,30,60].map(v=>`<option value="${v}" ${Number(c.autoHide)===v?'selected':''}>${v?v+' detik':'Mati'}</option>`).join('')}</select></label>
+      ${AH('lt',c.autoHide)}
     </div>
-    <div class="list">${items}</div>
+    <div class="list">${items}</div>` + ltTail(c,E) + ltStyle(c,E);
+}
+function ltTail(c,E){
+  return `
     <div class="bar" style="margin-top:10px">
       <button data-act="add" data-l="lt">+ Tambah Lower Third</button>
       <button data-act="bulk">${ui.bulk?'Tutup':'+ Tambah banyak sekaligus'}</button>
@@ -594,7 +605,10 @@ function pLT(){
     ${ui.bulk?`<div style="margin-top:10px"><textarea id="bulkTxt" rows="5" placeholder="Satu orang per baris, format:  Nama | Jabatan | Baris tambahan&#10;Contoh:&#10;Ustadz Hasan | Penceramah&#10;H. Ali | Ketua Panitia | Takmir Masjid"></textarea>
       <div class="bar" style="margin-top:8px"><button data-act="bulkAdd">Tambahkan semua</button></div></div>`:''}
     <datalist id="roles">${E.roles.map(r=>`<option value="${esc(r)}">`).join('')}</datalist>
-  </div>
+  </div>`;
+}
+function ltStyle(c,E){
+  return `
   <div class="box">
     <h3>Gaya Lower Third — ${esc(E.n)}</h3>
     <h4>Model layout (3D modern)</h4>${chips('lt.layout',K.LT_LAYOUTS,c.layout)}
@@ -648,11 +662,11 @@ function pTT(){
   }).join('') || '<div class="hint">Belum ada title.</div>';
   return `
   <div class="box">
-    <h3>Daftar Title <span class="hint">(${c.items.length})</span></h3>
+    ${EMB() ? '' : `<h3>Daftar Title <span class="hint">(${c.items.length})</span></h3>
     <div class="bar" style="margin-bottom:10px">
       <button data-act="prev" data-l="tt">◀ Sebelumnya</button><button data-act="next" data-l="tt">Berikutnya ▶</button>
       <button class="btn-red" data-act="hide" data-l="tt">Sembunyikan Title</button>
-    </div>
+    </div>`}
     <div class="list">${items}</div>
     <div class="bar" style="margin-top:10px"><button data-act="add" data-l="tt">+ Tambah Title</button></div>
   </div>
@@ -697,14 +711,14 @@ function pLoc(){
   const posX = (c.pos||'tr')[1]==='c';
   return `
   <div class="box">
-    <h3>Daftar Title Lokasi <span class="hint">(${c.items.length})</span></h3>
+    ${EMB() ? '' : `<h3>Daftar Title Lokasi <span class="hint">(${c.items.length})</span></h3>
     <div class="bar" style="margin-bottom:10px">
       <button data-act="prev" data-l="loc">◀ Sebelumnya</button><button data-act="next" data-l="loc">Berikutnya ▶</button>
       <button class="btn-red" data-act="hide" data-l="loc">Sembunyikan Lokasi</button>
-      <label class="mini">Auto-hide <select data-k="loc.autoHide" data-num>${[0,5,8,10,15,20,30,60].map(v=>`<option value="${v}" ${Number(c.autoHide)===v?'selected':''}>${v?v+' detik':'Mati'}</option>`).join('')}</select></label>
-    </div>
+      ${AH('loc',c.autoHide)}
+    </div>`}
     <div class="list">${items}</div>
-    <div class="bar" style="margin-top:10px"><button data-act="add" data-l="loc">+ Tambah Title Lokasi</button></div>
+    <div class="bar" style="margin-top:10px"><button data-act="add" data-l="loc">+ Tambah Title Lokasi</button>${EMB() ? AH('loc',c.autoHide,true) : ''}</div>
     <datalist id="loccaps">${['LOKASI','LIVE DARI','TEMPAT ACARA','BERTEMPAT DI','LANGSUNG DARI','VENUE'].map(r=>`<option value="${r}">`).join('')}</datalist>
   </div>
   <div class="box">
@@ -758,17 +772,17 @@ function pSoc(){
   const posX = (c.pos||'br')[1]==='c';
   return `
   <div class="box">
-    <h3>Daftar Akun Sosial Media <span class="hint">(${c.items.length})</span></h3>
-    <h4>Cara tampil</h4>
-    <div class="bar" style="margin-bottom:8px">${seg('soc.mode',[['single','Satu akun (switch)'],['row','Semua sekaligus'],['cycle','Bergantian otomatis']],c.mode)}</div>
+    ${EMB() ? '' : `<h3>Daftar Akun Sosial Media <span class="hint">(${c.items.length})</span></h3>
+    <h4>Cara tampil</h4>`}
+    <div class="bar" style="margin-bottom:8px">${seg('soc.mode',[['single','Satu akun (switch)'],['row','Semua sekaligus'],['cycle','Bergantian otomatis']],c.mode)}${EMB() ? AH('soc',c.autoHide) : ''}</div>
     ${c.mode==='row' ? `<div class="bar" style="margin-bottom:8px">${seg('soc.dir',[['row','Berderet mendatar'],['col','Bersusun ke bawah']],c.dir)}</div>` : ''}
     ${c.mode==='cycle' ? `<div style="max-width:360px;margin-bottom:8px">${rng('soc.cycle','Ganti akun tiap',2,20,1,c.cycle,' detik')}</div>` : ''}
-    <div class="bar" style="margin:6px 0 10px">
+    ${EMB() ? (single ? `<div class="bar" style="margin:6px 0 10px"><button data-act="prev" data-l="soc">◀ Sebelumnya</button><button data-act="next" data-l="soc">Berikutnya ▶</button></div>` : '') : `<div class="bar" style="margin:6px 0 10px">
       ${single ? `<button data-act="prev" data-l="soc">◀ Sebelumnya</button><button data-act="next" data-l="soc">Berikutnya ▶</button>` : ''}
       <button class="btn-red" data-act="hide" data-l="soc">Sembunyikan Sosmed</button>
-      <label class="mini">Auto-hide <select data-k="soc.autoHide" data-num>${[0,5,8,10,15,20,30,60].map(v=>`<option value="${v}" ${Number(c.autoHide)===v?'selected':''}>${v?v+' detik':'Mati'}</option>`).join('')}</select></label>
-    </div>
-    <div class="list">${items}</div>
+      ${AH('soc',c.autoHide)}
+    </div>`}
+    <div class="list${EMB() && c.items.length>1?' two':''}">${items}</div>
     <div class="bar" style="margin-top:10px"><button data-act="add" data-l="soc">+ Tambah Akun</button><button data-act="upload">⬆ Upload logo platform</button></div>
     <div class="hint" style="margin-top:8px">Ikon bawaan adalah ikon 3D generik per jenis platform. Untuk memakai logo resmi platform, upload file logonya lalu pilih di kolom "Ikon / logo" tiap akun.</div>
   </div>
@@ -832,7 +846,7 @@ function pOC(){
       ${rng(P+'volume','Volume',0,100,1,c.volume,'%')}
     </div>
     <div class="bar" style="margin-top:10px">${seg(P+'fit',[['cover','Penuhi layar'],['contain','Utuh (ada garis hitam)']],c.fit)}</div>`;
-  return `
+  return `${EMB() ? '' : `
   <div class="box">
     <h3>Tayangkan Opening / Closing</h3>
     <div class="ocbig">
@@ -842,7 +856,7 @@ function pOC(){
     </div>
     <div class="hint" style="margin-top:10px;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tx)">${ocStatus()}</div>
     <div class="hint" style="margin-top:6px">Saat opening / closing tampil, lower third, title, running text, logo & lokasi yang sedang tampil tertutup sementara (status ON-nya tetap tersimpan).</div>
-  </div>
+  </div>`}
   <div class="box">
     <h3>Pengaturan</h3>
     <div class="seg" style="margin-bottom:12px"><button class="${k==='opening'?'act':''}" data-act="ocKind" data-v="opening">OPENING</button><button class="${k==='closing'?'act':''}" data-act="ocKind" data-v="closing">CLOSING</button></div>
@@ -851,8 +865,8 @@ function pOC(){
     ${isV ? vid : gfx}
     <h4>Setelah selesai</h4>
     ${k==='opening' ? `<div class="bar">${ck(P+'autoOff','Otomatis OFF — grafis yang sedang hidup tampil kembali',c.autoOff!==false)}</div>
-      <div class="hint" style="margin-top:4px">Jika tidak dicentang: opening tetap di layar sampai ditekan <b>OFF</b>.</div>`
-      : `<div class="hint" style="font-size:13px;color:var(--tx)">Closing selesai → layar <b>hitam</b> sampai ditekan <b>OFF</b>.</div>`}
+      <div class="hint" style="margin-top:4px">Jika tidak dicentang: opening tetap di layar sampai ${EMB()?'tombol <b>OPENING</b> ditekan lagi':'ditekan <b>OFF</b>'}.</div>`
+      : `<div class="hint" style="font-size:13px;color:var(--tx)">Closing selesai → layar <b>hitam</b> sampai ${EMB()?'tombol <b>CLOSING</b> ditekan lagi':'ditekan <b>OFF</b>'}.</div>`}
     <div class="bar" style="margin-top:14px"><button data-act="replay">▶ Uji ${k} di Preview</button></div>
   </div>`;
 }
@@ -894,11 +908,11 @@ function pTK(){
     </div>`).join('');
   return `
   <div class="box">
-    <h3>Running Text</h3>
+    ${EMB() ? '' : `<h3>Running Text</h3>
     <div class="bar" style="margin-bottom:12px">
       <button class="take" style="min-width:200px;padding:12px" data-act="toggle" data-l="tk">${c.visible?'■ SEMBUNYIKAN RUNNING TEXT':'▶ TAMPILKAN RUNNING TEXT'}</button>
       <span class="hint">Centang = pesan ikut berjalan. Tiap pesan punya judul & boleh banyak baris. Bisa diedit saat tayang.</span>
-    </div>
+    </div>`}
     <div class="list">${items}</div>
     <div class="bar" style="margin-top:10px"><button data-act="add" data-l="tk">+ Tambah pesan</button></div>
   </div>

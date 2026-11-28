@@ -57,7 +57,7 @@ html.klm-embed header { display: none; }
    (baris atas hanya memakan ruang editor yang memang bisa digulir) → tidak ada tombol yang terpotong */
 html.klm-embed .klmslot { grid-area: bar; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 html:not(.klm-embed) .klmslot { display: none; }
-html.klm-embed main { grid-template-columns: 184px minmax(0, 1fr) clamp(300px, 23vw, 400px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "tabs bar mon" "tabs panel mon"; gap: 8px 10px; padding: 10px; height: 100vh; align-items: stretch; }
+html.klm-embed main { grid-template-columns: 184px minmax(0, 1fr) clamp(300px, 23vw, 400px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "tabs panel mon"; gap: 8px 10px; padding: 10px; height: 100vh; align-items: stretch; }
 html.klm-embed main > section:last-child { display: contents; }
 /* kolom kanan: saklar grafis + OPENING/CLOSING di atas, pratinjau grafis UTC di bawah (mengecil mengikuti sisa tinggi) */
 html.klm-embed .mon { grid-area: mon; position: static; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden auto; padding-right: 2px; }
@@ -122,3 +122,13 @@ html.klm-embed .toast { bottom: 18px; }
   html.klm-embed .tabs button { padding: 1px 0; }
   html.klm-embed .tabs .tgrp { margin: 1px 6px; }
 }
+
+/* di dalam KLM: tombol "KLM — ON AIR" & "UTC Acara ON AIR" tidak ditampilkan (ON AIR sudah ada di bilah bawah KLM) */
+html.klm-embed .klmslot, html.klm-embed #klmb { display: none !important; }
+/* daftar lower third / akun sosmed lebih dari 1 → 2 kolom */
+html.klm-embed .list.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+html.klm-embed .list.two > .item { margin: 0; min-width: 0; }
+html.klm-embed .bar .mini.push { margin-left: auto; }
+html.klm-embed .list.two .item { grid-template-columns: minmax(0, 1fr); }
+html.klm-embed .list.two .ig { grid-template-columns: minmax(0, 1fr); }
+html.klm-embed .list.two .take { min-height: 38px; padding: 9px; }

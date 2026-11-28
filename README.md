@@ -140,6 +140,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.8
+Versi uji (beta, PC) — tab UTC Acara / UTC Score & panel lengkap dirapikan (berlaku di semua tata letak):
+- **Tab UTC Acara:** tanpa logo & judul (sudah ada di nama tab), tanpa tombol ON AIR (sudah ada di bilah bawah: tombol **UTC ACARA**), tanpa pilihan jenis acara, Semua OFF & Preset acara. Kiri: isian grafis (Lower Third, Title, Running Text, Lokasi, Sosial Media) berupa daftar lipat 1 baris; kanan: tombol **Panel lengkap** dan tombol grafis 3 kolom (Lower Third, Title, Running Text, Logo, Lokasi, Sosmed, Opening, Closing). Tombol Tampilkan di daftar hanya ada untuk Running Text.
+- **Tab UTC Score:** tanpa logo, judul, keterangan & tombol ON AIR (ON AIR lewat tombol **UTC SCORE** di bilah bawah).
+- **Panel lengkap UTC Acara (di dalam KLM):** tombol Semua OFF, UTC ACARA ON AIR dan KLM ON AIR dihapus. Lower Third: tanpa judul daftar, "Cara tampil", Sebelumnya/Berikutnya/Sembunyikan LT; Auto-hide sebaris dengan pilihan Satu per satu / Banyak sekaligus; daftar 2 kolom bila lebih dari 1. Title, Lokasi, Running Text, Sosial Media & Opening/Closing: judul daftar, tombol sebelumnya/berikutnya/sembunyikan & keterangan yang tidak perlu dihapus (Auto-hide Lokasi di samping "+ Tambah", Auto-hide Sosmed di baris "Bergantian otomatis", akun sosmed 2 kolom). Opening/Closing dinyalakan & dihentikan dari tombol OPENING / CLOSING di kolom kanan.
+- **Mode Program besar:** semua tab panel bawah (UTC Acara, UTC Score, KLMCAM, Audio, dll.) dipadatkan lagi — huruf, tombol & jarak lebih kecil; tombol kamera KLMCAM 1 baris dan pengaturannya 2 pasang per baris.
+
 ### Baru di v1.20.0-beta.7
 Versi uji (beta, PC):
 - **Menu tidak lagi tertutup monitor:** saat menu atas (Tata letak, Preset, Output, dll.), menu klik kanan atau dialog dibuka di atas monitor Preview / Program / kotak grid, gambar monitor langsung disembunyikan sementara sehingga menu terlihat utuh.

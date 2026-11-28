@@ -661,6 +661,9 @@ function smokeTest() {
       fs.writeFileSync(path.join(out, 'panel-samping-score.png'), (await (async () => { await js('KM.ui.utcPanel(false); KM.ui.dockTab("score")'); await wait(600); return mainWin.webContents.capturePage(); })()).toPNG());
       await js('KM.ui.dockTab("acara")'); await wait(600);
       fs.writeFileSync(path.join(out, 'panel-samping-acara.png'), (await mainWin.webContents.capturePage()).toPNG());
+      const dka = JSON.parse(await js(`JSON.stringify({ tombol: document.querySelectorAll('#dock-acara .acq .tg3 .tg').length, panel: !!document.querySelector('#dock-acara .acq .acpanel'), kepala: !!document.querySelector('#dock-acara .phead, #dock-score .phead'), onair: !!document.querySelector('#dock-acara .air, #dock-score .air') })`));
+      log('tab UTC Acara: ' + JSON.stringify(dka));
+      if (dka.tombol !== 8 || !dka.panel || dka.kepala || dka.onair) { fail++; log('GAGAL: susunan tab UTC Acara / Score'); }
       await js('KM.score.setOnAir(false)');
       // running text kembali ke halaman saat disembunyikan
       log('cmd ticker hide: ' + (await post('/utc/api/klm/cmd', { cmd: 'hide', target: 'ticker' })).slice(0, 40));
@@ -680,11 +683,11 @@ function smokeTest() {
         const out = (sel) => [...d.querySelectorAll(sel)].filter((e) => e.offsetParent).filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > w.innerHeight + 1 || r.right > w.innerWidth + 1 || r.top < 0; }).map((e) => e.textContent.trim().slice(0, 14));
         const tb = d.querySelector('#tabs');
         const pv = d.querySelector('#scrPvw').getBoundingClientRect(), vis = (q) => { const e = d.querySelector(q); return !!(e && e.offsetParent); };
-        return JSON.stringify({ embed: d.documentElement.classList.contains('klm-embed'), size: w.innerWidth + 'x' + w.innerHeight, air: out('#air button, #ocair button'), tabsScroll: tb ? tb.scrollHeight - tb.clientHeight : -1, pratinjauKanan: pv.left > w.innerWidth / 2 && pv.bottom <= w.innerHeight + 1 && pv.width > 100, daftarInput: vis('#istrip'), tombolOff: vis('.ocoff'), klmAtas: (() => { const k = d.querySelector('#klmb'); return !!(k && k.closest('#klmbSlot') && k.getBoundingClientRect().top < 60); })() });
+        return JSON.stringify({ embed: d.documentElement.classList.contains('klm-embed'), size: w.innerWidth + 'x' + w.innerHeight, air: out('#air button, #ocair button'), tabsScroll: tb ? tb.scrollHeight - tb.clientHeight : -1, pratinjauKanan: pv.left > w.innerWidth / 2 && pv.bottom <= w.innerHeight + 1 && pv.width > 100, daftarInput: vis('#istrip'), tombolOff: vis('.ocoff'), klmHilang: (() => { const k = d.querySelector('#klmb'); return !k || !k.offsetParent; })(), bersih: !/Daftar Lower Third|Sembunyikan LT|Cara tampil/.test((d.querySelector('#panel') || d.body).textContent) }); // ON AIR cukup di bilah bawah KLM
       } catch (e) { return JSON.stringify({ err: e.message }); } })()`));
       log('tata letak panel UTC Acara: ' + JSON.stringify(play));
       fs.writeFileSync(path.join(out, 'panel-acara.png'), (await mainWin.webContents.capturePage()).toPNG());
-      if (!play.embed || (play.air && play.air.length) || play.tabsScroll > 2 || !play.pratinjauKanan || play.daftarInput || play.tombolOff || !play.klmAtas) { fail++; log('GAGAL: tombol panel UTC Acara terpotong / perlu digulir'); }
+      if (!play.embed || (play.air && play.air.length) || play.tabsScroll > 2 || !play.pratinjauKanan || play.daftarInput || play.tombolOff || !play.klmHilang || !play.bersih) { fail++; log('GAGAL: tombol panel UTC Acara terpotong / perlu digulir'); }
       // panel harus tetap merespons saat banyak lapisan grafis aktif (batas 6 sambungan per host di Chromium)
       await post('/utc/api/klm/cmd', { cmd: 'show', target: 'lt' }); await post('/utc/api/klm/cmd', { cmd: 'show', target: 'logo' });
       await post('/utc/api/klm/cmd', { cmd: 'show', target: 'ticker' }); await post('/utc/api/klm/cmd', { cmd: 'show', target: 'loc' }); await post('/utc/api/klm/cmd', { cmd: 'show', target: 'soc' });

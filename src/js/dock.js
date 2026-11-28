@@ -320,7 +320,7 @@
   KM.on('script-log', () => { if (DK.cur === 'script') renderScripts(); });
 
   // =================== UTC ACARA (muncul bila ada input UTC Acara) ===================
-  let tkDraft = null, acPending = false, utcPresets = null;
+  let tkDraft = null, acPending = false;
   const typingIn = (box) => { const a = document.activeElement; return a && box.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== 'range' && a.type !== 'checkbox'; };
   function renderAcara() {
     const box = KM.$('#dock-acara'), U = KM.utc, st = U.status || {}, vis = st.visible || {};
@@ -330,19 +330,15 @@
     const run = async (cmd, target, extra) => { const r = await U.cmd(cmd, target, extra); if (!r.ok) KM.toast(r.msg || 'Gagal', 'warn'); return r; };
     const TI = { lt: 'rect', tt: 'title', tk: 'type', bug: 'image', loc: 'target', soc: 'share' };
     const tg = (k, label) => h('button.tg' + (vis[k] ? '.on' : ''), { title: (vis[k] ? 'Sembunyikan ' : 'Tampilkan ') + label, onclick: () => run('toggle', k) }, KI.el(TI[k]), h('span', label));
-    const items = (k, list, actId, lbl, nameOf) => list && list.length ? fold('ac-' + k, lbl, {
-      badge: badge(vis[k]),
-      tools: [tool(KI.el('chev-left'), 'Sebelumnya', () => run('prev', k, { show: true })), tool(KI.el('chev-right'), 'Berikutnya', () => run('next', k, { show: true })),
-        tool(vis[k] ? 'Sembunyikan' : 'Tampilkan', vis[k] ? 'Sembunyikan' : 'Tampilkan', () => run('toggle', k), vis[k] ? '.red' : '.pri')]
+    // isian grafis = daftar lipat 1 baris (tertutup bawaan); tampil/sembunyi lewat tombol grafis di kanan
+    const items = (k, list, actId, lbl, nameOf) => list && list.length ? fold('acd-' + k, lbl + ' (' + list.length + ')', {
+      open: false, badge: badge(vis[k]),
+      tools: [tool(KI.el('chev-left'), 'Sebelumnya', () => run('prev', k, { show: true })), tool(KI.el('chev-right'), 'Berikutnya', () => run('next', k, { show: true }))]
     }, h('div.items', list.map((x, i) => { // klik = tampilkan, klik lagi item yang sedang tampil = sembunyikan
       const live = x.id === actId && vis[k];
       return h('button.btn.sm' + (x.id === actId ? '.act' : '') + (live ? '.live' : ''), { title: [x.label, nameOf(x)].filter(Boolean).join(' • ') + (live ? ' — SEDANG TAMPIL • klik untuk menyembunyikan' : ' — klik untuk menampilkan (klik lagi untuk menyembunyikan)'),
         onclick: () => (live ? run('hide', k) : run('select', k, { name: String(i + 1) })) }, h('b', String(i + 1)), h('span', nameOf(x) || x.label || '—'), live ? h('i.onair', 'TAMPIL') : null);
     }))) : null;
-    const presetSel = h('select', { style: { flex: 1, minWidth: 0 } }, h('option', { value: '' }, utcPresets ? (utcPresets.length ? '— pilih preset —' : '(belum ada preset)') : 'memuat…'),
-      (utcPresets || []).map((p) => h('option', { value: p.name }, p.name)));
-    if (!utcPresets) fetch('/utc/api/presets').then((r) => r.json()).then((l) => { utcPresets = l; if (DK.cur === 'acara') renderAcara(); }).catch(() => { utcPresets = []; });
-    const evSel = h('select', { title: 'Jenis acara', onchange: () => run('event', '', { name: evSel.value }) }, (st.events || []).map((e) => h('option', { value: e.id, selected: e.id === st.eventType }, e.n)));
     // ---- running text: judul + banyak baris ----
     if (st.tk && (!tkDraft || !tkDraft.dirty)) tkDraft = { dirty: false, badge: st.tk.badge, speed: st.tk.speed, items: st.tk.items.map((x) => Object.assign({}, x)) };
     const saveBar = h('div.row.tksave');
@@ -355,7 +351,7 @@
       h('button.btn', { onclick: () => saveTk(false) }, KI.el('save'), 'Simpan'),
       h('button.btn', { title: 'Batalkan perubahan', onclick: () => { tkDraft = null; renderAcara(); } }, 'Batal'));
     if (tkDraft && tkDraft.dirty) saveBar.classList.add('dirty');
-    const tkSec = tkDraft ? fold('ac-tk', 'Running Text', { wide: true, cls: 'tkq', badge: badge(vis.tk),
+    const tkSec = tkDraft ? fold('acd-tk', 'Running Text', { open: false, cls: 'tkq', badge: badge(vis.tk),
       tools: [tool(vis.tk ? 'Sembunyikan' : 'Tampilkan', 'Tampil / sembunyi running text', () => run('toggle', 'tk'), vis.tk ? '.red' : '.pri')] },
       h('div.kv2', h('span.muted', 'Label kiri'), h('input', { value: tkDraft.badge || '', placeholder: 'INFO', oninput: (e) => { tkDraft.badge = e.target.value; dirty(); } }),
         h('span.muted', 'Kecepatan'), h('div.row', h('input', { type: 'range', min: 30, max: 400, step: 5, value: tkDraft.speed || 120, oninput: (e) => { tkDraft.speed = +e.target.value; dirty(); spv.textContent = e.target.value + ' px/s'; } }), spv = h('span.muted.zv', (tkDraft.speed || 120) + ' px/s'))),
@@ -368,25 +364,21 @@
       h('div.row.tkadd', h('button.btn.sm', { onclick: () => { tkDraft.items.push({ title: '', text: '', on: true }); dirty(); renderAcara(); } }, KI.el('plus'), 'Tambah pesan')),
       saveBar) : null;
     const oc = st.oc, ocOn = (k) => !!(oc && oc.kind === k && !oc.done); // sedang diputar (belum selesai)
-    box.replaceChildren(h('div.sidep.utcq',
-      phead('clapper', 'UTC Acara', null,
-        h('button.btn.air' + (U.onAir() ? '.on' : ''), { onclick: () => U.setOnAir(), title: 'Tampilkan / sembunyikan grafis UTC Acara di atas Program' }, KI.el(U.onAir() ? 'radio' : 'eye'), U.onAir() ? 'ON AIR' : 'Tayangkan'),
-        h('div.prow', evSel, h('button.btn.pri', { onclick: () => KM.ui.utcPanel(true, 'acara'), title: 'Panel lengkap: atur, edit, simpan, tambah & ubah (F9)' }, KI.el('clapper'), 'Panel lengkap')),
-        U.avail && U.started && U.status ? null : h('div.live', { innerHTML: U.liveInfo() })), // status hanya bila ada yang perlu diketahui
-      fold('ac-show', 'Tampilkan / sembunyikan', { wide: true, tools: [tool([KI.el('ban'), 'Semua OFF'], 'Sembunyikan semua grafis', () => run('hideall'), '.red')] },
-        h('div.tgrid', tg('lt', 'Lower Third'), tg('tt', 'Title'), tg('tk', 'Running Text'), tg('bug', 'Logo'), tg('loc', 'Lokasi'), tg('soc', 'Sosmed')),
-        h('div.bgrid.oc',
-          h('button.btn.sm' + (ocOn('opening') ? '.pri' : ''), { title: ocOn('opening') ? 'Klik lagi untuk menghentikan opening' : 'Putar opening', onclick: () => run(ocOn('opening') ? 'ocoff' : 'opening') }, KI.el(ocOn('opening') ? 'x' : 'play'), 'Opening'),
-          h('button.btn.sm' + (ocOn('closing') ? '.pri' : ''), { title: ocOn('closing') ? 'Klik lagi untuk menghentikan closing' : 'Putar closing', onclick: () => run(ocOn('closing') ? 'ocoff' : 'closing') }, KI.el(ocOn('closing') ? 'x' : 'moon'), 'Closing'),
-          h('button.btn.sm', { disabled: !oc, onclick: () => run('ocoff') }, KI.el('x'), 'Hentikan'))),
-      items('lt', st.lists && st.lists.lt, st.activeId && st.activeId.lt, 'Lower Third', (x) => x.name),
-      items('tt', st.lists && st.lists.tt, st.activeId && st.activeId.tt, 'Title', (x) => x.title),
-      tkSec,
-      items('loc', st.ll && st.ll.loc, st.activeId && st.activeId.loc, 'Lokasi', (x) => x.place),
-      items('soc', st.ll && st.ll.soc, st.activeId && st.activeId.soc, 'Sosial Media', (x) => x.label + (x.handle ? ' • ' + x.handle : '')),
-      fold('ac-preset', 'Preset acara', { open: false },
-        h('div.prow', presetSel, h('button.btn', { onclick: async () => { if (!presetSel.value) return; await run('preset', '', { name: presetSel.value }); tkDraft = null; KM.toast('Preset dimuat: ' + presetSel.value, 'ok'); } }, KI.el('download'), 'Muat'),
-          h('button.btn', { title: 'Muat ulang daftar', onclick: () => { utcPresets = null; renderAcara(); } }, KI.el('refresh'))))));
+    const ocb = (k, label, ic) => h('button.tg' + (ocOn(k) ? '.on' : ''), { title: ocOn(k) ? 'Klik lagi untuk menghentikan ' + k : 'Putar ' + k, onclick: () => run(ocOn(k) ? 'ocoff' : k) }, KI.el(ocOn(k) ? 'x' : ic), h('span', label));
+    // kiri: isian grafis (daftar lipat 1 baris) • kanan: Panel lengkap + tombol grafis 3 kolom.
+    // ON AIR ada di bilah bawah (tombol UTC ACARA), nama tab sudah "UTC Acara" → kepala panel tidak diulang.
+    box.replaceChildren(h('div.sidep.utcq.acq',
+      U.avail && U.started && U.status ? null : h('div.live.wide', { innerHTML: U.liveInfo() }), // status hanya bila ada yang perlu diketahui
+      h('div.acl',
+        items('lt', st.lists && st.lists.lt, st.activeId && st.activeId.lt, 'Lower Third', (x) => x.name),
+        items('tt', st.lists && st.lists.tt, st.activeId && st.activeId.tt, 'Title', (x) => x.title),
+        tkSec,
+        items('loc', st.ll && st.ll.loc, st.activeId && st.activeId.loc, 'Lokasi', (x) => x.place),
+        items('soc', st.ll && st.ll.soc, st.activeId && st.activeId.soc, 'Sosial Media', (x) => x.label + (x.handle ? ' • ' + x.handle : ''))),
+      h('div.acr',
+        h('button.btn.pri.acpanel', { onclick: () => KM.ui.utcPanel(true, 'acara'), title: 'Panel lengkap: atur, edit, simpan, tambah & ubah (F9)' }, KI.el('clapper'), 'Panel lengkap'),
+        h('div.tg3', tg('lt', 'Lower Third'), tg('tt', 'Title'), tg('tk', 'Running Text'), tg('bug', 'Logo'), tg('loc', 'Lokasi'), tg('soc', 'Sosmed'),
+          ocb('opening', 'Opening', 'play'), ocb('closing', 'Closing', 'moon')))));
   }
   KM.$('#dock-acara') && KM.$('#dock-acara').addEventListener('focusout', () => setTimeout(() => { if (acPending && DK.cur === 'acara') renderAcara(); }, 120));
 
@@ -395,9 +387,8 @@
     const box = KM.$('#dock-score'), SC = KM.score, st = SC.status;
     if (typingIn(box)) return;
     const c = (cmd, label, title, cls) => h('button.btn.sm' + (cls || ''), { title: title || '', onclick: async () => { const r = await SC.cmd(cmd); if (!r.ok) KM.toast(/belum dibuka/.test(r.msg) ? 'Panel UTC Score sedang dimuat… coba lagi sebentar' : 'UTC Score: ' + r.msg, 'warn'); } }, label);
-    const air = h('button.btn.air' + (SC.onAir() ? '.on' : ''), { onclick: () => SC.setOnAir(), title: 'Tampilkan / sembunyikan scoreboard di atas Program' }, KI.el(SC.onAir() ? 'radio' : 'eye'), SC.onAir() ? 'ON AIR' : 'Tayangkan');
     const SPN = { football: 'Sepak Bola', futsal: 'Futsal', volleyball: 'Bola Voli', basketball: 'Bola Basket', badminton: 'Bulu Tangkis' };
-    if (!st || !st.port) { box.replaceChildren(h('div.sidep.utcq', phead('trophy', 'UTC Score', 'Menyalakan scoreboard…', air))); return; }
+    if (!st || !st.port) { box.replaceChildren(h('div.sidep.utcq', h('p.muted.wide', 'Menyalakan scoreboard…'))); return; }
     const sp = st.sport || 'football', sc = st.score || [0, 0], fo = st.fouls || [0, 0], to = st.to || [0, 0], cd = st.cards || [{}, {}];
     const rally = sp === 'volleyball' || sp === 'badminton', ball = sp === 'football' || sp === 'futsal';
     const spSel = h('select', { title: 'Cabang olahraga', onchange: () => SC.cmd('sport-' + spSel.value) }, Object.entries(SPN).map(([k, n]) => h('option', { value: k, selected: k === sp }, n)));
@@ -408,9 +399,9 @@
       c(k + '-1', '−1', 'Kurangi skor'));
     const pair = (lbl, kh, ka, th, ta) => [h('span.muted', lbl), h('div.row', c(kh, th)), h('div.row', c(ka, ta))];
     box.replaceChildren(h('div.sidep.utcq.scoreq',
-      phead('trophy', 'UTC Score', st.title || null, air,
-        h('div.prow', spSel, h('button.btn.pri', { onclick: () => KM.ui.utcPanel(true, 'score'), title: 'Panel lengkap: tim, logo, warna, aturan, turnamen, preset (F9)' }, KI.el('trophy'), 'Panel lengkap'),
-          h('button.btn', { title: 'Layar arena / videotron (monitor ke-2)', onclick: () => window.open(SC.url('/arena'), 'klm_score_arena') }, KI.el('monitor')))),
+      // ON AIR ada di bilah bawah (tombol UTC SCORE), nama tab sudah "UTC Score" → tanpa kepala panel
+      h('div.prow.wide', spSel, h('button.btn.pri', { onclick: () => KM.ui.utcPanel(true, 'score'), title: 'Panel lengkap: tim, logo, warna, aturan, turnamen, preset (F9)' }, KI.el('trophy'), 'Panel lengkap'),
+        h('button.btn', { title: 'Layar arena / videotron (monitor ke-2)', onclick: () => window.open(SC.url('/arena'), 'klm_score_arena') }, KI.el('monitor'))),
       h('div.sec.sbcard',
         h('div.sbx', team(0), h('div.scr', h('span.n', String(sc[0])), h('span.d', ':'), h('span.n', String(sc[1]))), team(1)),
         h('div.sbm', h('span', st.periodText || ((rally ? 'Set ' : 'Babak ') + st.period)), st.clockText ? h('b' + (st.running ? '.run' : ''), st.clockText) : null, h('span.grow'), st.visible ? h('span.pill.ok', 'PAPAN TAMPIL') : h('span.pill', 'papan tersembunyi')),
