@@ -181,8 +181,13 @@ code { font: 12px var(--mono); color: #9cc3ff; }
 #inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cardw, 184px), 1fr)); gap: 10px; align-content: start; padding: 2px 2px 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; display: flex; flex-direction: column; position: relative; transition: border-color .12s, box-shadow .12s, transform .12s; box-shadow: var(--sh1); }
 .card:hover { border-color: var(--line3); }
-.card.preview { border-color: var(--pvw); box-shadow: 0 0 0 1px var(--pvw), 0 0 18px rgba(30, 194, 107, .15); }
-.card.program { border-color: var(--pgm); box-shadow: 0 0 0 1px var(--pgm), 0 0 18px rgba(242, 69, 61, .2); }
+/* tally jelas: Program = MERAH, Preview (standby) = HIJAU — bingkai tebal + baris nama berwarna (tetap terlihat walau
+   gambar kartu ditampilkan jendela native di atasnya) */
+.card.preview { border-color: var(--pvw); box-shadow: 0 0 0 2px var(--pvw), 0 0 16px rgba(30, 194, 107, .28); }
+.card.program { border-color: var(--pgm); box-shadow: 0 0 0 2px var(--pgm), 0 0 16px rgba(242, 69, 61, .32); }
+.card.preview .ctitle { background: var(--pvw); color: #fff; }
+.card.program .ctitle { background: var(--pgm); color: #fff; }
+.card.preview .ctitle .cset, .card.program .ctitle .cset { color: rgba(255, 255, 255, .85) !important; }
 .card.overlay:not(.program):not(.preview) { border-color: var(--ovl); box-shadow: 0 0 0 1px var(--ovl); }
 .card.drag-over { outline: 2px dashed var(--acc); outline-offset: 2px; }
 .card .thumb { position: relative; aspect-ratio: 16/9; background: #000; cursor: pointer; overflow: hidden; contain: layout paint style; transform: translateZ(0); }
@@ -820,12 +825,12 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 .ddm button small { display: block; color: var(--tx3); font-size: 11px; }
 #app.lay-big { --mon-h: var(--big-mon-h, var(--big-auto-h, clamp(300px, calc(100vh - 46px - 54px - 300px), 70vh))); }
 /* Program | transisi (tetap di tengah, seperti tata letak awal) | grid preview — atau grid | transisi | Program */
-#app.lay-big #stage { grid-template-columns: var(--pgmw, minmax(0, 1fr)) var(--transw, minmax(140px, 1fr)) var(--sidew, clamp(220px, 16vw, 340px)); grid-template-rows: max-content; grid-template-areas: "pgm tr side"; align-items: start; position: relative; }
+#app.lay-big #stage { grid-template-columns: var(--pgmw, minmax(0, 1fr)) var(--transw, minmax(140px, 1fr)) var(--sidew, clamp(220px, 16vw, 340px)); grid-template-rows: max-content; grid-template-areas: "pgm tr side"; align-items: start; position: relative; justify-content: space-between; }
 #app.lay-big.lay-left #stage { grid-template-columns: var(--sidew, clamp(220px, 16vw, 340px)) var(--transw, minmax(140px, 1fr)) var(--pgmw, minmax(0, 1fr)); grid-template-areas: "side tr pgm"; }
 #app.lay-big #pgmBox { justify-self: stretch; width: auto; }
 #app.lay-big #trans { grid-area: tr; align-self: stretch; contain: size; }
 #app.lay-big #pgmBox { grid-area: pgm; }
-#app.lay-big #sideCol { grid-area: side; align-self: stretch; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; contain: size; } /* tinggi = Program + transisi; isinya digulir, tidak memperbesar baris */
+#app.lay-big #sideCol { grid-area: side; align-self: stretch; height: var(--big-row-h, auto); display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; contain: size; } /* tinggi = Program + transisi; isinya digulir, tidak memperbesar baris */
 #app.lay-big #sideCol[hidden] { display: none; }
 #app.lay-big #sideCol .screen.pvw { width: auto; height: 100%; justify-self: stretch; align-self: stretch; grid-area: auto; min-height: 0; }
 #app.lay-big #tilesSide > .screen .screen-head { height: 30px; gap: 6px; } #app.lay-big #tilesSide > .screen .sname { font-size: 12px; }
@@ -840,9 +845,12 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 /* kartu sebagai kotak grid: gambar + nama; tombol muncul saat kursor di atas kotak (tidak memakan ruang) */
 .card.tile { width: auto; min-height: 0; height: 100%; padding: 0 !important; }
 #app.lay-big #tilesSide .card.tile .ctitle { width: 100%; box-sizing: border-box; justify-content: center; }
-/* kotak grid mengisi selnya: gambar memenuhi sisa tinggi (gambar dibuat muat, tidak terdistorsi), nama di bawah */
-#app.lay-big #tilesSide .card.tile .thumb { flex: 1 1 auto; min-height: 0; width: 100%; aspect-ratio: auto; margin: 0; }
+/* kotak grid = kartu input 16:9 (lebar --tilew dihitung JS dari tinggi baris), di tengah selnya — tanpa bilah hitam */
+#app.lay-big #tilesSide .card.tile { width: var(--tilew, 100%); height: auto; max-width: 100%; justify-self: center; align-self: center; gap: 0; }
+#app.lay-big #tilesSide .card.tile .thumb { flex: none; width: 100%; aspect-ratio: 16 / 9; margin: 0; }
 #app.lay-big #tilesSide .card.tile .thumb canvas { object-fit: contain; background: #000; }
+#app.lay-big #tilesSide > .screen.pvw { width: var(--tilew, 100%); max-width: 100%; height: auto; justify-self: center; align-self: center; }
+#app.lay-big #tilesSide { align-items: center; justify-items: center; padding: 3px; border-radius: 0; }
 #app.lay-big #tilesSide .card.tile .ctitle { flex: none; }
 #app.lay-big #inputs { --cardw: 150px; gap: 8px; } #app.lay-big #inputs .card .ctitle { font-size: 12px; padding: 5px 8px 2px; } /* daftar input sedikit lebih kecil */
 .card.tile .ctitle { padding: 5px 8px 6px; font-size: 12px; }
@@ -850,9 +858,14 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 .card.tile:hover .cbtns, .card.tile:focus-within .cbtns { display: flex; }
 .card.tile:hover .tline, .card.tile:focus-within .tline { display: none; }
 .big-grip { grid-column: 1 / -1; height: 8px; margin: -4px 0; cursor: ns-resize; position: relative; touch-action: none; display: none; }
-#app.lay-big .big-grip:not([hidden]) { display: block; grid-area: auto; position: absolute; left: 0; right: 0; bottom: 0; margin: 0; z-index: 4; }
-#app.lay-big .big-grip::after { content: ''; position: absolute; left: 50%; top: 2px; width: 54px; height: 3px; margin-left: -27px; border-radius: 2px; background: var(--line3); opacity: .55; }
-#app.lay-big .big-grip:hover::after { background: var(--acc); opacity: 1; }
+/* pegangan ubah ukuran Program: bilah di bawah monitor Program (di luar jendela monitor native → selalu terlihat & bisa ditarik) */
+#app.lay-big #stage { padding-bottom: 16px; }
+#app.lay-big .big-grip:not([hidden]) { display: block; grid-area: auto; position: absolute; left: 10px; width: var(--pgmw, 50%); top: calc(10px + var(--big-auto-h, var(--mon-h)) + 1px); bottom: auto; height: 14px; margin: 0; z-index: 4; cursor: nwse-resize; border-radius: 6px; }
+#app.lay-big.lay-left .big-grip:not([hidden]) { left: auto; right: 10px; cursor: nesw-resize; }
+#app.lay-big .big-grip::before { content: ''; position: absolute; left: 0; right: 0; top: 6px; height: 2px; border-radius: 2px; background: var(--acc); opacity: 0; transition: opacity .12s; }
+#app.lay-big .big-grip::after { content: ''; position: absolute; left: 50%; top: 4px; width: 64px; height: 6px; margin-left: -32px; border-radius: 4px; background: var(--line3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); transition: background .12s, width .12s; }
+#app.lay-big .big-grip:hover::after, #app.lay-big .big-grip.drag::after { background: var(--acc); width: 90px; margin-left: -45px; }
+#app.lay-big .big-grip:hover::before, #app.lay-big .big-grip.drag::before { opacity: .45; }
 #app.lay-big.utc-mode .big-grip { display: none !important; }
 /* layar sempit / tegak (HP, tablet, monitor diputar): Program penuh lebar, transisi, lalu Preview kecil + grid tersusun rapi */
 @media (max-width: 1099px), (orientation: portrait) {
@@ -902,3 +915,72 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 /* mode Program besar: kotak grid cukup gambar + nama + gerigi — tanpa tombol Quick/CUT/overlay/transport (semua layar) */
 #app.lay-big .card.tile .cbtns, #app.lay-big .card.tile:hover .cbtns, #app.lay-big .card.tile:focus-within .cbtns { display: none !important; }
 #app.lay-big .card.tile:hover .tline { display: block; }
+
+/* bilah atas rapi: tidak ada label yang terlipat 2 baris; label panjang disembunyikan dulu di layar lebih sempit */
+.mbtn, .brand .ver, .brand .wm-sub, .brand .wm { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 1700px) { .brand .wm-sub { display: none; } .mbtn .lbl-x { display: none; } }
+@media (max-width: 1500px) { #topbar .brand .ver { display: none; } }
+
+/* ======================================================================================================================
+   PANEL BAWAH (tab Audio, Live, UTC Acara, UTC Score, KLMCAM, Title, Replay, Playlist, PTZ, Skrip) — RINGKAS & RAPI.
+   Huruf, tombol & jarak sedikit lebih kecil agar isi tab tetap terlihat di panel yang pendek (mode Program besar).
+   ====================================================================================================================== */
+#dock { font-size: 12px; }
+.dtabs { padding: 3px; gap: 2px; }
+.dtabs button { height: 28px; font-size: 11.5px; padding: 0 8px; }
+.dtabs button .ki { width: 14px; height: 14px; }
+.dbody { padding: 8px; }
+.dbody .sec { padding: 8px 9px; margin-bottom: 8px; border-radius: 8px; }
+.dbody .sec h4 { margin: 0 0 6px; font-size: 10px; }
+.dbody .btn { height: 28px; padding: 0 10px; font-size: 12px; gap: 5px; }
+.dbody .btn .ki { width: 14px; height: 14px; }
+.dbody .btn.sm { height: 25px; padding: 0 8px; font-size: 11px; }
+.dbody input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]), .dbody select { height: 28px; font-size: 12px; }
+.dbody textarea { font-size: 12px; }
+.dbody .muted, .dbody p, .dbody .note, .dbody small { font-size: 11px; }
+.dbody .row { gap: 6px; }
+/* kepala tab (ikon + judul + tombol utama) satu baris tipis */
+.sidep { gap: 6px; }
+.sidep .phead { top: -8px; margin: -8px -8px 0; padding: 7px 8px; gap: 6px; }
+.sidep .phead .pt { gap: 8px; }
+.sidep .phead .pi { width: 26px; height: 26px; border-radius: 7px; }
+.sidep .phead .pi .ki { width: 15px; height: 15px; }
+.sidep .phead .ptx b { font-size: 13px; }
+.sidep .phead .ptx small { font-size: 10.5px; }
+.sidep .phead .air, .utcq .air { height: 28px; padding: 0 12px; font-size: 12px; width: auto; }
+.sidep .prow { gap: 5px; }
+.sidep .prow > select { height: 28px; }
+.sidep .phead .live { font-size: 11px; line-height: 1.35; }
+/* blok yang bisa dilipat */
+.sidep .fold > summary { min-height: 32px; padding: 4px 8px; gap: 5px; }
+.sidep .fold > summary .ft { font-size: 10.5px; letter-spacing: .7px; }
+.sidep .fold > summary .btn.sm { height: 23px; padding: 0 7px; font-size: 11px; }
+.sidep .fold > .fb { padding: 2px 8px 8px; gap: 6px; }
+.sidep .tgrid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px; }
+.sidep .tgrid .tg, .utcq .tg { height: 30px; font-size: 11.5px; gap: 5px; }
+.utcq .tg .ki { width: 14px; height: 14px; }
+.sidep .bgrid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px; }
+.sidep .bgrid > .btn { height: 26px; }
+.sidep .items { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 4px; max-height: 180px; }
+.sidep .items .btn { height: 26px; }
+.sidep .kv2 { grid-template-columns: 70px minmax(0, 1fr); gap: 5px 8px; }
+/* UTC Score: papan skor ringkas */
+.scoreq .sbx { gap: 8px; margin: 0 0 4px; }
+.scoreq .sbx .tm b { font-size: 13px; }
+.scoreq .sbx .tm i { height: 22px; width: 8px; }
+.scoreq .sbx .n { font-size: 24px; min-width: 30px; }
+.scoreq .sbm { margin-bottom: 6px; font-size: 11.5px; gap: 8px; }
+.scoreq .sbm b { font-size: 14px; }
+.sidep.scoreq .sbcard { padding: 8px; }
+.sidep.scoreq .sides .big, .scoreq .sides .big { height: 34px; font-size: 15px; }
+.scoreq .ftab { grid-template-columns: 70px 1fr 1fr; gap: 4px 6px; font-size: 11.5px; }
+/* Audio: kanal menyesuaikan tinggi panel (tidak terpotong di panel pendek) */
+.mixer { min-height: 150px; gap: 5px; }
+.strip { width: 70px; padding: 5px 4px; gap: 4px; }
+.strip .fz { min-height: 48px; }
+.strip .sn { font-size: 10.5px; padding-bottom: 2px; }
+.strip .vv { font-size: 10.5px; }
+.strip .sb .cb { height: 20px; font-size: 10px; }
+.dbody .sidep > .sec { margin: 0; }
+.dbody .sidep .fold { padding: 0; }
+#layMenu { min-width: 320px; } #layMenu button > span:last-child { white-space: nowrap; }

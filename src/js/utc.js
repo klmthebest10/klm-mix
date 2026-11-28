@@ -364,7 +364,7 @@
     const names = { lt: 'Lower Third', tt: 'Title', tk: 'Running Text', bug: 'Logo', loc: 'Lokasi', soc: 'Sosial Media' };
     const on = Object.keys(names).filter((k) => st.visible && st.visible[k]).map((k) => names[k]);
     if (st.oc) on.unshift(st.oc.kind === 'opening' ? 'OPENING' : 'CLOSING');
-    return 'Acara: <b>' + KM.esc(st.eventName || st.eventType) + '</b> • Sedang tampil: <b>' + (on.length ? on.join(', ') : 'tidak ada') + '</b>' + (LY.tk.native ? ' • running text native ' + (KM.settings.fps || 30) + ' fps' : '') + ' • ' + U.frames + ' frame';
+    return 'Sedang tampil: <b>' + (on.length ? on.join(', ') : 'tidak ada') + '</b>';
   };
   U.cmd = (cmd, target, extra) => fetch('/utc/api/klm/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ cmd, target }, extra || {})) }).then((r) => r.json()).catch((e) => ({ ok: false, msg: e.message }));
 

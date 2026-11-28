@@ -369,10 +369,10 @@
       saveBar) : null;
     const oc = st.oc, ocOn = (k) => !!(oc && oc.kind === k && !oc.done); // sedang diputar (belum selesai)
     box.replaceChildren(h('div.sidep.utcq',
-      phead('clapper', 'UTC Acara', st.eventName || 'Grafis acara',
+      phead('clapper', 'UTC Acara', null,
         h('button.btn.air' + (U.onAir() ? '.on' : ''), { onclick: () => U.setOnAir(), title: 'Tampilkan / sembunyikan grafis UTC Acara di atas Program' }, KI.el(U.onAir() ? 'radio' : 'eye'), U.onAir() ? 'ON AIR' : 'Tayangkan'),
         h('div.prow', evSel, h('button.btn.pri', { onclick: () => KM.ui.utcPanel(true, 'acara'), title: 'Panel lengkap: atur, edit, simpan, tambah & ubah (F9)' }, KI.el('clapper'), 'Panel lengkap')),
-        h('div.live', { innerHTML: U.liveInfo() })),
+        U.avail && U.started && U.status ? null : h('div.live', { innerHTML: U.liveInfo() })), // status hanya bila ada yang perlu diketahui
       fold('ac-show', 'Tampilkan / sembunyikan', { wide: true, tools: [tool([KI.el('ban'), 'Semua OFF'], 'Sembunyikan semua grafis', () => run('hideall'), '.red')] },
         h('div.tgrid', tg('lt', 'Lower Third'), tg('tt', 'Title'), tg('tk', 'Running Text'), tg('bug', 'Logo'), tg('loc', 'Lokasi'), tg('soc', 'Sosmed')),
         h('div.bgrid.oc',
@@ -386,8 +386,7 @@
       items('soc', st.ll && st.ll.soc, st.activeId && st.activeId.soc, 'Sosial Media', (x) => x.label + (x.handle ? ' • ' + x.handle : '')),
       fold('ac-preset', 'Preset acara', { open: false },
         h('div.prow', presetSel, h('button.btn', { onclick: async () => { if (!presetSel.value) return; await run('preset', '', { name: presetSel.value }); tkDraft = null; KM.toast('Preset dimuat: ' + presetSel.value, 'ok'); } }, KI.el('download'), 'Muat'),
-          h('button.btn', { title: 'Muat ulang daftar', onclick: () => { utcPresets = null; renderAcara(); } }, KI.el('refresh'))),
-        h('p.muted.note', 'Tema, animasi, posisi, logo, video opening/closing & simpan preset ada di Panel lengkap. Dari HP: ' + (KM.link.ips[0] ? 'http://' + KM.link.ips[0].address + ':' + (KM.link.ports.http || 8620) + '/utc' : '/utc')))));
+          h('button.btn', { title: 'Muat ulang daftar', onclick: () => { utcPresets = null; renderAcara(); } }, KI.el('refresh'))))));
   }
   KM.$('#dock-acara') && KM.$('#dock-acara').addEventListener('focusout', () => setTimeout(() => { if (acPending && DK.cur === 'acara') renderAcara(); }, 120));
 
@@ -409,7 +408,7 @@
       c(k + '-1', '−1', 'Kurangi skor'));
     const pair = (lbl, kh, ka, th, ta) => [h('span.muted', lbl), h('div.row', c(kh, th)), h('div.row', c(ka, ta))];
     box.replaceChildren(h('div.sidep.utcq.scoreq',
-      phead('trophy', 'UTC Score', SPN[sp] + (st.title ? ' • ' + st.title : ''), air,
+      phead('trophy', 'UTC Score', st.title || null, air,
         h('div.prow', spSel, h('button.btn.pri', { onclick: () => KM.ui.utcPanel(true, 'score'), title: 'Panel lengkap: tim, logo, warna, aturan, turnamen, preset (F9)' }, KI.el('trophy'), 'Panel lengkap'),
           h('button.btn', { title: 'Layar arena / videotron (monitor ke-2)', onclick: () => window.open(SC.url('/arena'), 'klm_score_arena') }, KI.el('monitor')))),
       h('div.sec.sbcard',
@@ -438,8 +437,7 @@
           c('lower', (st.lower ? '■ ' : '') + 'Lower', 'Lower third scoreboard'), c('ticker', (st.ticker ? '■ ' : '') + 'Ticker', 'Running text scoreboard'),
           rally ? null : c('goalpopup-home', 'GOL ' + st.home, 'Popup gol tuan rumah'), rally ? null : c('goalpopup-away', 'GOL ' + st.away, 'Popup gol tamu'),
           c('scorepopup', 'Popup skor'), c('clearpopup', 'Tutup popup'),
-          c('swap', '⇄ Tukar sisi', 'Tukar posisi tim'), c('undo', '↶ Undo', 'Batalkan langkah terakhir')),
-        h('p.muted.note', 'Dari HP: http://' + ((KM.link.ips[0] && KM.link.ips[0].address) || location.hostname) + ':' + st.port + '/hp • data OBS / software lain: :' + st.port + '/data.json'))));
+          c('swap', '⇄ Tukar sisi', 'Tukar posisi tim'), c('undo', '↶ Undo', 'Batalkan langkah terakhir')))));
   }
 
   KM.on('change', (w) => {

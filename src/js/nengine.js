@@ -335,8 +335,20 @@
     return spec(inp) ? '' : 'sumber ' + label(inp);
   }
   // menu, dialog, dropdown, toast besar di atas monitor → monitor native disembunyikan (jendela native selalu paling atas)
+  // elemen melayang (menu tarik-turun, menu klik kanan, dialog) yang sedang tampil — dicek lewat kotak, bukan hanya
+  // titik sampel (menu kecil di sudut monitor dulu lolos dari 9 titik sampel sehingga tertutup jendela native)
+  const FLOAT_SEL = '.ddm, .ctx, .modal-bg';
+  let flAt = -1, flC = [];
+  function floats() {
+    const t = performance.now(); if (t - flAt < 12) return flC; // dipakai berkali-kali dalam satu frame
+    const out = []; flAt = t; flC = out;
+    for (const el of document.querySelectorAll(FLOAT_SEL)) { const r = el.getBoundingClientRect(); if (r.width >= 2 && r.height >= 2) out.push(r); } // display:none → 0×0
+    return out;
+  }
+  const hits = (fl, L, T, R, B) => fl.some((f) => f.left < R - 1 && f.right > L + 1 && f.top < B - 1 && f.bottom > T + 1);
   function covered(cv) {
     const r = cv.getBoundingClientRect(); if (r.width < 8 || r.height < 8) return true;
+    if (hits(floats(), r.left, r.top, r.right, r.bottom)) return true;
     for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.04, 0.5, 0.96]) {
       const t = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
       if (!t || (t !== cv && !(t.closest && t.closest('.cwrap') === cv.parentElement))) return true;
@@ -358,6 +370,7 @@
   N.cardOn = (inp) => { const c = inp && cards.get(cidOf(inp)); return !!(c && c.shown && c.want); };
   function scrollBox(el) { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll' || o === 'hidden') return p; } return null; }
   function cardCovered(th, L, T, R, B) { // menu / dialog / tooltip besar di atas kartu → kartu kembali ke tampilan biasa
+    if (hits(floats(), L, T, R, B)) return true;
     for (const fx of [0.08, 0.5, 0.92]) for (const fy of [0.1, 0.5, 0.9]) {
       const t = document.elementFromPoint(L + (R - L) * fx, T + (B - T) * fy);
       if (!t || !(t === th || th.contains(t))) return true;
@@ -434,6 +447,26 @@
     }
     for (const [cid, c] of cards) if (!seen.has(cid)) { cmd('cardoff ' + cid); if (c.ovl) { cmd('del ' + c.ovl); media.delete(c.ovl); } cards.delete(cid); }
   }
+
+  // menu dibuka → jendela native yang tertimpa LANGSUNG disembunyikan (dicek ±12×/detik di luar frame mesin JS;
+  // di mode diam mesin JS hanya 6 fps + cek tiap 3 frame + jeda 2 frame → menu sempat tertutup hampir 1 detik)
+  function coverTick() {
+    if (!running || !ready || document.hidden) return;
+    const fl = floats(); if (!fl.length) return;
+    let any = false;
+    for (const k of ['pvw', 'pgm']) {
+      const b = bus[k], cv = document.getElementById(k); if (!cv || (!b.want && !b.shown) || b.cov) continue;
+      const r = cv.getBoundingClientRect();
+      if (hits(fl, r.left, r.top, r.right, r.bottom)) { b.cov = true; b.want = false; N[k] = false; b.hideAt = -1; b.rect = ''; cmd('rect ' + k + ' 0 0 0 0 0'); any = true; }
+    }
+    for (const inp of KM.state.inputs) {
+      const c = cards.get(cidOf(inp)), th = inp.rt && inp.rt.card && inp.rt.card._th; if (!c || !c.want || !th) continue;
+      const r = th.getBoundingClientRect();
+      if (hits(fl, r.left, r.top, r.right, r.bottom)) { c.cov = true; c.want = false; c.hideAt = -1; c.line = ''; inp.rt.thumbAt = 0; cmd('card ' + c.id + ' - 0 0 0 0 0 0 0 0 - -1 -1 1'); any = true; }
+    }
+    if (any && KM.engine) { KM.engine.dirtyAt = KM.now(); try { KM.engine.render(); } catch (e) {} } // kanvas biasa langsung digambar ulang
+  }
+  N.coverTick = coverTick;
 
   // ---------- sinkron tiap frame mesin JS ----------
   function sync() {
@@ -1084,6 +1117,12 @@ onmessage = (e) => { const m = e.data || {};
     window.klm.on('nengine:ev', onEv);
     window.klm.on('nengine:pcm', (d) => { try { N.pcmIn(d); } catch (e) {} });
     KM.on('frame', sync);
+    setInterval(coverTick, 80);
+    // menu dibuka dengan klik / arahkan kursor → cek segera (tidak menunggu interval)
+    const soon = () => requestAnimationFrame(() => { try { coverTick(); } catch (e) {} });
+    document.addEventListener('mouseover', (e) => { if (e.target.closest && e.target.closest('.dd')) soon(); }, true);
+    document.addEventListener('click', soon, true);
+    document.addEventListener('contextmenu', soon, true);
     window.addEventListener('resize', () => { for (const k in bus) bus[k].rect = bus[k].want ? '?' : ''; });
     const boot = () => { N.status().then((s) => { N.available = !!(s && s.available); if (KM.settings.nativeEngine && N.available) setTimeout(N.start, 3000); }); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -1273,12 +1273,14 @@ function smokeTest() {
         const th = document.querySelector('.card.tile[data-id="' + ids[2] + '"] .thumb'); th.dispatchEvent(new MouseEvent('click', { bubbles: true })); th.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 400));
         const prog = KM.state.programId === ids[2];
+        const tc = document.querySelector('.card.tile[data-id="' + ids[2] + '"]'), tr = tc && tc.querySelector('.thumb').getBoundingClientRect();
+        const tally = !!(tc && tc.classList.contains('program')), ratio = tr && tr.height ? +(tr.width / tr.height).toFixed(2) : 0; // kotak grid: tally merah & gambar 16:9
         L.on = false; KM.ui.applyLayout(); ids.forEach((id) => KM.inputs.remove(KM.getInput(id)));
         const wide = innerWidth >= 1100 && innerWidth > innerHeight; // jendela sempit/tegak: grid tersusun di bawah Program
-        return JSON.stringify({ menuOk, inList, inGrid, pgmW: Math.round(pg.width), win: innerWidth + 'x' + innerHeight, sideRight: wide ? sc.left >= pg.right : sc.top >= pg.bottom, prog });
+        return JSON.stringify({ menuOk, inList, inGrid, pgmW: Math.round(pg.width), win: innerWidth + 'x' + innerHeight, sideRight: wide ? sc.left >= pg.right : sc.top >= pg.bottom, prog, tally, ratio });
       })()`));
       log('tata letak program besar: ' + JSON.stringify(bl));
-      if (!bl.menuOk || bl.inList !== 0 || bl.inGrid !== 4 || !bl.sideRight || !bl.prog) { fail++; log('GAGAL: tata letak Program besar + grid preview'); }
+      if (!bl.menuOk || bl.inList !== 0 || bl.inGrid !== 4 || !bl.sideRight || !bl.prog || !bl.tally || Math.abs(bl.ratio - 1.78) > 0.03) { fail++; log('GAGAL: tata letak Program besar + grid preview'); }
     } catch (e) { fail++; log('GAGAL tata letak program besar: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---
     try {

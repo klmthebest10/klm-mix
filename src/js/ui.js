@@ -2,6 +2,7 @@
 'use strict';
 (function (KM) {
   const h = KM.h, $ = KM.$, $$ = KM.$$, S = KM.state;
+  const CARD_SEL = '#inputs .card[data-id], #tilesSide .card[data-id], #tilesRow .card[data-id]'; // kartu di daftar input + kotak grid preview (mode Program besar)
   const UI = KM.ui = {};
   // thumbnail yang tidak terlihat (daftar input digulir / workspace UTC terbuka) tidak digambar ulang → hemat GPU saat banyak input
   const thumbIO = window.IntersectionObserver ? new IntersectionObserver((es) => es.forEach((e) => { e.target._vis = e.isIntersecting; }), { rootMargin: '60px' }) : null;
@@ -448,7 +449,7 @@
     const tf = inp.opts && inp.opts.mirror ? 'scaleX(-1)' : '';
     if (v.style.transform !== tf) v.style.transform = tf;
   }
-  UI.syncLiveThumbs = () => KM.$$('#inputs .card[data-id]').forEach(syncLiveThumb);
+  UI.syncLiveThumbs = () => KM.$$(CARD_SEL).forEach(syncLiveThumb);
 
   // ---------- monitor Preview / Program: sumber live tampil langsung dari stream-nya ----------
   // Kamera, KLMCAM, capture, layar, tamu, video yang diputar: bila tampil "murni" (tanpa efek, crop, zoom, layer, transisi,
@@ -509,7 +510,7 @@
   KM.on('frame', () => { try { syncMonitors(); } catch (e) {} });
 
   UI.updateCards = function () {
-    KM.$$('#inputs .card[data-id]').forEach((card) => {
+    KM.$$(CARD_SEL).forEach((card) => {
       const inp = card._inp; if (!inp) return;
       const tl = KM.engine.tallyOf(inp);
       card.classList.toggle('program', tl === 'program');
@@ -577,7 +578,6 @@
     const L = LAY(), keep = new Set(tiles);
     for (const bx of [sb, rb]) [...bx.children].forEach((el) => { if (el._inp && !keep.has(el)) el.remove(); if (!el._inp && el.classList.contains('tile-hint') && tiles.length) el.remove(); });
     if (!L.on) return;
-    if (!tiles.length) { if (!sb.querySelector('.tile-hint')) sb.appendChild(h('div.tile-hint', KI.el('grid'), h('b', 'Grid preview kosong'), h('span', 'Seret kartu input ke sini, atau klik kanan input → "Pindah ke grid preview". Input yang dipindah tidak tampil lagi di daftar input.'))); rb.hidden = true; return; }
     const root = document.documentElement, pv = $('#pvwBox'), pvOn = !!L.pvw;
     // monitor Preview kecil (pilihan) = sel pertama grid; kotak-kotak input mengikutinya
     if (pvOn) { if (pv.parentElement !== sb || sb.firstChild !== pv) sb.insertBefore(pv, sb.firstChild); }
@@ -585,26 +585,37 @@
     const off = pvOn ? 1 : 0, items = tiles.length + off, cols = items > 3 ? 2 : 1;
     root.style.setProperty('--scols', cols);
     if (!portraitLay()) {
-      // Grid 3 baris setinggi Program: ≤3 kotak = 1 kolom, 4–6 = 2 kolom (kotak sedikit lebih kecil). Ukuran Program, kolom
-      // transisi (mengisi celah, tanpa ruang kosong) & kolom grid dihitung bersamaan agar semuanya pas dalam 1 layar.
+      // Grid 3 baris: ≤3 kotak = 1 kolom, 4–6 = 2 kolom. Kotak grid SELALU 16:9 (seukuran kartu input, tanpa bilah hitam).
+      // Tinggi Program otomatis sebesar mungkin agar semuanya pas 1 layar — atau sesuai tarikan pengguna (bilah di bawah
+      // Program): Program diperbesar → kotak grid mengecil; diperkecil → kotak grid membesar memakai lebar yang dilepas
+      // (tinggi grid boleh melebihi Program, maks. tinggi layar yang tersedia). Kolom transisi tetap ramping.
       const gap = 8, cg = 10, ar = (KM.settings.width || 16) / (KM.settings.height || 9), k169 = 16 / 9;
-      // ukuran kartu: tepi gambar (mx kiri/kanan, mt atas) + tinggi nama — diukur dari unsur kartu (tidak ikut tinggi sel)
       const sample = tiles.find((c) => c.isConnected && c._th && c._th.offsetWidth > 10);
-      const mx = 0, tt = sample && sample.querySelector('.ctitle'), T = (tt ? tt.offsetHeight : 26) + 2; // gambar selebar kotak, nama di bawah
+      const tt = sample && sample.querySelector('.ctitle'), T = (tt ? tt.offsetHeight : 28) + 2; // tinggi baris nama + bingkai
       const avail = $('#app').clientHeight - $('#topbar').offsetHeight - $('#bottombar').offsetHeight;
-      const lowerMin = avail > 820 ? 200 : 150, W = $('#stage').clientWidth - 20, transMin = W > 1500 ? 168 : 146;
-      const Hmax = avail - 18 - lowerMin;
-      const A = ar + cols * k169 / 3, B = W - 2 * cg - transMin - (cols - 1) * gap - cols * 2 * mx + 42 * ar - 2 + cols * k169 * (2 * gap / 3 + T);
-      const H = Math.max(260, Math.min(KM.settings.bigMonH || Hmax, B / A));
-      const P = (H - 42) * ar + 2, cellH = (H - 2 * gap) / 3, tw0 = Math.max(90, (cellH - T) * k169 + 2 * mx);
-      // kolom transisi selalu selebar minimum; sisa lebar (bila Program dibatasi tinggi layar) diberikan ke grid preview
-      const sideW = Math.max(cols * tw0 + (cols - 1) * gap, W - 2 * cg - Math.floor(P) - transMin), tw = (sideW - (cols - 1) * gap) / cols;
-      root.style.setProperty('--transw', transMin + 'px');
+      const lowerMin = avail > 900 ? 250 : avail > 700 ? 210 : 150, W = $('#stage').clientWidth - 20, transMin = W > 1500 ? 168 : 146, tMin = 96;
+      const Hmax = avail - 24 - lowerMin, fixW = W - 2 * cg - transMin - 6 - (cols - 1) * gap; // 6 = ruang bingkai tally
+      const A = ar + cols * k169 / 3, B = fixW + 42 * ar - 2 + cols * k169 * (2 * gap / 3 + 2 + T);
+      const twHmax = ((Hmax - 6 - 2 * gap) / 3 - T) * k169;              // kotak terbesar (grid setinggi layar tersedia)
+      const Hof = (P) => (P - 2) / ar + 42;
+      const Hcap = Hof(fixW - cols * tMin);                               // Program terbesar: kotak grid min. tMin px
+      const Hlow = Hof(fixW - cols * twHmax);                             // Program terkecil yang masih berguna (kotak sudah maks.)
+      const Hauto = Math.min(Hmax, B / A);
+      const lo = Math.max(240, Math.min(Hlow, Hauto)), hi = Math.max(lo, Math.min(Hmax, Hcap));
+      const H = KM.clamp(KM.settings.bigMonH || Hauto, lo, hi);
+      const P = Math.floor((H - 42) * ar + 2);
+      const tw = Math.max(tMin, Math.floor(Math.min(twHmax, (fixW - P) / cols)));
+      const gridH = 3 * (tw / k169 + T) + 2 * gap + 6;
+      const sideW = cols * tw + (cols - 1) * gap + 6, transW = KM.clamp(W - 2 * cg - P - sideW, transMin, Math.round(transMin * 1.3)); // sisa lebar lebih → dibagi rata jadi jarak antar kolom (stage justify-content)
+      root.style.setProperty('--transw', Math.floor(transW) + 'px');
       root.style.setProperty('--big-auto-h', Math.round(H) + 'px');
-      root.style.setProperty('--pgmw', Math.floor(P) + 'px');
+      root.style.setProperty('--big-row-h', Math.ceil(Math.max(H, Math.min(gridH, Hmax))) + 'px');
+      root.style.setProperty('--pgmw', P + 'px');
       root.style.setProperty('--sidew', Math.ceil(sideW) + 'px');
-      root.style.setProperty('--tilew', Math.floor(tw) + 'px');
-    } else ['--pgmw', '--sidew', '--transw'].forEach((v) => root.style.removeProperty(v));
+      root.style.setProperty('--tilew', tw + 'px');
+      UI._bigLim = { min: lo, max: hi, auto: Hauto };
+    } else ['--pgmw', '--sidew', '--transw', '--tilew', '--big-row-h'].forEach((v) => root.style.removeProperty(v));
+    if (!tiles.length) { if (!sb.querySelector('.tile-hint')) sb.appendChild(h('div.tile-hint', KI.el('grid'), h('b', 'Grid preview kosong'), h('span', 'Seret kartu input ke sini, atau klik kanan input → "Pindah ke grid preview".'))); rb.hidden = true; return; }
     tiles.forEach((card, i) => { const at = i + off; if (card.parentElement !== sb || sb.children[at] !== card) { card._sbox = null; sb.insertBefore(card, sb.children[at] || null); } });
     rb.hidden = true;
   }
@@ -641,19 +652,25 @@
       h('button', { onclick: () => { S.inputs.forEach((i) => { delete i.tile; }); KM.changed('inputs'); } }, h('span.ck', '↩'), h('span', 'Kembalikan semua ke daftar input')));
   }
   // tinggi Program di mode besar bisa ditarik (garis di bawah Program); klik 2× = bawaan
-  function gripApply() {
-    const v = KM.settings.bigMonH, r = document.documentElement;
-    if (LAY().on && v && !portraitLay()) r.style.setProperty('--big-mon-h', Math.round(KM.clamp(v, 240, window.innerHeight - 46 - 54 - 150)) + 'px'); else r.style.removeProperty('--big-mon-h');
-  }
+  // (tinggi dihitung di placeTiles bersama grid & transisi — variabel lama --big-mon-h tidak dipakai lagi)
+  function gripApply() { document.documentElement.style.removeProperty('--big-mon-h'); }
   function initLayout() {
     const g = $('#bigGrip');
     if (g) {
-      let y0 = 0, h0 = 0, on = false;
-      g.addEventListener('pointerdown', (e) => { on = true; y0 = e.clientY; h0 = $('#pgmBox').offsetHeight; g.setPointerCapture(e.pointerId); e.preventDefault(); });
-      g.addEventListener('pointermove', (e) => { if (!on) return; KM.settings.bigMonH = h0 + (e.clientY - y0); gripApply(); UI.fitStage(); UI.relayoutTiles(); });
-      const end = () => { if (!on) return; on = false; KM.saveSettings(); KM.emit('resized'); };
+      let y0 = 0, x0 = 0, h0 = 0, on = false;
+      g.addEventListener('pointerdown', (e) => { on = true; y0 = e.clientY; x0 = e.clientX; h0 = $('#pgmBox').offsetHeight; g.setPointerCapture(e.pointerId); g.classList.add('drag'); e.preventDefault(); });
+      g.addEventListener('pointermove', (e) => {
+        if (!on) return;
+        // tarik ke bawah / ke arah grid = Program membesar; ke atas = mengecil
+        const ar = (KM.settings.width || 16) / (KM.settings.height || 9), dir = LAY().side === 'left' ? -1 : 1;
+        const dy = e.clientY - y0, dx = (e.clientX - x0) * dir / ar, d = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+        const lim = UI._bigLim || { min: 240, max: 2000 };
+        KM.settings.bigMonH = Math.round(KM.clamp(h0 + d, lim.min, lim.max));
+        UI.relayoutTiles(); UI.fitStage();
+      });
+      const end = () => { if (!on) return; on = false; g.classList.remove('drag'); KM.saveSettings(); KM.emit('resized'); };
       g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
-      g.addEventListener('dblclick', () => { delete KM.settings.bigMonH; KM.saveSettings(); gripApply(); UI.fitStage(); UI.relayoutTiles(); });
+      g.addEventListener('dblclick', () => { delete KM.settings.bigMonH; KM.saveSettings(); UI.fitStage(); UI.relayoutTiles(); KM.emit('resized'); });
     }
     // seret kartu ke grid / kembali ke daftar input
     const drop = (el, tile) => {
@@ -775,7 +792,7 @@
 
   // ---------- meter mini & progress di kartu (ringan) ----------
   function tickCards() {
-    KM.$$('#inputs .card[data-id]').forEach((card) => {
+    KM.$$(CARD_SEL).forEach((card) => {
       const inp = card._inp; if (!inp) return;
       const st = KM.audio.strips.get(inp.id);
       // transform saja (tanpa hitung ulang tata letak) → daftar input tetap mulus
@@ -1105,7 +1122,7 @@
     setInterval(UI.autosave, 10000);
     // tampilkan status play terbaru
     KM.on('change', (w) => { if (w === 'input') setTimeout(UI.syncLiveThumbs, 50); });
-    setInterval(() => { if (document.hidden) return; KM.$$('#inputs .card[data-id]').forEach((c) => { syncLiveThumb(c); const b = c.querySelector('.cb.play'); if (b && c._inp) { const t = KM.inputs.isPlaying(c._inp) ? 'pause' : 'play'; if (b._t !== t) { b._t = t; b.replaceChildren(KI.el(t)); } } }); }, 300);
+    setInterval(() => { if (document.hidden) return; KM.$$(CARD_SEL).forEach((c) => { syncLiveThumb(c); const b = c.querySelector('.cb.play'); if (b && c._inp) { const t = KM.inputs.isPlaying(c._inp) ? 'pause' : 'play'; if (b._t !== t) { b._t = t; b.replaceChildren(KI.el(t)); } } }); }, 300);
     ['play', 'playing', 'pause', 'seeked', 'emptied'].forEach((ev) => document.addEventListener(ev, () => { clearTimeout(UI._lt); UI._lt = setTimeout(() => { UI.syncLiveThumbs(); UI.updateCards(); }, 30); }, true)); // + tombol play/pause kartu ikut (mis. video selesai / berhenti di Mark Out) // video mulai/berhenti → thumbnail live langsung ikut
     // layar pembuka
     setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('done'); setTimeout(() => sp.remove(), 600); } }, 450);

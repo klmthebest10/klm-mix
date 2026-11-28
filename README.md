@@ -140,6 +140,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.7
+Versi uji (beta, PC):
+- **Menu tidak lagi tertutup monitor:** saat menu atas (Tata letak, Preset, Output, dll.), menu klik kanan atau dialog dibuka di atas monitor Preview / Program / kotak grid, gambar monitor langsung disembunyikan sementara sehingga menu terlihat utuh.
+- **Mode Program besar:** kotak grid preview kini berbentuk **16:9 seukuran kartu input** (tanpa bilah hitam). **Program bisa ditarik** lewat bilah di bawah monitor Program — diperbesar → kotak grid mengecil, diperkecil → kotak grid membesar; kolom transisi & grid menyesuaikan otomatis (klik 2× bilah = ukuran otomatis).
+- **Tally jelas:** input yang sedang di Program bergaris & bernama **merah**, yang standby di Preview **hijau** — sekarang juga berlaku di kotak grid preview (sebelumnya warna kotak grid tidak ikut berubah).
+- **Lebih rapi:** keterangan "Klik = Preview…" di atas daftar input dihapus; bilah atas tidak lagi terlipat 2 baris; semua tab panel bawah (Audio, Live, UTC Acara, UTC Score, KLMCAM, Title, Replay, Playlist, PTZ, Skrip) dibuat ringkas — huruf, tombol & jarak lebih kecil agar muat di layar. UTC Acara & Score: keterangan yang tidak perlu dibuang.
+
 ### Baru di v1.20.0-beta.6
 Versi uji (beta, PC): **perbaikan — menu Tata letak kini bisa dipakai** (memilih Klasik / Program besar kanan / kiri, mode klik, monitor Preview kecil). Sebelumnya pilihan di menu tidak tersimpan sehingga tata letak tidak berubah.
 
