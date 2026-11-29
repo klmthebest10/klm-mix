@@ -1265,25 +1265,25 @@ function smokeTest() {
       const bl = JSON.parse(await js(`(async () => {
         const ids = []; for (let i = 0; i < 4; i++) ids.push(KM.inputs.create('colour', { title: 'Grid ' + i, opts: { color: '#3366cc' } }).id); KM.changed('inputs');
         await new Promise((r) => setTimeout(r, 300));
-        ids.forEach((id) => { KM.getInput(id).tile = 1; }); KM.changed('inputs');
+        ids.forEach((id) => { KM.getInput(id).tile = 1; }); KM.changed('inputs'); // tanda grid lama: harus diabaikan (mode Program besar = 1 Preview)
         // dipilih lewat MENU Tata letak (seperti pengguna), bukan diset langsung
         const mb = [...document.querySelectorAll('#layMenu button')].find((b) => /di kanan/.test(b.textContent)); if (mb) mb.click();
         const L = KM.ui.layout(); const menuOk = !!mb && L.on === true && L.side === 'right';
         await new Promise((r) => setTimeout(r, 900));
         const inList = ids.filter((id) => document.querySelector('#inputs .card[data-id="' + id + '"]')).length;
-        const inGrid = ids.filter((id) => document.querySelector('#sideCol .card.tile[data-id="' + id + '"], #tilesRow .card.tile[data-id="' + id + '"]')).length;
-        const pg = document.querySelector('#pgmBox').getBoundingClientRect(), sc = document.querySelector('#sideCol').getBoundingClientRect();
-        const th = document.querySelector('.card.tile[data-id="' + ids[2] + '"] .thumb'); th.dispatchEvent(new MouseEvent('click', { bubbles: true })); th.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        const inGrid = document.querySelectorAll('#sideCol .card.tile, #tilesRow .card.tile').length;
+        const pv = document.querySelector('#pvwBox'), pvSide = !!(pv && pv.closest('#sideCol') && pv.offsetParent);
+        const pg = document.querySelector('#pgmBox').getBoundingClientRect(), sc = pv.getBoundingClientRect();
+        const card = document.querySelector('#inputs .card[data-id="' + ids[2] + '"]'); card.querySelector('.thumb').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 400));
-        const prog = KM.state.programId === ids[2];
-        const tc = document.querySelector('.card.tile[data-id="' + ids[2] + '"]'), tr = tc && tc.querySelector('.thumb').getBoundingClientRect();
-        const tally = !!(tc && tc.classList.contains('program')), ratio = tr && tr.height ? +(tr.width / tr.height).toFixed(2) : 0; // kotak grid: tally merah & gambar 16:9
-        L.on = false; KM.ui.applyLayout(); ids.forEach((id) => KM.inputs.remove(KM.getInput(id)));
-        const wide = innerWidth >= 1100 && innerWidth > innerHeight; // jendela sempit/tegak: grid tersusun di bawah Program
-        return JSON.stringify({ menuOk, inList, inGrid, pgmW: Math.round(pg.width), win: innerWidth + 'x' + innerHeight, sideRight: wide ? sc.left >= pg.right : sc.top >= pg.bottom, prog, tally, ratio });
+        const pvwOk = KM.state.previewId === ids[2] && card.classList.contains('preview'); // klik kartu → Preview (tally hijau)
+        const cv = document.querySelector('#pvw').getBoundingClientRect(), ratio = cv.height ? +(cv.width / cv.height).toFixed(2) : 0;
+        L.on = false; KM.ui.applyLayout(); ids.forEach((id) => { delete KM.getInput(id).tile; KM.inputs.remove(KM.getInput(id)); });
+        const wide = innerWidth >= 1100 && innerWidth > innerHeight; // jendela sempit/tegak: Preview tersusun di bawah Program
+        return JSON.stringify({ menuOk, inList, inGrid, pvSide, pgmW: Math.round(pg.width), win: innerWidth + 'x' + innerHeight, sideRight: wide ? sc.left >= pg.right : sc.top >= pg.bottom, pvwOk, ratio });
       })()`));
       log('tata letak program besar: ' + JSON.stringify(bl));
-      if (!bl.menuOk || bl.inList !== 0 || bl.inGrid !== 4 || !bl.sideRight || !bl.prog || !bl.tally || Math.abs(bl.ratio - 1.78) > 0.03) { fail++; log('GAGAL: tata letak Program besar + grid preview'); }
+      if (!bl.menuOk || bl.inList !== 4 || bl.inGrid !== 0 || !bl.pvSide || !bl.sideRight || !bl.pvwOk || Math.abs(bl.ratio - 1.78) > 0.05) { fail++; log('GAGAL: tata letak Program besar + grid preview'); }
     } catch (e) { fail++; log('GAGAL tata letak program besar: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---
     try {

@@ -1051,9 +1051,9 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
    Kolom transisi lama dihapus; kolom samping di kanan atau kiri sesuai menu Tata letak.
    ====================================================================================================================== */
 #app.lay-wide { grid-template-columns: 10px var(--pgmcol, minmax(0, 1fr)) 10px var(--sidew, 320px) 10px; grid-template-rows: 46px max-content max-content max-content minmax(0, 1fr) 54px;
-  grid-template-areas: "top top top top top" ". pgm . side ." ". grip . side ." ". tr . side ." ". inp . side ." "bot bot bot bot bot"; }
+  grid-template-areas: "top top top top top" ". pgm . side ." ". grip . side ." ". tr . side ." ". inp . side ." "bot bot bot side ."; } /* bilah bawah sejajar daftar input; kolom samping sampai bawah */
 #app.lay-wide.lay-left { grid-template-columns: 10px var(--sidew, 320px) 10px minmax(0, 1fr) 10px;
-  grid-template-areas: "top top top top top" ". side . pgm ." ". side . grip ." ". side . tr ." ". side . inp ." "bot bot bot bot bot"; }
+  grid-template-areas: "top top top top top" ". side . pgm ." ". side . grip ." ". side . tr ." ". side . inp ." ". side bot bot bot"; }
 @media (max-height: 700px) { #app.lay-wide { grid-template-rows: 42px max-content max-content max-content minmax(0, 1fr) 46px; } }
 #app.lay-wide > #topbar { grid-area: top; }
 #app.lay-wide > #bottombar { grid-area: bot; }
@@ -1090,3 +1090,17 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 #app.lay-wide .sting .tb { height: 38px; padding: 0 10px; }
 /* daftar input di bawah bilah transisi */
 #app.lay-wide #inputsPanel { grid-area: inp; min-height: 0; margin: 8px 0 6px; }
+#app.lay-wide > #bottombar { border-left: 1px solid var(--line); }
+#app.lay-wide:not(.lay-left) > #bottombar { border-left: 0; border-right: 1px solid var(--line); }
+#app.lay-wide #sideCol { padding-bottom: 10px; }
+/* Preview tunggal di kolom samping (mode Program besar): selebar kolom, 16:9 */
+#app.lay-wide #tilesSide > .screen.pvw { width: var(--tilew, 100%); }
+/* bilah bawah lebih sempit (hanya selebar kolom utama) → tombol dipadatkan */
+#app.lay-wide #bottombar { gap: 4px; padding: 0 8px; }
+#app.lay-wide #bottombar .bb { height: 31px; padding-left: 8px; padding-right: 8px; font-size: 11.5px; gap: 5px; }
+#app.lay-wide #bottombar .bb .dot { width: 7px; height: 7px; }
+#app.lay-wide #bottombar .bb.ov { min-width: 24px; height: 26px; padding: 0 5px; }
+#app.lay-wide #bottombar .sep { margin-left: 2px; margin-right: 2px; }
+#app.lay-wide #bottombar .bb.ghost { font-size: 0; gap: 0; padding: 0 9px; } #app.lay-wide #bottombar .bb.ghost svg { width: 17px; height: 17px; margin: 0; }
+#app.lay-wide #bottombar .ovl-lbl { display: none; }
+@media (max-width: 1500px) { #app.lay-wide #bottombar .bb { padding-left: 6px; padding-right: 6px; font-size: 11px; } #app.lay-wide #bottombar .bb:not(.on) > .dot { display: none; } } /* sisanya bisa digeser (roda mouse) */
