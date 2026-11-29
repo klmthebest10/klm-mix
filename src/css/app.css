@@ -871,7 +871,8 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 @media (max-width: 1099px), (orientation: portrait) {
   #app.lay-big { --mon-h: var(--big-mon-h-p, 46vh); }
   #app.lay-big #stage, #app.lay-big.lay-left #stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content; grid-template-areas: "pgm" "tr" "side"; }
-  #app.lay-big #pgmBox { width: 100%; }
+  #app.lay-big #pgmBox { width: min(100%, calc((var(--mon-h) - 42px) * var(--ar))); justify-self: center; } /* tinggi Program dibatasi → transisi & grid tidak tertimpa */
+  #app.lay-big #stage { overflow-y: auto; }
   #app.lay-big #sideCol { overflow: visible; contain: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 46vw), 1fr)); align-items: start; }
   #app.lay-big #sideCol .screen.pvw { max-width: 560px; justify-self: center; }
   #app.lay-big #tilesSide { display: contents; }
@@ -1003,41 +1004,89 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 .acq .acl .fold > summary .ft { letter-spacing: .5px; }
 .acq .acl .fold > summary .pill { padding: 1px 5px; font-size: 9.5px; }
 
-/* ===== mode Program besar: panel bawah lebih pendek → semua tab dipadatkan lagi agar muat ===== */
-#app.lay-big #dock { font-size: 11.5px; }
-#app.lay-big .dtabs button { height: 26px; }
-#app.lay-big .dbody { padding: 6px 7px; }
-#app.lay-big .dbody .btn { height: 26px; font-size: 11.5px; padding: 0 8px; }
-#app.lay-big .dbody .btn.sm { height: 23px; font-size: 10.5px; padding: 0 7px; }
-#app.lay-big .dbody input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]), #app.lay-big .dbody select { height: 26px; font-size: 11.5px; }
-#app.lay-big .sidep { gap: 5px; }
-#app.lay-big .sidep .fold > summary { min-height: 28px; padding: 2px 7px; }
-#app.lay-big .sidep .fold > summary .ft { font-size: 10px; }
-#app.lay-big .sidep .fold > summary .btn.sm { height: 21px; }
-#app.lay-big .sidep .fold > .fb { padding: 2px 7px 7px; gap: 5px; }
-#app.lay-big .sidep .phead { top: -6px; margin: -6px -7px 0; padding: 5px 7px; gap: 5px; }
-#app.lay-big .sidep .phead .pi { display: none; }
-#app.lay-big .sidep .phead .ptx { flex-direction: row; align-items: baseline; gap: 8px; }
-#app.lay-big .sidep .phead .ptx b { font-size: 12.5px; }
-#app.lay-big .sidep .items .btn { height: 24px; }
-#app.lay-big .acq .acl { gap: 4px; }
-#app.lay-big .acq .acr { gap: 4px; }
-#app.lay-big .acq .tg3 { gap: 4px; }
-#app.lay-big .acq .tg3 .tg { height: 28px; font-size: 10px; gap: 0; padding: 0 2px; flex-direction: row; } /* tanpa ikon: 3 baris tombol muat di panel pendek */
-#app.lay-big .acq .tg3 .tg .ki { display: none; }
-#app.lay-big .acq .acpanel { height: 26px; }
+/* ===== mode Program besar (tegak/sempit — panel bawah pendek) → semua tab dipadatkan lagi agar muat ===== */
+#app.lay-big:not(.lay-wide) #dock { font-size: 11.5px; }
+#app.lay-big:not(.lay-wide) .dtabs button { height: 26px; }
+#app.lay-big:not(.lay-wide) .dbody { padding: 6px 7px; }
+#app.lay-big:not(.lay-wide) .dbody .btn { height: 26px; font-size: 11.5px; padding: 0 8px; }
+#app.lay-big:not(.lay-wide) .dbody .btn.sm { height: 23px; font-size: 10.5px; padding: 0 7px; }
+#app.lay-big:not(.lay-wide) .dbody input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]), #app.lay-big:not(.lay-wide) .dbody select { height: 26px; font-size: 11.5px; }
+#app.lay-big:not(.lay-wide) .sidep { gap: 5px; }
+#app.lay-big:not(.lay-wide) .sidep .fold > summary { min-height: 28px; padding: 2px 7px; }
+#app.lay-big:not(.lay-wide) .sidep .fold > summary .ft { font-size: 10px; }
+#app.lay-big:not(.lay-wide) .sidep .fold > summary .btn.sm { height: 21px; }
+#app.lay-big:not(.lay-wide) .sidep .fold > .fb { padding: 2px 7px 7px; gap: 5px; }
+#app.lay-big:not(.lay-wide) .sidep .phead { top: -6px; margin: -6px -7px 0; padding: 5px 7px; gap: 5px; }
+#app.lay-big:not(.lay-wide) .sidep .phead .pi { display: none; }
+#app.lay-big:not(.lay-wide) .sidep .phead .ptx { flex-direction: row; align-items: baseline; gap: 8px; }
+#app.lay-big:not(.lay-wide) .sidep .phead .ptx b { font-size: 12.5px; }
+#app.lay-big:not(.lay-wide) .sidep .items .btn { height: 24px; }
+#app.lay-big:not(.lay-wide) .acq .acl { gap: 4px; }
+#app.lay-big:not(.lay-wide) .acq .acr { gap: 4px; }
+#app.lay-big:not(.lay-wide) .acq .tg3 { gap: 4px; }
+#app.lay-big:not(.lay-wide) .acq .tg3 .tg { height: 28px; font-size: 10px; gap: 0; padding: 0 2px; flex-direction: row; } /* tanpa ikon: 3 baris tombol muat di panel pendek */
+#app.lay-big:not(.lay-wide) .acq .tg3 .tg .ki { display: none; }
+#app.lay-big:not(.lay-wide) .acq .acpanel { height: 26px; }
 /* KLMCAM: tombol kamera 1 baris, pengaturan 2 pasang per baris */
-#app.lay-big .camq .bgrid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
-#app.lay-big .camq .bgrid > .btn { height: 23px; padding: 0 3px; font-size: 10.5px; }
-#app.lay-big .camq .kv2 { grid-template-columns: 52px minmax(0, 1fr) 76px minmax(0, 1fr); gap: 4px 6px; }
-#app.lay-big .camq .kv2 > span.muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#app.lay-big .camq .cinfo { font-size: 10.5px; margin: 0; }
+#app.lay-big:not(.lay-wide) .camq .bgrid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+#app.lay-big:not(.lay-wide) .camq .bgrid > .btn { height: 23px; padding: 0 3px; font-size: 10.5px; }
+#app.lay-big:not(.lay-wide) .camq .kv2 { grid-template-columns: 52px minmax(0, 1fr) 76px minmax(0, 1fr); gap: 4px 6px; }
+#app.lay-big:not(.lay-wide) .camq .kv2 > span.muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#app.lay-big:not(.lay-wide) .camq .cinfo { font-size: 10.5px; margin: 0; }
 /* UTC Score: papan skor & tombol lebih ringkas */
-#app.lay-big .scoreq .sbx .n { font-size: 20px; }
-#app.lay-big .scoreq .sbx .tm b { font-size: 12px; }
-#app.lay-big .sidep.scoreq .sides .big, #app.lay-big .scoreq .sides .big { height: 28px; font-size: 13px; }
-#app.lay-big .sidep.scoreq .sbcard { padding: 6px 7px; }
-#app.lay-big .scoreq .sbm { margin-bottom: 4px; font-size: 11px; }
+#app.lay-big:not(.lay-wide) .scoreq .sbx .n { font-size: 20px; }
+#app.lay-big:not(.lay-wide) .scoreq .sbx .tm b { font-size: 12px; }
+#app.lay-big:not(.lay-wide) .sidep.scoreq .sides .big, #app.lay-big:not(.lay-wide) .scoreq .sides .big { height: 28px; font-size: 13px; }
+#app.lay-big:not(.lay-wide) .sidep.scoreq .sbcard { padding: 6px 7px; }
+#app.lay-big:not(.lay-wide) .scoreq .sbm { margin-bottom: 4px; font-size: 11px; }
 /* Audio: kanal lebih ramping */
-#app.lay-big .mixer { min-height: 120px; }
-#app.lay-big .strip { width: 62px; padding: 4px 3px; }
+#app.lay-big:not(.lay-wide) .mixer { min-height: 120px; }
+#app.lay-big:not(.lay-wide) .strip { width: 62px; padding: 4px 3px; }
+
+/* ======================================================================================================================
+   MODE PROGRAM BESAR — TATA LETAK LEBAR (layar mendatar ≥1100 px):
+   [ grid preview 16:9      ] [ PROGRAM besar                         ]
+   [ tab panel (Audio, UTC, ] [ bilah transisi mendatar               ]
+   [ KLMCAM, …) sampai bawah] [ daftar input                          ]
+   Kolom transisi lama dihapus; kolom samping di kanan atau kiri sesuai menu Tata letak.
+   ====================================================================================================================== */
+#app.lay-wide { grid-template-columns: 10px var(--pgmcol, minmax(0, 1fr)) 10px var(--sidew, 320px) 10px; grid-template-rows: 46px max-content max-content max-content minmax(0, 1fr) 54px;
+  grid-template-areas: "top top top top top" ". pgm . side ." ". grip . side ." ". tr . side ." ". inp . side ." "bot bot bot bot bot"; }
+#app.lay-wide.lay-left { grid-template-columns: 10px var(--sidew, 320px) 10px minmax(0, 1fr) 10px;
+  grid-template-areas: "top top top top top" ". side . pgm ." ". side . grip ." ". side . tr ." ". side . inp ." "bot bot bot bot bot"; }
+@media (max-height: 700px) { #app.lay-wide { grid-template-rows: 42px max-content max-content max-content minmax(0, 1fr) 46px; } }
+#app.lay-wide > #topbar { grid-area: top; }
+#app.lay-wide > #bottombar { grid-area: bot; }
+#app.lay-wide #stage, #app.lay-wide #lower { display: contents; }
+#app.lay-wide #splitter { display: none; }
+#app.lay-wide #pgmBox { grid-area: pgm; margin-top: 10px; width: var(--pgmw, 100%); max-width: 100%; justify-self: center; align-self: start; }
+#app.lay-wide .big-grip:not([hidden]) { grid-area: grip; position: relative; top: auto; left: auto; right: auto; bottom: auto; width: var(--pgmw, 100%); max-width: 100%; justify-self: center; height: 12px; cursor: ns-resize; }
+#app.lay-wide.lay-left .big-grip:not([hidden]) { cursor: ns-resize; left: auto; right: auto; }
+#app.lay-wide .big-grip::before { top: 5px; }
+#app.lay-wide .big-grip::after { top: 3px; }
+/* kolom samping: grid preview di atas, tab panel mengisi sisa tinggi */
+#app.lay-wide #sideCol { grid-area: side; display: flex; flex-direction: column; gap: 8px; height: auto; min-height: 0; align-self: stretch; contain: none; overflow: hidden; padding: 10px 0 8px; }
+#app.lay-wide #tilesSide { flex: none; display: grid; grid-template-columns: repeat(var(--scols, 1), var(--tilew, minmax(0, 1fr))); grid-template-rows: none; grid-auto-rows: max-content; justify-content: center; align-items: start; overflow: visible; padding: 3px; }
+#app.lay-wide #tilesSide .card.tile, #app.lay-wide #tilesSide > .screen.pvw { align-self: start; }
+#app.lay-wide #tilesSide .tile-hint { grid-column: 1 / -1; width: 100%; box-sizing: border-box; min-height: 110px; }
+#app.lay-wide #sideCol > #dock { flex: 1 1 auto; min-height: 0; margin: 0; }
+/* bilah transisi mendatar tepat di bawah Program */
+#app.lay-wide #trans { grid-area: tr; display: flex; flex-direction: row; flex-wrap: wrap; align-items: stretch; gap: 6px; contain: none; overflow: visible; align-self: start; height: auto; padding: 1px; }
+#app.lay-wide #trans > * { flex: none; min-width: 0; }
+#app.lay-wide #trans .tlbl { display: none; }
+#app.lay-wide #trans .tb { height: 38px; }
+#app.lay-wide #trans .tb.qp { padding: 0 12px; }
+#app.lay-wide #trans .tb.cut { height: 38px; min-height: 0; padding: 0 20px; font-size: 14px; }
+#app.lay-wide #ftbBtn { padding: 0 14px; }
+#app.lay-wide #tslots { flex: 1 1 420px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); gap: 6px; }
+#app.lay-wide .tslot { height: 38px; width: auto; }
+#app.lay-wide .tslot .tb { height: 36px; }
+#app.lay-wide .tslot select, #app.lay-wide .tslot input { height: 36px; min-height: 36px; }
+#app.lay-wide #trans .tbar-wrap { display: flex !important; flex: 0 1 200px !important; flex-direction: row; align-items: center; gap: 8px; min-height: 0; height: 38px; padding: 0 10px; }
+#app.lay-wide #tbar { writing-mode: horizontal-tb; width: auto; flex: 1; height: 26px; min-height: 0; }
+#app.lay-wide #tbar::-webkit-slider-runnable-track { height: 6px; width: auto; background: var(--line2); border-radius: 6px; }
+#app.lay-wide #tbar::-webkit-slider-thumb { width: 16px; height: 26px; margin: -10px 0 0 0; }
+#app.lay-wide .sting { display: flex; gap: 6px; }
+#app.lay-wide .sting .tb { height: 38px; padding: 0 10px; }
+/* daftar input di bawah bilah transisi */
+#app.lay-wide #inputsPanel { grid-area: inp; min-height: 0; margin: 8px 0 6px; }
