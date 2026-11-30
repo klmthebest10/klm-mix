@@ -1,0 +1,200 @@
+/* KLM - Monitor Kesehatan: memantau CPU, memori, frame mixer, mesin native, ruang disk rekaman, encoder streaming
+   dan kelancaran tampilan selama siaran panjang. Memberi peringatan SEBELUM masalah terlihat di siaran.
+   Indikator di bilah atas (#st-health); klik → panel rincian + laporan yang bisa disalin. */
+'use strict';
+(function (KM) {
+  const h = KM.h, S = KM.state;
+  const HIST = 150; // 150 × 2 detik = 5 menit grafik
+  const H = KM.health = { sys: null, level: 'ok', issues: [], log: [], hist: { cpu: [], fps: [], mem: [] }, started: Date.now() };
+
+  // ---- kelancaran tampilan: jeda event loop (tampilan tersendat / macet sesaat) ----
+  let lagMax = 0, lagT = performance.now();
+  setInterval(() => { const n = performance.now(), d = n - lagT - 500; if (d > lagMax) lagMax = d; lagT = n; }, 500);
+
+  const st = { loud: 0, fpsLow: 0, cpuHi: 0, encSlow: 0, natHeavy: 0, lag: 0, memBase: 0, heapHi: 0, netDrop: 0, evSeen: 0, lastFps: 0 };
+  const toasted = {}; // kunci masalah → waktu terakhir diberi tahu (jeda 10 menit)
+  const gb = (b) => b / 1073741824;
+  const fmtGB = (b) => (gb(b) >= 100 ? Math.round(gb(b)) : gb(b).toFixed(1)) + ' GB';
+  const fmtDur = (min) => (min >= 120 ? Math.floor(min / 60) + ' jam ' + Math.round(min % 60) + ' mnt' : Math.round(min) + ' menit');
+  const nat = () => KM.nengine || {};
+  /** fps yang benar-benar menjadi output: mesin native bila Program digambar native, selain itu mesin JS */
+  const outFps = () => (nat().pgm && nat().fps ? nat().fps : KM.engine.fps);
+  /** perkiraan byte per detik yang ditulis ke disk (rekam + MultiCorder + replay tidak ke disk) */
+  function writeRate() {
+    const s = KM.settings; let kbps = 0;
+    if (S.recording) kbps += (+s.recVideoKbps || 12000) + (+s.recAudioKbps || 192);
+    if (KM.vert && KM.vert.recording) kbps += (+KM.vert.cfg().vbitrate || 4500) * 1.8 + 192;
+    if (S.multicorder) kbps += (KM.rec.mc || []).length * ((+s.recVideoKbps || 12000) + 128);
+    return kbps * 1000 / 8;
+  }
+
+  function addLog(lvl, msg) { H.log.push({ t: Date.now(), lvl, msg }); if (H.log.length > 200) H.log.splice(0, H.log.length - 200); }
+  const push = (arr, v) => { arr.push(v); if (arr.length > HIST) arr.shift(); };
+
+  async function tick() {
+    let sys = null;
+    if (KM.isElectron) { try { sys = await window.klm.invoke('sys:health', { recFolder: KM.defaultFolder ? await KM.defaultFolder('rec') : '' }); } catch (e) {} }
+    H.sys = sys;
+    const iss = [], E = KM.engine, N = nat(), fpsT = +KM.settings.fps || 30;
+    const add = (key, lvl, title, tip) => iss.push({ key, lvl, title, tip });
+
+    // 1) frame mixer turun (bukan mode diam yang memang sengaja hemat)
+    const f = outFps(); st.lastFps = f;
+    if (!E.quiet && !document.hidden && f > 0 && f < fpsT * 0.88) st.fpsLow++; else st.fpsLow = 0; // jendela diminimize: render memang dijeda
+    if (st.fpsLow >= 5) add('fps', f < fpsT * 0.6 ? 'bad' : 'warn', 'Frame mixer turun: ' + f + ' dari ' + fpsT + ' fps', 'Gerakan di siaran bisa patah-patah. Pilih mode performa Hemat/Seimbang, kurangi input video yang tampil bersamaan, atau turunkan resolusi/fps output.');
+    // 2) mesin native kehabisan waktu per frame (GPU berat)
+    if (N.state === 'ready' && N.ms > 0 && N.ms > (1000 / fpsT) * 0.85) st.natHeavy++; else st.natHeavy = 0;
+    if (st.natHeavy >= 5) add('gpu', 'warn', 'GPU berat: ' + N.ms.toFixed(1) + ' ms per frame (batas ' + (1000 / fpsT).toFixed(1) + ' ms)', 'Kartu grafis hampir penuh. Kurangi efek/LUT/chroma, input 4K, atau tutup aplikasi lain yang memakai GPU (game, browser dengan video).');
+    // 3) CPU PC penuh
+    if (sys && sys.cpu != null) { push(H.hist.cpu, sys.cpu); if (sys.cpu >= 90) st.cpuHi++; else st.cpuHi = 0; }
+    if (st.cpuHi >= 10) add('cpu', st.cpuHi >= 30 ? 'bad' : 'warn', 'CPU hampir penuh (' + sys.cpu + '%) selama ' + (st.cpuHi * 2) + ' detik', 'Pakai encoder GPU (NVENC/QSV/AMF) untuk rekam & streaming, turunkan preset encoder, tutup aplikasi lain, atau pilih mode Hemat.');
+    push(H.hist.fps, E.quiet ? fpsT : f);
+    // 4) memori
+    if (sys) {
+      push(H.hist.mem, sys.appMem);
+      const freePct = sys.memFree / sys.memTotal;
+      if (sys.memFree < 600 || freePct < 0.06) add('ram', sys.memFree < 300 ? 'bad' : 'warn', 'RAM PC hampir habis (sisa ' + sys.memFree + ' MB)', 'Tutup aplikasi lain (browser, editor video). Windows mulai memakai disk sebagai memori sehingga semuanya melambat.');
+      // memori KLM terus naik: patokan diambil setelah 5 menit berjalan (setelah semua input dimuat)
+      if (!st.memBase && Date.now() - H.started > 300000) st.memBase = sys.appMem;
+      if (st.memBase && sys.appMem > Math.max(st.memBase * 2.2, st.memBase + 2500)) add('leak', 'warn', 'Memori KLM naik dari ' + st.memBase + ' MB ke ' + sys.appMem + ' MB', 'Bila tidak ada input baru yang ditambahkan, simpan preset lalu mulai ulang KLM saat jeda acara. Kirim laporan (tombol "Salin laporan") agar bisa diperbaiki.');
+    }
+    if (performance.memory && performance.memory.jsHeapSizeLimit) {
+      const r = performance.memory.usedJSHeapSize / performance.memory.jsHeapSizeLimit;
+      if (r > 0.8) st.heapHi++; else st.heapHi = 0;
+      if (st.heapHi >= 5) add('heap', r > 0.92 ? 'bad' : 'warn', 'Memori tampilan ' + Math.round(r * 100) + '% dari batas', 'Hapus input yang tidak dipakai, terutama daftar putar foto/video besar. Simpan preset lalu mulai ulang KLM saat jeda.');
+    }
+    // 5) disk rekaman
+    if (sys && sys.disk) {
+      const rate = writeRate(), free = sys.disk.free;
+      if (rate > 0) {
+        const min = free / rate / 60;
+        if (min < 15 || free < 2 * 1073741824) add('disk', 'bad', 'Disk rekaman hampir penuh: sisa ' + fmtGB(free) + ' (± ' + fmtDur(min) + ')', 'Rekaman akan berhenti saat disk penuh. Hapus/pindahkan file lama, atau ganti folder rekaman ke drive lain di Pengaturan → Rekam.');
+        else if (min < 60) add('disk', 'warn', 'Sisa disk rekaman ± ' + fmtDur(min) + ' (' + fmtGB(free) + ')', 'Cukup untuk acara pendek. Untuk acara panjang kosongkan disk atau pindah folder rekaman ke drive lain.');
+      } else if (free < 5 * 1073741824) add('disk', 'warn', 'Disk folder rekaman tinggal ' + fmtGB(free), 'Rekaman berikutnya hanya muat sebentar. Kosongkan disk atau pindahkan folder rekaman di Pengaturan → Rekam.');
+    }
+    // 6) streaming: encoder tidak kuat realtime / jaringan lambat
+    const sp = S.streaming && KM.rec.stats ? parseFloat(KM.rec.stats.speed) : 0;
+    if (sp && sp < 0.95) st.encSlow++; else st.encSlow = 0;
+    if (st.encSlow >= 5) add('enc', sp < 0.85 ? 'bad' : 'warn', 'Encoder streaming tertinggal (kecepatan ' + KM.rec.stats.speed + ')', 'Penonton akan mengalami buffering. Pakai encoder GPU, turunkan bitrate/resolusi, atau preset encoder lebih cepat.');
+    const dr = KM.rec.dropped || 0;
+    if (S.streaming && dr > st.netDrop) add('net', 'warn', 'Jaringan/encoder lambat: ' + (dr - st.netDrop) + ' potongan data dibuang', 'Koneksi upload tidak cukup. Turunkan bitrate streaming atau pakai kabel LAN.');
+    st.netDrop = dr;
+    // 6b) loudness saat rekam/streaming: terlalu pelan / terlalu keras selama ±1 menit (short-term LUFS)
+    const LD = KM.loud;
+    if (LD && LD.ok && (S.streaming || S.recording || S.srt) && isFinite(LD.s) && LD.s > -60) {
+      const tg = LD.target(), d = LD.s - tg;
+      st.loud = d > 4 ? Math.max(1, (st.loud > 0 ? st.loud : 0) + 1) : d < -9 ? Math.min(-1, (st.loud < 0 ? st.loud : 0) - 1) : 0;
+    } else st.loud = 0;
+    if (st.loud >= 30) add('loud', 'warn', 'Suara siaran terlalu keras (' + LD.fmt(LD.s) + ' LUFS, target ' + LD.target() + ')', 'Turunkan fader MASTER atau input yang paling keras. Platform akan mengecilkan suara Anda, dan limiter bekerja terus (suara terdengar tertekan).');
+    if (st.loud <= -30) add('loud', 'warn', 'Suara siaran terlalu pelan (' + LD.fmt(LD.s) + ' LUFS, target ' + LD.target() + ')', 'Naikkan gain mic/input atau fader MASTER. Penonton harus membesarkan volume; gunakan strip LOUDNESS di tab Audio sebagai patokan.');
+    if (LD && LD.ok && KM.settings.masterLimiter === false && isFinite(LD.tp) && LD.tp > -0.1 && (S.streaming || S.recording)) add('clip', 'bad', 'Suara pecah (clipping) di Master', 'Nyalakan limiter Master (tombol LIMIT di strip LOUDNESS) atau turunkan fader.');
+    // 7) tampilan tersendat
+    const lag = lagMax; lagMax = 0;
+    if (lag > 300) st.lag++; else st.lag = Math.max(0, st.lag - 1);
+    if (st.lag >= 3) add('lag', lag > 1500 ? 'bad' : 'warn', 'Tampilan KLM tersendat (jeda ' + Math.round(lag) + ' ms)', 'Biasanya karena CPU penuh atau terlalu banyak grafis/input bergerak. Tutup panel yang tidak dipakai dan cek CPU.');
+    // 8) kejadian dari proses utama (pemulihan layar hitam, GPU berhenti, dll.)
+    if (sys && sys.events) {
+      const fresh = sys.events.filter((e) => e.t > st.evSeen);
+      if (fresh.length) {
+        st.evSeen = fresh[fresh.length - 1].t;
+        fresh.forEach((e) => addLog(/berhenti|polos|muat ulang/.test(e.m) ? 'warn' : 'info', e.m));
+        const g = fresh.find((e) => /proses GPU berhenti|layar tetap polos|tampilan berhenti/.test(e.m));
+        if (g && Date.now() - H.started > 20000) KM.toast('KLM memulihkan tampilan otomatis (' + g.m + ')', 'warn', 6000);
+      }
+    }
+
+    // ringkas → level + beri tahu masalah baru
+    const was = new Set(H.issues.map((x) => x.key + x.lvl));
+    H.issues = iss;
+    const now = Date.now();
+    for (const x of iss) {
+      if (!was.has(x.key + x.lvl)) addLog(x.lvl, x.title);
+      // 45 detik pertama (KLM baru dibuka, beban tinggi wajar): tanpa notifikasi
+      if (now - H.started > 45000 && (!toasted[x.key] || now - toasted[x.key] > 600000)) { toasted[x.key] = now; KM.toast('⚠ ' + x.title, x.lvl === 'bad' ? 'err' : 'warn', 7000); }
+    }
+    for (const k of Object.keys(toasted)) if (!iss.some((x) => x.key === k) && now - toasted[k] > 60000) delete toasted[k];
+    H.level = iss.some((x) => x.lvl === 'bad') ? 'bad' : iss.length ? 'warn' : 'ok';
+    renderChip(); if (panel) panel.update();
+    KM.emit('health', H);
+  }
+  let busy = false;
+  setInterval(async () => { if (busy) return; busy = true; try { await tick(); } catch (e) { console.warn('[KLM] health', e); } finally { busy = false; } }, 2000);
+
+  // ---------- indikator di bilah atas ----------
+  const LBL = { ok: 'Sehat', warn: 'Perhatian', bad: 'Masalah' };
+  function renderChip() {
+    const el = document.getElementById('st-health'); if (!el) return;
+    const k = H.level + '|' + H.issues.length;
+    if (el._k === k) return; el._k = k;
+    el.className = 'st health ' + H.level;
+    el.innerHTML = '<i class="hdot"></i>' + LBL[H.level] + (H.issues.length > 1 ? ' <b>' + H.issues.length + '</b>' : '');
+    el.title = H.issues.length ? H.issues.map((x) => '• ' + x.title).join('\n') + '\n\nKlik untuk rincian' : 'Semua normal — klik untuk rincian kesehatan sistem';
+  }
+
+  // ---------- panel rincian ----------
+  let panel = null;
+  function spark(arr, max, color) {
+    const W = 220, Hh = 40, c = h('canvas', { width: W * 2, height: Hh * 2, style: { width: W + 'px', height: Hh + 'px' } });
+    const g = c.getContext('2d'); g.scale(2, 2);
+    if (arr.length > 1) {
+      const m = max || Math.max(1, ...arr) * 1.15;
+      g.beginPath(); arr.forEach((v, i) => { const x = (i / (HIST - 1)) * W, y = Hh - 2 - Math.min(1, v / m) * (Hh - 4); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+      g.strokeStyle = color; g.lineWidth = 1.5; g.stroke();
+      g.lineTo(((arr.length - 1) / (HIST - 1)) * W, Hh); g.lineTo(0, Hh); g.closePath(); g.globalAlpha = 0.14; g.fillStyle = color; g.fill();
+    }
+    return c;
+  }
+  function tiles() {
+    const s = H.sys, N = nat(), fpsT = +KM.settings.fps || 30, out = [];
+    const t = (label, val, sub, lvl, sp) => out.push(h('div.htile' + (lvl ? '.' + lvl : ''), h('div.hl', label), h('div.hv', val), sub ? h('div.hs', sub) : null, sp || null));
+    const f = st.lastFps;
+    t('Frame mixer', KM.engine.quiet ? fpsT + ' fps' : f + ' / ' + fpsT + ' fps', KM.engine.quiet ? 'adegan diam — render dihemat' : (nat().pgm ? 'mesin native' : 'mesin JS'), H.issues.some((x) => x.key === 'fps') ? 'warn' : '', spark(H.hist.fps, fpsT * 1.1, '#1ec26b'));
+    if (s) {
+      t('CPU PC', s.cpu == null ? '…' : s.cpu + '%', 'KLM ' + s.appCpu + '%', s.cpu >= 90 ? 'bad' : s.cpu >= 75 ? 'warn' : '', spark(H.hist.cpu, 100, '#3d8bff'));
+      t('Memori KLM', (s.appMem >= 1024 ? (s.appMem / 1024).toFixed(2) + ' GB' : s.appMem + ' MB'), 'RAM bebas ' + (s.memFree / 1024).toFixed(1) + ' / ' + (s.memTotal / 1024).toFixed(0) + ' GB', s.memFree < 600 ? 'bad' : '', spark(H.hist.mem, 0, '#f5a623'));
+      if (s.disk) { const rate = writeRate(); t('Disk rekaman', fmtGB(s.disk.free) + ' bebas', rate ? '± ' + fmtDur(s.disk.free / rate / 60) + ' lagi dengan rekaman sekarang' : s.disk.path, H.issues.some((x) => x.key === 'disk') ? (H.issues.find((x) => x.key === 'disk').lvl) : ''); }
+    } else t('Sistem', 'Hanya di versi PC', 'CPU, memori & disk dipantau di aplikasi .exe');
+    if (N.state === 'ready') t('GPU (mesin native)', N.ms ? N.ms.toFixed(1) + ' ms/frame' : '—', (N.adapter || 'GPU') + ' · batas ' + (1000 / fpsT).toFixed(1) + ' ms', N.ms > (1000 / fpsT) * 0.85 ? 'warn' : '');
+    if (S.streaming) { const x = KM.rec.stats; t('Streaming', x ? x.bitrate : 'menyambung…', x ? 'kecepatan encoder ' + x.speed : '', H.issues.some((y) => y.key === 'enc' || y.key === 'net') ? 'warn' : ''); }
+    const up = Math.round((Date.now() - H.started) / 1000);
+    t('Berjalan', Math.floor(up / 3600) + ' j ' + Math.floor((up % 3600) / 60) + ' m', s ? 'aplikasi ' + Math.floor(s.up / 3600) + ' j ' + Math.floor((s.up % 3600) / 60) + ' m' : 'sesi tampilan ini');
+    return out;
+  }
+  function report() {
+    const s = H.sys, N = nat(), L = [];
+    L.push('Laporan Kesehatan KLM ' + KM.version + ' — ' + new Date().toLocaleString('id-ID'));
+    L.push('Output: ' + KM.settings.width + 'x' + KM.settings.height + ' ' + KM.settings.fps + 'fps, mode ' + (KM.settings.perf || 'seimbang') + ', fps sekarang ' + st.lastFps + (KM.engine.quiet ? ' (diam)' : ''));
+    if (N.state) L.push('Mesin native: ' + N.state + ' ' + (N.adapter || '') + ' fps=' + N.fps + ' ms=' + N.ms + ' pgm=' + !!N.pgm + ' pvw=' + !!N.pvw);
+    if (s) {
+      L.push('CPU PC ' + s.cpu + '%, KLM ' + s.appCpu + '%, memori KLM ' + s.appMem + ' MB, RAM bebas ' + s.memFree + '/' + s.memTotal + ' MB');
+      L.push('Proses: ' + s.procs.map((p) => p.name + (p.n > 1 ? '×' + p.n : '') + ' ' + p.cpu + '% ' + p.mem + 'MB').join(', '));
+      if (s.disk) L.push('Disk rekaman ' + s.disk.path + ': bebas ' + fmtGB(s.disk.free) + ' dari ' + fmtGB(s.disk.total));
+    }
+    L.push('Input: ' + S.inputs.length + ' (' + S.inputs.map((i) => i.type).join(',') + '), rekam=' + S.recording + ' stream=' + S.streaming + ' mc=' + S.multicorder);
+    if (S.streaming && KM.rec.stats) L.push('Streaming: ' + KM.rec.stats.bitrate + ' speed ' + KM.rec.stats.speed);
+    L.push('Masalah aktif: ' + (H.issues.length ? H.issues.map((x) => x.title).join(' | ') : 'tidak ada'));
+    L.push('Catatan:'); H.log.slice(-40).forEach((x) => L.push('  ' + new Date(x.t).toLocaleTimeString('id-ID') + ' [' + x.lvl + '] ' + x.msg));
+    return L.join('\n');
+  }
+  H.report = report;
+  H.open = function () {
+    if (panel) return;
+    const grid = h('div.hgrid'), issues = h('div.hiss'), log = h('div.hlog');
+    const body = h('div.hpanel', grid, h('h4', 'Masalah aktif'), issues, h('h4', 'Catatan kejadian'), log);
+    const m = KM.ui.modal(h('span', KI.el('activity'), ' Kesehatan sistem'), body, [
+      { label: 'Salin laporan', fn: async () => { try { await navigator.clipboard.writeText(report()); KM.toast('Laporan kesehatan disalin — tempel ke chat untuk diperiksa', 'ok'); } catch (e) { KM.toast('Gagal menyalin', 'warn'); } return false; } },
+      { label: 'Tutup', cls: 'pri' }], 'health');
+    panel = { update() {
+      grid.replaceChildren(...tiles());
+      issues.replaceChildren(...(H.issues.length ? H.issues.map((x) => h('div.hi.' + x.lvl, h('b', x.title), h('div', x.tip))) : [h('div.hok', KI.el('check'), ' Tidak ada masalah — siap siaran.')]));
+      const lg = H.log.slice(-30).reverse();
+      log.replaceChildren(...(lg.length ? lg.map((x) => h('div.hle.' + x.lvl, h('span', new Date(x.t).toLocaleTimeString('id-ID')), x.msg)) : [h('div.muted', 'Belum ada kejadian.')]));
+    } };
+    m.onclose = () => { panel = null; };
+    panel.update();
+  };
+  // delegasi: tidak bergantung pada urutan muat skrip / DOMContentLoaded
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#st-health')) H.open(); });
+  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'st-health') { e.preventDefault(); H.open(); } });
+  addLog('info', 'KLM dibuka');
+})(window.KM);

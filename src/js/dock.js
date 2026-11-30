@@ -40,7 +40,7 @@
         gear: b === 'M' ? h('button.cb.fx' + ((KM.settings.masterFx || []).some((x) => x.on !== false) ? '.on' : ''), { style: { width: '100%' }, title: 'Rak efek Master (EQ, kompresor, limiter siaran…)', onclick: () => KM.afx.open('master') }, 'FX Master' + ((KM.settings.masterFx || []).length ? ' ' + KM.settings.masterFx.length : '')) : null
       });
     };
-    mx.append(busStrip('M', 'MASTER'), busStrip('A', 'Bus A'), busStrip('B', 'Bus B'));
+    mx.append(busStrip('M', 'MASTER'), loudStrip(), busStrip('A', 'Bus A'), busStrip('B', 'Bus B'));
     S.inputs.forEach((inp) => {
       const st = A.strips.get(inp.id); if (!st) return;
       const a = inp.audio;
@@ -63,6 +63,44 @@
     if (!A.strips.size) mx.append(h('div.muted', { style: { alignSelf: 'center', padding: '10px' } }, 'Tambahkan input video/kamera/mic/KLMCAM untuk memunculkan channel audio.'));
     box.replaceChildren(mx);
   }
+  // ---- strip LOUDNESS (LUFS) di samping MASTER ----
+  let loudEl = null;
+  function loudStrip() {
+    const LD = KM.loud, T = LD.TARGETS;
+    const bar = h('canvas.lbar', { width: 34, height: 150 });
+    const v = (k, lbl, title) => h('div.lv', { title }, h('span', lbl), h('b', { 'data-k': k }, '—'));
+    const tgt = h('select.lsel', { title: 'Target loudness platform', onchange: () => { KM.settings.loudTarget = tgt.value; KM.saveSettings(); } },
+      Object.entries(T).map(([k, t]) => h('option', { value: k, selected: (KM.settings.loudTarget || 'yt') === k }, t.v + '  ' + t.l.split(' (')[0])));
+    const el = h('div.strip.master.loud', { title: 'Loudness Master (LUFS, standar ITU BS.1770 / EBU R128) — diukur dari audio yang dikirim ke rekaman & streaming' },
+      h('div.sn', 'LOUDNESS'),
+      h('div.lz', bar, h('div.lvals', v('m', 'M', 'Momentary (0,4 detik)'), v('s', 'S', 'Short-term (3 detik)'), v('i', 'I', 'Integrated (sejak awal/reset) — angka yang dinilai YouTube/Facebook'), v('tp', 'TP', 'True peak tertinggi (dBTP) — sebaiknya di bawah -1'), v('gr', 'GR', 'Pengurangan oleh limiter Master (dB)'))),
+      tgt,
+      h('div.sb2', h('button.cb' + (KM.settings.masterLimiter !== false ? '.lim.on' : '.lim'), { title: 'Limiter true-peak Master (ceiling ' + LD.ceiling() + ' dBTP) — klik untuk ' + (KM.settings.masterLimiter !== false ? 'matikan' : 'nyalakan'), onclick: () => { KM.audio.setLimiter(KM.settings.masterLimiter === false); KM.saveSettings(); renderAudio(); } }, 'LIMIT'),
+        h('button.cb', { title: 'Reset Integrated & True peak (mulai ukur ulang, mis. di awal acara)', onclick: () => { LD.reset(); drawLoud(); } }, KI.el('rotate-ccw'))));
+    if (!LD.ok) el.classList.add('wait');
+    loudEl = el;
+    return el;
+  }
+  function drawLoud() {
+    const el = loudEl; if (!el || !el.isConnected) return;
+    const LD = KM.loud, tg = LD.target(), c = el.querySelector('canvas.lbar'), H2 = c.clientHeight || 150;
+    if (c.height !== H2) c.height = H2;
+    const g = c.getContext('2d'), lo = -40, hi = 0, y = (db) => H2 - KM.clamp((db - lo) / (hi - lo), 0, 1) * H2;
+    g.fillStyle = '#05070a'; g.fillRect(0, 0, 34, H2);
+    g.fillStyle = 'rgba(30,194,107,.16)'; g.fillRect(0, y(tg + 2), 34, y(tg - 2) - y(tg + 2)); // zona target ±2 LU
+    const s = LD.s, col = !isFinite(s) ? '#334' : s > tg + 3 ? '#ef4444' : s > tg + 1 ? '#facc15' : s < tg - 6 ? '#3d8bff' : '#22c55e';
+    if (isFinite(s)) { g.fillStyle = col; g.fillRect(6, y(s), 14, H2 - y(s)); }
+    if (isFinite(LD.m)) { g.fillStyle = '#fff'; g.fillRect(4, y(LD.m) - 1, 18, 2); }
+    g.fillStyle = '#1ec26b'; g.fillRect(0, y(tg) - 1, 34, 2);
+    const gr = Math.min(0, LD.gr || 0); if (gr < -0.05) { g.fillStyle = '#f59e0b'; g.fillRect(25, 0, 6, Math.min(H2, (-gr / 12) * H2)); }
+    g.fillStyle = '#ffffff30'; g.font = '8px sans-serif'; [-10, -20, -30].forEach((d) => { g.fillRect(0, y(d), 4, 1); });
+    const set = (k, val, cls) => { const b = el.querySelector('b[data-k="' + k + '"]'); if (!b) return; if (b._v !== val) { b._v = val; b.textContent = val; } b.className = cls || ''; };
+    set('m', LD.fmt(LD.m)); set('s', LD.fmt(LD.s), isFinite(s) ? (Math.abs(s - tg) <= 2 ? 'ok' : s > tg + 2 ? 'hi' : 'lo') : '');
+    const I = LD.i; set('i', LD.fmt(I), isFinite(I) && LD.dur > 10 ? (Math.abs(I - tg) <= 1.5 ? 'ok' : I > tg ? 'hi' : 'lo') : '');
+    set('tp', isFinite(LD.tpMax) && LD.tpMax > -70 ? LD.tpMax.toFixed(1) : '—', LD.tpMax > LD.ceiling() + 0.05 ? 'hi' : '');
+    set('gr', gr < -0.05 ? gr.toFixed(1) : '0', gr < -6 ? 'hi' : '');
+    el.classList.toggle('wait', !LD.ok);
+  }
   function drawVu(c, m) {
     const ctx = c.getContext('2d'), H2 = c.clientHeight || 150;
     if (c.height !== H2) c.height = H2;
@@ -80,6 +118,7 @@
   setInterval(() => {
     if (DK.cur !== 'audio' || document.hidden) return;
     vus.forEach((v) => { drawVu(v.vu, v.meter); if (v.inp) v.el.classList.toggle('live', KM.engine.isLive(v.inp)); });
+    drawLoud();
   }, 40);
 
   // =================== TITLE UTC KLM ACARA ===================

@@ -78,6 +78,27 @@ function setup(opts) {
       } catch (er) { return { accId: a.accId, ok: false, error: er.message }; }
     }));
   });
+  /** komentar live: src = { accId, kind:'yt'|'fb', video } ; cursor dari panggilan sebelumnya */
+  ipcMain.handle('live:chat', async (e, src, cursor) => {
+    const d = load(); src = src || {}; cursor = cursor || {};
+    let accId = src.accId;
+    if (!accId || !d[accId]) accId = Object.keys(d).find((k) => d[k].kind === src.kind); // akun mana saja yang terhubung untuk platform itu
+    const r = accId && d[accId];
+    if (!r) return { ok: false, error: src.kind === 'fb' ? 'Hubungkan akun Facebook (mode API) di panel Live dulu' : 'Hubungkan akun YouTube (mode API) di panel Live dulu' };
+    try {
+      if (r.kind === 'yt') {
+        const tok = await ytTok(accId, r), api = API.yt(base());
+        let chat = cursor.chat, title = cursor.title;
+        if (!chat) { const c = await api.chatId(tok, src.video); chat = c.id; title = c.title; }
+        const j = await api.chat(tok, chat, cursor.page);
+        return { ok: true, items: cursor.page ? j.items : j.items.slice(-30), cursor: { chat, title, page: j.next }, wait: Math.max(8000, j.wait), title };
+      }
+      const items = await API.fb(base()).comments(r.token, src.video);
+      const seen = new Set(cursor.seen || []);
+      const fresh = items.filter((x) => !seen.has(x.id));
+      return { ok: true, items: cursor.seen ? fresh : fresh.slice(-30), cursor: { seen: items.map((x) => x.id) }, wait: 5000 };
+    } catch (er) { return { ok: false, error: er.message }; }
+  });
   ipcMain.handle('live:end', async (e, refs) => {
     const d = load();
     await Promise.all((refs || []).map(async (x) => {

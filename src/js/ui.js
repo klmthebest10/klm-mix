@@ -43,7 +43,7 @@
   // ---------- menu konteks ----------
   UI.ctxMenu = function (x, y, items) {
     document.querySelectorAll('.ctx').forEach((c) => c.remove());
-    const close = () => { menu.remove(); document.removeEventListener('mousedown', off); document.removeEventListener('keydown', key, true); removeEventListener('resize', close); removeEventListener('blur', close); };
+    const close = () => { menu.remove(); document.removeEventListener('mousedown', off); document.removeEventListener('keydown', key, true); window.removeEventListener('resize', close); window.removeEventListener('blur', close); };
     const menu = h('div.ctx', { role: 'menu' }, items.filter(Boolean).map((it) => it === '-' ? h('hr') : h('button', { role: 'menuitem', onclick: () => { close(); it.fn(); } }, it.label)));
     const off = (e) => { if (!menu.contains(e.target)) close(); };
     // Esc menutup; panah atas/bawah memindah fokus antar item (seperti menu aplikasi desktop)
@@ -57,7 +57,7 @@
     const r = menu.getBoundingClientRect();
     menu.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px';
     menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
-    setTimeout(() => { document.addEventListener('mousedown', off); document.addEventListener('keydown', key, true); addEventListener('resize', close); addEventListener('blur', close); }, 0);
+    setTimeout(() => { document.addEventListener('mousedown', off); document.addEventListener('keydown', key, true); window.addEventListener('resize', close); window.addEventListener('blur', close); }, 0);
   };
 
   // ---------- aksi ----------
@@ -72,6 +72,8 @@
     'project-save': () => UI.saveProject(false),
     'project-saveas': () => UI.saveProject(true),
     'autosave-restore': () => UI.restoreAutosave(true),
+    undo: () => KM.undo && KM.undo.undo(), redo: () => KM.undo && KM.undo.redoNow(),
+    vertical: () => KM.vert && KM.vert.open(),
     external: () => KM.dialogs.external('program'),
     multiview: () => KM.dialogs.external('multiview'),
     snapshot: () => KM.rec.snapshot(),
@@ -814,6 +816,7 @@
     $('#st-res').innerHTML = KI.svg('monitor') + KM.settings.width + '×' + KM.settings.height + '<b>' + KM.settings.fps + 'p</b>';
     $('#st-perf').textContent = KM.perf.label();
     $('#bb-ndi').classList.toggle('on', !!S.ndiOut);
+    const bv = $('#bb-vert'); if (bv && KM.vert) bv.classList.toggle('on', KM.vert.streaming || KM.vert.recording);
     const bs = $('#bb-srt'); bs.classList.toggle('on', !!S.srt && KM.rec.srtStatus === 'live'); bs.classList.toggle('wait', !!S.srt && KM.rec.srtStatus !== 'live');
     updateUtc();
   }
@@ -956,6 +959,7 @@
     KM.changed('inputs');
     KM.toast('Preset dimuat: ' + (p.inputs || []).length + ' input', 'ok');
     markSaved(true);
+    KM.undo && KM.undo.reset();
   };
   // ---- penanda "ada perubahan belum disimpan" (untuk dialog tutup) ----
   const sig = () => { try { const d = UI.projectData(); delete d.savedAt; return JSON.stringify(d); } catch (e) { return ''; } };
@@ -996,6 +1000,7 @@
     const R = KM.rec, steps = [];
     if (S.recording) steps.push(['Menyelesaikan file rekaman', async () => { const d = R.recDone; R.stopRecording(); await d; }, 9000]);
     if (S.streaming) steps.push(['Mengakhiri live streaming', async () => { await R.stopStreaming(true); await R.liveEnd; }, 9000]);
+    if (KM.vert && (KM.vert.streaming || KM.vert.recording)) steps.push(['Menutup output vertikal 9:16', async () => { KM.vert.stopStream(true); KM.vert.stopRec(); await new Promise((r) => setTimeout(r, 900)); }, 4000]);
     if (S.srt) steps.push(['Menutup output SRT', async () => { R.stopSrt(true); await new Promise((r) => setTimeout(r, 400)); }, 3000]);
     if (KM.vst && KM.vst.insts && KM.vst.insts.size) steps.push(['Menyimpan pengaturan plugin audio', () => KM.vst.flush(), 4000]);
     steps.push(['Menyimpan sesi', async () => { UI.autosave(); KM.saveSettings(); await new Promise((r) => setTimeout(r, 120)); }, 3000]);
@@ -1061,6 +1066,7 @@
     if (S.inputs.length && !(await UI.confirm(UI.isDirty() ? 'Mulai preset baru? Perubahan yang belum disimpan akan hilang dan semua input ditutup.' : 'Mulai preset baru? Semua input akan ditutup.', 'Preset baru'))) return;
     S.inputs.slice().forEach((i) => KM.inputs.remove(i));
     KM.playlist.items = []; UI.projectPath = null; savedSig = null; KM.changed('inputs');
+    KM.undo && KM.undo.reset();
   };
   let lastAuto = '';
   UI.autosave = function () {

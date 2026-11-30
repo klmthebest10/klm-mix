@@ -140,6 +140,14 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.19
+Versi uji (beta, PC) — 5 fitur siaran profesional:
+- **Monitor Kesehatan** (indikator *Sehat / Perhatian / Masalah* di bilah atas): CPU PC & KLM, memori, frame mixer, beban GPU mesin native, sisa disk folder rekaman (± berapa jam lagi), encoder & jaringan streaming, tampilan tersendat, loudness. Peringatan muncul **sebelum** masalah terlihat di siaran; klik untuk rincian, grafik 5 menit, catatan kejadian (termasuk pemulihan layar hitam) & tombol **Salin laporan**.
+- **Undo / Redo** (Ctrl+Z / Ctrl+Y, juga di menu Preset): hapus/tambah/urutan input, nama, posisi & crop, warna, key, layer, audio, transisi. Aman saat live — input lain tidak dimuat ulang dan Program/Preview tidak berpindah.
+- **Meter LUFS + limiter true-peak** (strip *LOUDNESS* di tab Audio): Momentary, Short-term, Integrated (standar ITU BS.1770 / EBU R128), True Peak, pengurangan limiter; target YouTube -14, Facebook -16, acara -18, TV -23. Limiter Master kini lookahead true-peak (batas -1 dBTP, bisa diatur di Pengaturan → Audio).
+- **Output Vertikal 9:16** (tombol *Vertikal 9:16* di bilah bawah): live ke TikTok / Instagram / YouTube Shorts dan/atau rekam vertikal **bersamaan** dengan siaran horizontal. Mode *Penuh + latar blur* (grafis tetap utuh) atau *Potong 9:16*, judul atas, teks bawah, logo.
+- **Komentar live di layar** (tab Live → *Komentar live*): komentar YouTube & Facebook dari siaran akun mode API (atau tempel link live YouTube / ID video Facebook) — klik *Tampilkan* untuk menayangkannya sebagai grafis lewat Overlay (otomatis hilang setelah beberapa detik).
+
 ### Baru di v1.20.0-beta.18
 Versi uji (beta, PC) — pemeriksaan & perapian menyeluruh:
 - **Menu klik kanan** kini tertutup dengan **Esc** (juga saat jendela diubah ukurannya / pindah aplikasi) dan bisa dipilih dengan panah atas/bawah; menu atas (Preset, Output, Tata letak) juga tertutup dengan Esc.

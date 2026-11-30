@@ -22,6 +22,9 @@
           <button data-act="project-save"><i data-ic="save"></i>Simpan preset <kbd>Ctrl+S</kbd></button>
           <button data-act="project-saveas"><i data-ic="copy"></i>Simpan sebagai preset baru…</button>
           <hr>
+          <button data-act="undo"><i data-ic="rotate-ccw"></i>Batalkan <kbd>Ctrl+Z</kbd></button>
+          <button data-act="redo"><i data-ic="rotate-cw"></i>Ulangi <kbd>Ctrl+Y</kbd></button>
+          <hr>
           <button data-act="autosave-restore"><i data-ic="rotate-ccw"></i>Pulihkan sesi terakhir</button>
         </div>
       </div>
@@ -45,6 +48,7 @@
     </nav>
     <div class="status">
       <span class="st" id="st-hp" title="Perangkat HP terhubung"></span>
+      <span class="st health ok" id="st-health" role="button" tabindex="0" title="Kesehatan sistem"><i class="hdot"></i>Sehat</span>
       <span class="st" id="st-fps" title="Frame per detik mixer"></span>
       <span class="st" id="st-res" title="Resolusi output"></span>
       <span class="st" id="st-perf" title="Mode performa (klik untuk ganti)"></span>
@@ -150,6 +154,7 @@
     <button class="bb" data-act="multicorder" id="bb-mc" title="Rekam beberapa input terpisah"><i class="dot"></i>MultiCorder</button>
     <button class="bb" data-act="playlist" id="bb-pl" title="Jalankan playlist"><i class="dot"></i>PlayList</button>
     <button class="bb" data-act="replay-toggle" id="bb-rp" title="Buffer instant replay"><i class="dot"></i>Replay</button>
+    <button class="bb" data-act="vertical" id="bb-vert" title="Output vertikal 9:16 — live TikTok / Reels / Shorts & rekam vertikal, bersamaan dengan siaran utama"><i class="dot"></i>Vertikal 9:16</button>
     <button class="bb" data-act="ndi" id="bb-ndi" title="Output NDI (juga virtual camera via NDI Webcam)"><i class="dot"></i>NDI / VCam</button>
     <span class="sep"></span>
     <button class="bb utc" data-act="utc-air" id="bb-utc" hidden title="Tampilkan / sembunyikan grafis UTC Acara di atas Program (klik kanan: panel lengkap)"><i class="dot"></i>UTC ACARA</button>
@@ -179,6 +184,7 @@
 <script src="/src/js/inputs.js" defer></script>
 <script src="/src/js/audiofx.js" defer></script>
 <script src="/src/js/vst.js" defer></script>
+<script src="/src/js/loudness.js" defer></script>
 <script src="/src/js/audio.js" defer></script>
 <script src="/src/js/engine.js" defer></script>
 <script src="/src/js/record.js" defer></script>
@@ -201,6 +207,10 @@
 <script src="/src/js/layout.js" defer></script>
 <script src="/src/js/dock.js" defer></script>
 <script src="/src/js/live.js" defer></script>
+<script src="/src/js/health.js" defer></script>
+<script src="/src/js/undo.js" defer></script>
+<script src="/src/js/vertical.js" defer></script>
+<script src="/src/js/comments.js" defer></script>
 <script src="/src/js/app.js" defer></script>
 </body>
 </html>

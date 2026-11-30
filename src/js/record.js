@@ -206,6 +206,8 @@
     return true;
   };
   R.toggleStreaming = () => (S.streaming ? R.stopStreaming() : R.startStreaming());
+  // dipakai output vertikal 9:16 (vertical.js)
+  Object.assign(R, { openHubOut, pipeRecorder, makeWriter, joinKey });
 
   // ---------- SRT CALLER → GATEWAY / DECODER TV (realtime) ----------
   R.srtStatus = 'off'; R.srtMsg = ''; R.srtStats = null; R.srtLog = '';

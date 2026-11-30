@@ -833,6 +833,8 @@
           chk('Dengarkan audio master di PC', st.monitorAudio, (v) => { KM.audio.setMonitor(v); save(); }),
           row('Perangkat output', out),
           chk('Limiter master (cegah suara pecah)', st.masterLimiter !== false, (v) => { KM.audio.setLimiter(v); save(); }),
+          row('Batas limiter', sel([['-0.5', '-0,5 dBTP'], ['-1', '-1 dBTP (disarankan streaming)'], ['-1.5', '-1,5 dBTP'], ['-2', '-2 dBTP (TV / EBU R128)'], ['-3', '-3 dBTP']], String(st.limCeiling != null ? st.limCeiling : -1), (v) => KM.loud.setCeiling(+v))),
+          row('Target loudness', sel(Object.entries(KM.loud.TARGETS).map(([k, t]) => [k, t.l]), st.loudTarget || 'yt', (v) => { st.loudTarget = v; save(); KM.changed('audio'); })),
           h('div.row', h('button.btn', { onclick: () => KM.afx.open('master') }, '🎚 Rak efek Master'), KM.isElectron ? h('button.btn', { onclick: () => window.klm.invoke('fx:open-folder') }, '📂 Folder plugin audio') : null, h('span.muted', 'Efek per input: tombol FX di mixer.')),
           ...['A', 'B'].map((b) => { const s2 = h('select.grow'); listDevices('audiooutput').then((l) => s2.replaceChildren(h('option', { value: '' }, '— tidak dikirim —'), ...l.map((d) => h('option', { value: d.deviceId, selected: d.deviceId === (st.busDevice || {})[b] }, d.label || d.deviceId)))); s2.onchange = () => { KM.audio.setBusDevice(b, s2.value); save(); }; return row('Output Bus ' + b, s2); }),
           (() => { const dk = st.duck || (st.duck = { on: false, thr: -35, depth: -15, hold: 600 }); return h('div', { style: { marginTop: '10px' } }, chk('Auto-ducking (musik turun saat mic bicara)', dk.on, (v) => { dk.on = v; save(); }),

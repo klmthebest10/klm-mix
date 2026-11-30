@@ -124,7 +124,7 @@ function createMain() {
   // stabilitas: bila proses tampilan mati/macet, muat ulang sendiri dan pulihkan sesi terakhir (autosave tiap 10 detik)
   let crashes = [];
   // ---- layar hitam: pemulihan & catatan diagnosa (config/klm-app.log) ----
-  const alog = (m) => { try { const f = path.join(process.env.KLM_CONFIG_DIR, 'klm-app.log'); try { if (fs.statSync(f).size > 1048576) fs.renameSync(f, f + '.1'); } catch (e) {} fs.appendFileSync(f, new Date().toISOString() + ' ' + m + '\n'); } catch (e) {} };
+  const alog = (m) => { appEvents.push({ t: Date.now(), m: String(m) }); if (appEvents.length > 120) appEvents.splice(0, appEvents.length - 120); try { const f = path.join(process.env.KLM_CONFIG_DIR, 'klm-app.log'); try { if (fs.statSync(f).size > 1048576) fs.renameSync(f, f + '.1'); } catch (e) {} fs.appendFileSync(f, new Date().toISOString() + ' ' + m + '\n'); } catch (e) {} };
   const pulih = (why) => { alog('muat ulang tampilan: ' + why); if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`).catch(() => {}); };
   const repaint = (why) => { alog('gambar ulang tampilan: ' + why); try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.invalidate(); } catch (e) {} };
   app.on('child-process-gone', (e, d) => { // proses GPU mati (driver reset, layar tidur, dll.) → jendela bisa tetap hitam walau aplikasi jalan
@@ -266,6 +266,8 @@ ipcMain.handle('sys:open-settings', (e, page) => {
   return shell.openExternal(ok[page]).then(() => true, () => false);
 });
 require('./live').setup({ configDir: () => server.configDir() });
+const appEvents = []; // catatan kejadian penting (pemulihan layar, proses berhenti) → panel Kesehatan
+require('./health').setup({ ipcMain, app, events: appEvents });
 ipcMain.handle('app:boot', (e, pct, text) => { splashStep(22 + (+pct || 0) * 0.78, text); return true; });
 ipcMain.handle('app:ready', () => { reveal('ready'); return true; });
 ipcMain.handle('app:info', () => ({
@@ -1327,6 +1329,32 @@ function smokeTest() {
       log('tata letak program besar: ' + JSON.stringify(bl));
       if (!bl.menuOk || bl.inList !== 4 || bl.inGrid !== 0 || !bl.pvSide || !bl.sideRight || !bl.pvwOk || Math.abs(bl.ratio - 1.78) > 0.05) { fail++; log('GAGAL: tata letak Program besar + grid preview'); }
     } catch (e) { fail++; log('GAGAL tata letak program besar: ' + e.message); }
+    // --- fitur siaran profesional: monitor kesehatan, undo, LUFS + limiter true-peak, output vertikal 9:16, komentar live ---
+    try {
+      const pf = JSON.parse(await js(`(async () => {
+        const sys = await window.klm.invoke('sys:health', { recFolder: await KM.defaultFolder('rec') });
+        const b = KM.inputs.create('bars', { title: 'Uji LUFS', opts: { tone: true } }); KM.engine.cut(b.id); KM.audio.set(b, 'M', true);
+        await new Promise((r) => setTimeout(r, 4500));
+        const L = KM.loud, lufs = isFinite(L.s) ? +L.s.toFixed(1) : null;
+        // undo hapus input (seolah pengguna)
+        document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        const c = KM.inputs.create('colour', { title: 'Uji Undo' }); await new Promise((r) => setTimeout(r, 2000));
+        document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); KM.inputs.remove(c); await new Promise((r) => setTimeout(r, 2000));
+        KM.undo.undo(); await new Promise((r) => setTimeout(r, 600));
+        const undoOk = !!KM.getInput(c.id);
+        // vertikal: panel → kanvas 9:16 digambar dari Program
+        KM.vert.open(); await new Promise((r) => setTimeout(r, 800));
+        const vc = KM.vert.canvas, px = vc.getContext('2d').getImageData(vc.width / 2, vc.height / 2, 1, 1).data;
+        document.querySelector('.modal.vert .mh .x').click();
+        // komentar → grafis di Overlay
+        KM.chat.push('Uji CI', 'Komentar uji', 'youtube'); KM.chat.show(KM.chat.items[KM.chat.items.length - 1].id); await new Promise((r) => setTimeout(r, 700));
+        const chatOk = KM.chat.isShowing(); KM.chat.hide();
+        KM.inputs.remove(b); if (KM.getInput(c.id)) KM.inputs.remove(KM.getInput(c.id));
+        return JSON.stringify({ sys: !!(sys && sys.appMem > 0 && sys.memTotal > 0), disk: !!(sys && sys.disk && sys.disk.free > 0), health: KM.health.level, lufsOk: L.ok, lufs, limiterTp: !!(KM.audio.limiter && KM.audio.limiter.tp), undoOk, vert: vc.width + 'x' + vc.height, vertPx: px[0] + px[1] + px[2] > 0, chatOk });
+      })()`));
+      log('fitur profesional: ' + JSON.stringify(pf));
+      if (!pf.sys || !pf.lufsOk || pf.lufs == null || pf.lufs < -40 || !pf.limiterTp || !pf.undoOk || pf.vert !== '1080x1920' || !pf.vertPx || !pf.chatOk) { fail++; log('GAGAL: fitur profesional (kesehatan/undo/LUFS/vertikal/komentar)'); }
+    } catch (e) { fail++; log('GAGAL fitur profesional: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---
     try {
       await js('KM.rec.startRecording()'); await wait(3000);

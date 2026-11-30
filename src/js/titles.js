@@ -94,6 +94,40 @@
     }
   };
 
+  // komentar penonton (YouTube / Facebook) — dipakai panel Komentar Live; tanpa foto profil dari internet
+  // (gambar luar bisa "mencemari" kanvas sehingga output streaming gagal), diganti inisial berwarna
+  TPL['live-komentar'] = {
+    name: 'Komentar Live', group: 'Live',
+    fields: [{ k: 'nama', label: 'Nama penonton', def: 'Nama Penonton' }, { k: 'pesan', label: 'Komentar', def: 'Masya Allah, semoga berkah acaranya 🤲' }, { k: 'plat', label: 'Platform (youtube/facebook/tiktok)', def: 'youtube' }, { k: 'extra', label: 'Super Chat / hadiah', def: '' }],
+    draw(ctx, W, H, f, th, a, t, k) {
+      const e = KM.easeOut(a), PC = { youtube: ['#ff2a2a', 'YouTube'], facebook: ['#1877f2', 'Facebook'], tiktok: ['#111', 'TikTok'], instagram: ['#e1306c', 'Instagram'] }[String(f.plat || '').toLowerCase()] || ['#64748b', 'Komentar'];
+      const maxW = 1040 * k, x = 90 * k, pad = 30 * k, av = 76 * k;
+      font(ctx, 38 * k, '500'); const lines = wrap(ctx, String(f.pesan || ''), maxW - pad * 2 - av - 24 * k).slice(0, 3);
+      const lh = 50 * k, hh = Math.max(av + pad * 2, pad * 2 + 54 * k + lines.length * lh) + (f.extra ? 10 * k : 0);
+      font(ctx, 38 * k, '500'); let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+      font(ctx, 34 * k, '800'); w = Math.max(w, ctx.measureText(f.nama || '').width + 190 * k);
+      const cw = Math.min(maxW, w + pad * 2 + av + 24 * k + 20 * k), y = H - 150 * k - hh + (1 - e) * 60 * k;
+      ctx.globalAlpha = Math.min(1, a * 1.6);
+      shadow(ctx, true, 24 * k); ctx.fillStyle = th.dark === '#ffffff' ? '#ffffff' : 'rgba(12,15,20,.92)'; rr(ctx, x, y, cw, hh, 22 * k); ctx.fill(); shadow(ctx, false);
+      ctx.fillStyle = PC[0]; rr(ctx, x, y, 10 * k, hh, 5 * k); ctx.fill();
+      // inisial
+      const nm = String(f.nama || '?').trim(), ini = (nm.match(/\S+/g) || ['?']).slice(0, 2).map((s) => s[0]).join('').toUpperCase();
+      let hsh = 0; for (const ch of nm) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+      ctx.fillStyle = 'hsl(' + (hsh % 360) + ',62%,46%)'; ctx.beginPath(); ctx.arc(x + pad + av / 2, y + pad + av / 2, av / 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; font(ctx, 32 * k, '800'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ini, x + pad + av / 2, y + pad + av / 2 + 1 * k); ctx.textAlign = 'left';
+      const tx = x + pad + av + 24 * k;
+      // pil platform + nama
+      font(ctx, 22 * k, '800'); const pw = ctx.measureText(PC[1]).width + 26 * k;
+      ctx.fillStyle = PC[0]; rr(ctx, tx, y + pad, pw, 34 * k, 17 * k); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(PC[1], tx + 13 * k, y + pad + 18 * k);
+      const txtCol = th.dark === '#ffffff' ? '#0f172a' : '#ffffff';
+      ctx.fillStyle = th.dark === '#ffffff' ? '#0f172a' : th.accent; fit(ctx, nm, cw - (tx - x) - pw - 40 * k, 34 * k, '800'); ctx.fillText(nm, tx + pw + 14 * k, y + pad + 18 * k);
+      if (f.extra) { font(ctx, 24 * k, '800'); const ew = ctx.measureText(f.extra).width + 24 * k; ctx.fillStyle = '#f59e0b'; rr(ctx, x + cw - ew - pad, y + pad, ew, 34 * k, 17 * k); ctx.fill(); ctx.fillStyle = '#1a1205'; ctx.fillText(f.extra, x + cw - ew - pad + 12 * k, y + pad + 18 * k); }
+      ctx.fillStyle = txtCol; font(ctx, 38 * k, '500'); ctx.textBaseline = 'top';
+      lines.forEach((l, i) => ctx.fillText(l, tx, y + pad + 50 * k + i * lh));
+    }
+  };
+
   TPL['lt-modern'] = {
     name: 'Lower Third Modern', group: 'Lower Third',
     fields: [{ k: 'tag', label: 'Label kecil', def: 'NARASUMBER' }, { k: 'nama', label: 'Nama', def: 'Dr. H. Muhammad Ridwan' }, { k: 'ket', label: 'Keterangan', def: 'Ketua Panitia Acara' }],

@@ -106,7 +106,27 @@ function yt(base) {
       if (!ing.ingestionAddress || !ing.streamName) throw new Error('YouTube tidak memberi alamat stream');
       return { url: ing.ingestionAddress.replace(/\/+$/, '') + '/' + ing.streamName, id: b.id, streamId: stream.id, watch: 'https://youtu.be/' + b.id, warn };
     },
-    async end(tok, id) { try { await call(tok, 'POST', '/liveBroadcasts/transition', { broadcastStatus: 'complete', id, part: 'status' }); } catch (e) { /* sudah selesai otomatis */ } }
+    async end(tok, id) { try { await call(tok, 'POST', '/liveBroadcasts/transition', { broadcastStatus: 'complete', id, part: 'status' }); } catch (e) { /* sudah selesai otomatis */ } },
+    /** ID live chat dari video siaran (milik sendiri atau channel lain yang sedang live) */
+    async chatId(tok, videoId) {
+      const j = await call(tok, 'GET', '/videos', { part: 'liveStreamingDetails,snippet', id: videoId });
+      const v = j.items && j.items[0];
+      if (!v) throw new Error('Video tidak ditemukan');
+      const id = v.liveStreamingDetails && v.liveStreamingDetails.activeLiveChatId;
+      if (!id) throw new Error('Video ini tidak sedang live / live chat dimatikan');
+      return { id, title: v.snippet && v.snippet.title };
+    },
+    /** pesan live chat sejak pageToken → {items, next, wait} */
+    async chat(tok, chatId, pageToken) {
+      const q = { liveChatId: chatId, part: 'snippet,authorDetails', maxResults: 200 }; if (pageToken) q.pageToken = pageToken;
+      const j = await call(tok, 'GET', '/liveChat/messages', q);
+      const items = (j.items || []).filter((m) => m.snippet && /textMessageEvent|superChatEvent|superStickerEvent|newSponsorEvent|memberMilestoneChatEvent/.test(m.snippet.type)).map((m) => {
+        const s = m.snippet, a = m.authorDetails || {};
+        const sc = s.superChatDetails || s.superStickerDetails;
+        return { id: m.id, name: a.displayName || 'Penonton', text: s.displayMessage || (sc && sc.userComment) || '', t: Date.parse(s.publishedAt) || Date.now(), extra: sc ? sc.amountDisplayString : s.type === 'newSponsorEvent' ? 'Member baru' : '', mod: !!(a.isChatModerator || a.isChatOwner), owner: !!a.isChatOwner };
+      });
+      return { items, next: j.nextPageToken || pageToken, wait: j.pollingIntervalMillis || 5000 };
+    }
   };
 }
 
@@ -125,7 +145,12 @@ function fb(base) {
       try { const p = await req(B.graph + '/' + j.id + '?' + form({ fields: 'permalink_url', access_token: token })); watch = p.permalink_url ? (/^https?:/.test(p.permalink_url) ? p.permalink_url : 'https://www.facebook.com' + p.permalink_url) : ''; } catch (e) {}
       return { url, id: j.id, watch, warn: meta.thumb ? 'thumbnail tidak bisa dipasang lewat API Facebook' : '' };
     },
-    async end(token, id) { try { await req(B.graph + '/' + id, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ end_live_video: 'true', access_token: token }) }); } catch (e) {} }
+    async end(token, id) { try { await req(B.graph + '/' + id, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ end_live_video: 'true', access_token: token }) }); } catch (e) {} },
+    /** komentar video live terbaru (urut terbaru dulu) → [{id,name,text,t}] */
+    async comments(token, liveId) {
+      const j = await req(B.graph + '/' + encodeURIComponent(liveId) + '/comments?' + form({ fields: 'id,message,created_time,from{name}', order: 'reverse_chronological', live_filter: 'no_filter', limit: 50, access_token: token }));
+      return (j.data || []).map((c) => ({ id: c.id, name: (c.from && c.from.name) || 'Penonton Facebook', text: c.message || '', t: Date.parse(c.created_time) || Date.now(), extra: '' })).reverse();
+    }
   };
 }
 

@@ -204,7 +204,8 @@
   // ---------------- panel samping "Live" ----------------
   const typing = (box) => { const x = document.activeElement; return x && box.contains(x) && /INPUT|TEXTAREA/.test(x.tagName) && x.type !== 'checkbox'; };
   let pend = false;
-  function render() {
+  function render() { render.sc = null; renderInner(); if (KM.chat && KM.chat.listEl && render.sc != null) KM.chat.listEl.scrollTop = render.sc; }
+  function renderInner() {
     const box = KM.$('#dock-live'); if (!box) return;
     if (typing(box)) { pend = true; return; }
     pend = false;
@@ -250,9 +251,11 @@
         tools: [D.tool([KI.el('plus'), 'Akun'], 'Tambah akun ' + PLAT[k].name, () => L.editAccount(null, k))] },
         list.length ? h('div.laccs', list.map(card)) : h('p.muted.note', 'Belum ada akun ' + PLAT[k].name + '.'));
     });
+    render.sc = KM.chat && KM.chat.listEl ? KM.chat.listEl.scrollTop : null;
+    const chat = KM.chat ? D.fold('lv-chat', 'Komentar live', { wide: true, badge: KM.chat.on ? h('span.pill.ok', 'aktif') : null }, KM.chat.panel()) : null;
     box.replaceChildren(h('div.sidep.liveq', head,
       !KM.isElectron ? h('div.sec.wide', h('p.muted', '⚠ Live streaming memakai ffmpeg bawaan versi PC (.exe). Di versi ini akun tetap bisa disiapkan.')) : null,
-      info, ...groups,
+      chat, info, ...groups,
       h('div.sec.wide', h('div.row', h('button.btn', { onclick: () => L.editAccount(null, 'custom') }, KI.el('plus'), 'Akun RTMP / SRT lain'), h('span.grow'),
         h('button.btn', { onclick: () => KM.ui.openSettings('stream') }, KI.el('settings'), 'Encoder & bitrate')),
         h('p.muted.note', 'Centang beberapa akun untuk live bersamaan (satu encode, dikirim ke semua). Bila satu tujuan gagal, tujuan lain tetap jalan. Internet upload minimal ≈ bitrate × jumlah akun.'))));

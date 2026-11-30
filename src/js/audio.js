@@ -38,7 +38,7 @@
         const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.08;
         const wet = ctx.createGain(), dry = ctx.createGain();
         rack.output.connect(lim); lim.connect(wet); wet.connect(mute); rack.output.connect(dry); dry.connect(mute);
-        A.limiter = { wet, dry };
+        A.limiter = { wet, dry, src: rack.output, comp: lim }; // comp diganti limiter true-peak (loudness.js) bila AudioWorklet siap
       } else g.connect(mute);
       const dest = ctx.createMediaStreamDestination(); dest.channelCount = 2;
       // penundaan audio output (penyelarasan suara & gambar rekam / streaming) — tidak memengaruhi monitor
@@ -63,6 +63,7 @@
     const resume = () => { if (ctx.state !== 'running') ctx.resume(); };
     ['click', 'keydown', 'pointerdown'].forEach((e) => window.addEventListener(e, resume, { capture: true }));
     A.ready = true;
+    if (KM.loud) KM.loud.attach(A); // meter LUFS + limiter true-peak
     setInterval(A.updateAuto, 40);
     // plugin eksternal dulu, lalu rantai efek master
     KM.afx.ready = KM.afx.loadAll().catch(() => {}).then(() => A.masterRack.sync(KM.settings.masterFx || []));
