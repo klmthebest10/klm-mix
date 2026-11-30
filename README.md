@@ -140,6 +140,9 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.11
+Versi uji (beta, PC) — mode Program besar: isi semua tab di kolom samping (UTC Acara, UTC Score, KLMCAM, Live, dll.) kini tersusun rapi **ke bawah dalam 1 kolom** dan bisa **digulir**. UTC Acara: Panel lengkap + tombol grafis (4 kolom) di atas, daftar isian grafis di bawahnya. UTC Score: papan skor, jam, foul/kartu & tampilan berurutan ke bawah. KLMCAM: kartu kamera selebar kolom.
+
 ### Baru di v1.20.0-beta.10
 Versi uji (beta, PC) — mode Program besar:
 - **Preview hanya 1:** kolom samping kini menampilkan satu monitor **Preview** (input yang sedang standby) selebar kolom, di atas tab panel. Grid kotak input tidak dipakai lagi — semua input tetap di daftar input (klik kartu = Preview, Ctrl+klik = Cut).

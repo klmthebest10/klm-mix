@@ -1104,3 +1104,17 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 #app.lay-wide #bottombar .bb.ghost { font-size: 0; gap: 0; padding: 0 9px; } #app.lay-wide #bottombar .bb.ghost svg { width: 17px; height: 17px; margin: 0; }
 #app.lay-wide #bottombar .ovl-lbl { display: none; }
 @media (max-width: 1500px) { #app.lay-wide #bottombar .bb { padding-left: 6px; padding-right: 6px; font-size: 11px; } #app.lay-wide #bottombar .bb:not(.on) > .dot { display: none; } } /* sisanya bisa digeser (roda mouse) */
+
+/* ===== mode Program besar (tata letak lebar): isi tab di kolom samping tersusun KE BAWAH (1 kolom) & bisa digulir ===== */
+#app.lay-wide #dock .dbody { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#app.lay-wide #dock .sidep { grid-template-columns: minmax(0, 1fr) !important; }
+#app.lay-wide #dock .sidep > * { grid-column: 1 / -1 !important; min-width: 0; }
+/* UTC Acara: Panel lengkap + tombol grafis di atas, isian grafis (daftar lipat) di bawahnya */
+#app.lay-wide #dock .acq .acr { order: -1; position: static; }
+#app.lay-wide #dock .acq .tg3 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (max-width: 400px) { #app.lay-wide #dock .acq .tg3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* UTC Score: papan skor, jam, foul & tampilan berurutan; tombol tampilan mengalir */
+#app.lay-wide #dock .scoreq .bgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+#app.lay-wide #dock .scoreq .bgrid > .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-content: center; }
+/* KLMCAM: kartu kamera selebar kolom */
+#app.lay-wide #dock .camq .kv2 { grid-template-columns: 96px minmax(0, 1fr); }
