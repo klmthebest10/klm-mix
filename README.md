@@ -140,6 +140,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.16
+Versi uji (beta, PC):
+- **KLM dibuka langsung maksimal** (tampilan 100%).
+- **Panel lengkap UTC Acara:** tombol **Tampilkan / Sembunyikan** di Lower Third, Title, Lokasi, Sosial Media & Logo kini kecil di **kanan atas** tiap kartu, sebaris dengan nama.
+- **Panel lengkap UTC Score:** kolom babak & waktu dibuat lebih kecil dan selalu di **tengah** antara Tim A dan Tim B (juga saat panel di kolom samping). **Tambahan waktu** kini diatur dulu dengan − / + (belum tampil), lalu ditayangkan dengan tombol **"Tampilkan +N menit"** (tekan lagi = sembunyikan).
+- **UTC Score/Acara kadang hilang dari Program:** kiriman grafis yang sesekali habis waktu tidak lagi membuat lapisan grafis berpindah jalur & dibuat ulang tiap 20 detik (penyebab grafis sesekali hilang); percobaan ulang jalur GPU kini makin jarang.
+
 ### Baru di v1.20.0-beta.15
 Versi uji (beta, PC): **pemulihan layar hitam**. Bila jendela KLM tiba-tiba hitam padahal aplikasi masih berjalan (mis. proses GPU berhenti karena driver grafis reset, layar/PC tidur lalu bangun), KLM kini otomatis menggambar ulang tampilan, dan bila tetap hitam ±2 menit, memuat ulang tampilan dengan sesi terakhir dipulihkan. Kejadiannya dicatat di `%APPDATA%\KLM Mix\config\klm-app.log` untuk diagnosa.
 

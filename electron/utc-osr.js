@@ -163,7 +163,7 @@ module.exports = function setupUtcOsr(o) {
     let fr = null; try { fr = target.mainFrame; } catch (e) {}
     if (!fr) { done(); return; }
     sharedTexture.sendSharedTexture({ frame: fr, importedSharedTexture: imp }, L.id, meta)
-      .then(() => { zc.sent++; zc.fails = 0; })
+      .then(() => { zc.sent++; zc.fails = 0; zc.sendRun = 0; })
       .catch((err) => failGpu('kirim tekstur: ' + (err && err.message)))
       .finally(done);
   }
@@ -176,13 +176,19 @@ module.exports = function setupUtcOsr(o) {
   const isSendFail = (why) => /^kirim tekstur/.test(String(why || ''));
   function failGpu(why) {
     zc.fails++; dlog('gagal (' + zc.fails + '): ' + why);
-    if (isSendFail(why)) { zc.rendHold = Date.now() + 3000; if (nat && nat.utcWants()) { zc.fails = Math.min(zc.fails, 4); return; } }
+    if (isSendFail(why)) {
+      zc.rendHold = Date.now() + 3000; zc.sendRun = (zc.sendRun || 0) + 1;
+      // kiriman ke renderer pernah berhasil → kegagalan hanya sesaat (renderer sibuk): JANGAN pindah ke jalur CPU (dulu pindah
+      // CPU lalu coba GPU lagi tiap 20 dtk → lapisan dibuat ulang berulang kali → UTC Acara/Score sesekali hilang dari Program).
+      // Baru pindah CPU bila belum pernah berhasil sama sekali, atau gagal terus ±40 dtk berturut-turut.
+      if ((nat && nat.utcWants()) || (zc.sent > 0 && zc.sendRun < 10)) { zc.fails = Math.min(zc.fails, 4); return; }
+    }
     if (zc.fails >= 5) fallback(why);
   }
   /** jalur GPU tidak bisa dipakai di PC ini → semua lapisan dibuat ulang dengan jalur salinan CPU */
   function fallback(why) {
     if (!zc.on) return; zc.on = false; zc.why = why; console.warn('[UTC] zero-copy dimatikan: ' + why); dlog('PINDAH KE JALUR CPU: ' + why); rebuild();
-    if (isSendFail(why) && (zc.retries = (zc.retries || 0) + 1) <= 20) { clearTimeout(zc.retryT); zc.retryT = setTimeout(() => retryGpu('20 dtk berlalu'), 20000); }
+    if (isSendFail(why) && (zc.retries = (zc.retries || 0) + 1) <= 6) { const d = [20, 60, 120, 300, 600, 900][zc.retries - 1]; clearTimeout(zc.retryT); zc.retryT = setTimeout(() => retryGpu(d + ' dtk berlalu'), d * 1000); } // makin jarang → lapisan tidak dibuat ulang terus-menerus
   }
   function retryGpu(why) {
     if (zc.on || !isSendFail(zc.why) || !sharedTexture || !sharedTexture.importSharedTexture || process.platform !== 'win32') return;

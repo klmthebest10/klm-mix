@@ -148,6 +148,7 @@ select.inp{appearance:auto}
 .shot .b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .shot .b .btn{padding:10px 4px;font:800 18px var(--fd)}
 .added{display:flex;align-items:center;gap:6px}
+.addshow{width:100%}
 .added .lbl{flex:1;font-size:12px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.08em}
 .added .val{font:800 26px var(--fd);color:var(--signal);min-width:46px;text-align:center}
 
@@ -966,6 +967,25 @@ html.klm-embed .tabs{flex:1 1 0;flex-wrap:nowrap}
  html.klm-embed .monwrap{max-width:480px;width:100%;margin-inline:auto}
 }
 @media (max-width:560px){html.klm-embed .console{grid-template-columns:1fr}}
+/* kolom babak/waktu lebih kecil & SELALU di tengah antara Tim A dan Tim B (juga di kolom samping KLM) */
+html.klm-embed .console{grid-template-columns:minmax(0,1fr) minmax(170px,220px) minmax(0,1fr)}
+html.klm-embed .cp{order:0;grid-column:auto;padding:8px;gap:7px}
+html.klm-embed .cp-period .name{font-size:15px}
+html.klm-embed .cp-period .btn{width:28px;height:28px;font-size:15px}
+html.klm-embed .cp-time{font-size:clamp(30px,5.2vw,46px);padding:4px 0 2px}
+html.klm-embed .cp-sub{font-size:12px;min-height:14px}
+html.klm-embed .cp .go{padding:9px 6px;font-size:14px}
+html.klm-embed .cp .adj{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+html.klm-embed .cp .adj .btn,html.klm-embed .cp .settime .btn,html.klm-embed .cp>.btn{padding:6px 4px;font-size:12px}
+html.klm-embed .cp .settime{display:flex;flex-wrap:wrap;gap:4px}
+html.klm-embed .cp .settime .inp{flex:1 1 100%;min-width:0}
+html.klm-embed .cp .settime .btn{flex:1}
+html.klm-embed .added{gap:4px}
+html.klm-embed .added .lbl{font-size:10.5px}
+html.klm-embed .added .val{font-size:20px;min-width:34px}
+html.klm-embed .addshow{width:100%;padding:7px 4px;font-size:12px}
+@media (max-width:860px){html.klm-embed .console{grid-template-columns:minmax(0,1fr) minmax(140px,170px) minmax(0,1fr);gap:6px}html.klm-embed .cp{order:0;grid-column:auto}}
+@media (max-width:480px){html.klm-embed .console{grid-template-columns:1fr}html.klm-embed .cp{order:-1}}
 </style>
 <script>try{if(window.parent!==window&&/[?&]klm=1\b/.test(location.search))document.documentElement.classList.add('klm-embed')}catch(e){}</script>
 </head>
@@ -1255,7 +1275,7 @@ function nextPeriod(){
   return}
  const max=sp==='basketball'?99:R.periods+2;
  if(S.period>=max){toast('Sudah di periode terakhir. Gunakan adu penalti bila perlu.');return}
- commit(s=>{s.period++;s.added=0;
+ commit(s=>{s.period++;s.added=0;s.addPend=0;
   s.clock={running:false,ms:clockDir(s)==='down'?periodLen(s):0,at:0};
   if(sp==='basketball')s.shot={running:false,ms:R.shot*1000,at:0};
   if(sp==='futsal'&&s.period===2)s.fouls=[0,0];
@@ -1274,7 +1294,14 @@ function timeout(i,d){const max=toAllowed(S);
  commit(s=>{s.to[i]=Math.max(0,Math.min(max,s.to[i]+d));if(d>0){if(s.clock.running){const t=now();s.clock.ms=clockVal(s,t);s.clock.running=false;if(s.sport==='basketball'){s.shot.ms=shotVal(s,t);s.shot.running=false}}popup('timeout',i,'TIME-OUT',teamName(i))}},d>0?('Time-out '+teamName(i)):null)}
 function card(i,kind,d){commit(s=>{s.cards[i][kind]=Math.max(0,s.cards[i][kind]+d);if(d>0&&s.ov.autoPopup)popup(kind==='y'?'cardy':'cardr',i,kind==='y'?'KARTU KUNING':'KARTU MERAH',(s.players[i]?s.players[i]+' · ':'')+teamName(i))},d>0?((kind==='y'?'Kartu kuning ':'Kartu merah ')+teamName(i)+(S.players[i]?' ('+S.players[i]+')':'')):null)}
 function sub(i,d){commit(s=>{s.subs[i]=Math.max(0,s.subs[i]+d)},d>0?('Pergantian pemain '+teamName(i)):null)}
-function addMin(d){commit(s=>{s.added=Math.max(0,s.added+d);if(d>0&&s.ov.autoPopup)popup('added',null,'+'+s.added,'TAMBAHAN WAKTU')},d>0?('Tambahan waktu +'+(S.added+d)+' menit'):null)}
+function addMin(d){commit(s=>{s.added=Math.max(0,s.added+d);s.addPend=s.added;if(d>0&&s.ov.autoPopup)popup('added',null,'+'+s.added,'TAMBAHAN WAKTU')},d>0?('Tambahan waktu +'+(S.added+d)+' menit'):null)}
+// panel: angka tambahan waktu diatur dulu (belum tampil); baru tampil di scoreboard + popup saat tombol "Tampilkan" ditekan
+const addPendV=()=>S.addPend==null?(S.added||0):S.addPend;
+function addPend(d){commit(s=>{s.addPend=Math.max(0,addPendV()+d)},null)}
+function addShow(){const p=addPendV();
+ if(S.added&&p===S.added){commit(s=>{s.added=0},'Tambahan waktu disembunyikan');return}
+ if(!p){toast('Atur dulu jumlah menit tambahan waktu');return}
+ commit(s=>{s.added=p;popup('added',null,'+'+p,'TAMBAHAN WAKTU')},'Tambahan waktu +'+p+' menit')}
 function penToggle(){commit(s=>{s.pen.on=!s.pen.on;if(s.pen.on){const t=now();s.clock.ms=clockVal(s,t);s.clock.running=false;if(s.ov.autoPopup)popup('period',null,'PEN','ADU PENALTI')}},S.pen.on?'Adu penalti ditutup':'Adu penalti dimulai')}
 function kick(i,r){const before=penResult(S);if(before.winner!=null){toast('Pemenang adu penalti sudah ditentukan');return}
  commit(s=>{s.pen.k[i].push(r);const pr=penResult(s);if(pr.winner!=null)popup('win',pr.winner,'MENANG',teamName(pr.winner)+' · Penalti '+pr.g[0]+'–'+pr.g[1])},'Penalti '+teamName(i)+': '+(r==='g'?'GOL':'GAGAL'))}
@@ -1583,7 +1610,10 @@ function clockPanel(){
  h+=goBtn('go');
  h+='<div class="adj"><button class="btn" data-act="adj" data-v="-60000">−1m</button><button class="btn" data-act="adj" data-v="-1000">−1d</button><button class="btn" data-act="adj" data-v="1000">+1d</button><button class="btn" data-act="adj" data-v="60000">+1m</button></div>';
  h+='<div class="settime"><input class="inp" id="setTime" placeholder="mm:ss" aria-label="Atur waktu"><button class="btn" data-act="setTime">Atur</button><button class="btn" data-act="resetClock" title="Reset jam periode ini">Reset</button></div>';
- if(sp==='football')h+='<div class="added"><span class="lbl">Tambahan waktu</span><button class="btn sm" data-act="addMin" data-v="-1">−</button><span class="val">+'+S.added+'</span><button class="btn sm" data-act="addMin" data-v="1">+</button></div>';
+ if(sp==='football'){const ap=addPendV(),shown=S.added&&ap===S.added;
+  h+='<div class="added"><span class="lbl">Tambahan</span><button class="btn sm" data-act="addPend" data-v="-1" aria-label="Kurangi menit">−</button><span class="val">+'+ap+'</span><button class="btn sm" data-act="addPend" data-v="1" aria-label="Tambah menit">+</button></div>'+
+  '<button class="btn addshow '+(shown?'red':'pri')+'" data-act="addShow"'+(!ap&&!S.added?' disabled':'')+'>'+(shown?'■ Sembunyikan +'+S.added:'▶ Tampilkan +'+ap+' menit')+'</button>'+
+  (S.added&&!shown?'<div class="muted small" style="text-align:center;margin-top:-4px">Sedang tampil: +'+S.added+'</div>':'')}
  if(sp==='basketball')h+='<div class="shot"><span class="v num" data-shot>'+shotText(S,now())+'</span><div class="b"><button class="btn" data-act="shot24">'+R.shot+'</button><button class="btn" data-act="shot14" title="Reset ke '+R.shotReset+' bila sisa kurang dari '+R.shotReset+'">'+R.shotReset+'</button><button class="btn" data-act="shotToggle" title="Jalankan/hentikan shot clock">'+(S.shot.running?'❚❚':'▶')+'</button><button class="btn sm" data-act="shotAdj" data-v="-1000">−1</button><button class="btn sm" data-act="shotAdj" data-v="1000">+1</button><button class="btn sm" data-act="poss" title="Panah possession">'+(ordIndex(S,S.poss)===0?'◀ Poss':'Poss ▶')+'</button></div></div>';
  h+='<button class="btn" data-act="swap">⇄ Tukar posisi tim</button>';
  return h+'</div>';
@@ -1717,7 +1747,7 @@ function bindEvents(){
   const A={
    sport:()=>setSport(v),tab:()=>{TAB=v;render();window.scrollTo({top:0})},undo,toggleOv,
    score:()=>addScore(i,+b.dataset.n),clock:toggleClock,adj:()=>adjClock(+v),setTime:()=>setClock($('#setTime').value),resetClock,
-   nextPeriod,prevPeriod,addMin:()=>addMin(+v),shot24:()=>shotSet(S.rules.basketball.shot,true),shot14:()=>shotSet(S.rules.basketball.shotReset,false),shotToggle,shotAdj:()=>adjShot(+v),poss:()=>commit(s=>{s.poss=1-s.poss},null),
+   nextPeriod,prevPeriod,addMin:()=>addMin(+v),addPend:()=>addPend(+v),addShow,shot24:()=>shotSet(S.rules.basketball.shot,true),shot14:()=>shotSet(S.rules.basketball.shotReset,false),shotToggle,shotAdj:()=>adjShot(+v),poss:()=>commit(s=>{s.poss=1-s.poss},null),
    swap:swapSides,serve:()=>setServe(i),foulP:()=>foul(i,1),foulM:()=>foul(i,-1),toP:()=>timeout(i,1),toM:()=>timeout(i,-1),cardyP:()=>card(i,'y',1),cardyM:()=>card(i,'y',-1),cardrP:()=>card(i,'r',1),cardrM:()=>card(i,'r',-1),subP:()=>sub(i,1),subM:()=>sub(i,-1),
    pen:penToggle,kick:()=>kick(i,v),kickUndo:()=>kickUndo(i),pop:()=>showPopup(v,i),clearPop:clearPopup,
    lower:()=>commit(s=>{s.lower.on=!s.lower.on},null),ticker:()=>commit(s=>{s.ticker.on=!s.ticker.on},null),

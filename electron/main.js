@@ -81,6 +81,7 @@ function reveal(why) {
   const go = () => {
     if (!mainWin || mainWin.isDestroyed()) return;
     try { mainWin.setOpacity(0); } catch (e) {}
+    if (!process.env.KLM_SMOKE) { try { mainWin.maximize(); } catch (e) {} } // dibuka langsung maksimal (tampilan 100%)
     mainWin.show(); mainWin.focus();
     let o = 0; const iv = setInterval(() => { o = Math.min(1, o + 0.125); try { mainWin && !mainWin.isDestroyed() && mainWin.setOpacity(o); } catch (e) {} if (o >= 1) clearInterval(iv); }, 16);
     if (splashWin && !splashWin.isDestroyed()) { splashWin.webContents.executeJavaScript('document.body.classList.add("out")', true).catch(() => {}); const sw = splashWin; setTimeout(() => { try { sw.destroy(); } catch (e) {} }, 360); }
