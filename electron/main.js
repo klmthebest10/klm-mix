@@ -122,10 +122,37 @@ function createMain() {
   mainWin.webContents.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3) { splashStep(null, 'Gagal memuat antarmuka (' + desc + ') — mencoba lagi…'); setTimeout(() => { if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/`).catch(() => {}); }, 800); } });
   // stabilitas: bila proses tampilan mati/macet, muat ulang sendiri dan pulihkan sesi terakhir (autosave tiap 10 detik)
   let crashes = [];
+  // ---- layar hitam: pemulihan & catatan diagnosa (config/klm-app.log) ----
+  const alog = (m) => { try { const f = path.join(process.env.KLM_CONFIG_DIR, 'klm-app.log'); try { if (fs.statSync(f).size > 1048576) fs.renameSync(f, f + '.1'); } catch (e) {} fs.appendFileSync(f, new Date().toISOString() + ' ' + m + '\n'); } catch (e) {} };
+  const pulih = (why) => { alog('muat ulang tampilan: ' + why); if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`).catch(() => {}); };
+  const repaint = (why) => { alog('gambar ulang tampilan: ' + why); try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.invalidate(); } catch (e) {} };
+  app.on('child-process-gone', (e, d) => { // proses GPU mati (driver reset, layar tidur, dll.) → jendela bisa tetap hitam walau aplikasi jalan
+    if (!d) return; alog('proses ' + d.type + ' berhenti: ' + d.reason + ' (' + d.exitCode + ')' + (d.name ? ' ' + d.name : ''));
+    if (d.type === 'GPU' && !quitting) { setTimeout(() => repaint('GPU dipulihkan'), 1500); setTimeout(() => blankCheck(true), 6000); }
+  });
+  try { const { powerMonitor } = require('electron'); ['resume', 'unlock-screen'].forEach((ev) => powerMonitor.on(ev, () => { setTimeout(() => repaint(ev), 1500); setTimeout(() => blankCheck(true), 8000); })); } catch (e) {}
+  // penjaga: tiap 45 detik bilah atas diambil gambarnya — bila seluruhnya polos (tidak ada logo/tulisan) 2× berturut-turut padahal
+  // halaman sudah dimuat, tampilan dianggap hitam → digambar ulang, lalu dimuat ulang (sesi dipulihkan otomatis)
+  let blankN = 0, blankBusy = false;
+  const blankCheck = async (now) => {
+    if (blankBusy || quitting || process.env.KLM_SMOKE || !mainWin || mainWin.isDestroyed() || !mainWin.isVisible() || mainWin.isMinimized() || !T.load) return;
+    if (!/^http:\/\/127\.0\.0\.1:\d+\/(#.*)?$/.test(mainWin.webContents.getURL()) || mainWin.webContents.isLoading()) return;
+    blankBusy = true;
+    try {
+      const [w] = mainWin.getContentSize(), img = await Promise.race([mainWin.webContents.capturePage({ x: 0, y: 0, width: Math.min(w, 600), height: 40 }), new Promise((r) => setTimeout(() => r(require('electron').nativeImage.createEmpty()), 5000))]); // tidak ada frame = dianggap polos
+      const sz = img.getSize(), bm = img.toBitmap();
+      let mn = 255, mx = 0; for (let i = 0; i < bm.length; i += 16) { const v = (bm[i] + bm[i + 1] + bm[i + 2]) / 3; if (v < mn) mn = v; if (v > mx) mx = v; }
+      const plain = !sz.width || !bm.length || mx - mn < 12;
+      if (!plain) { if (blankN) alog('tampilan kembali normal'); blankN = 0; }
+      else { blankN++; alog('bilah atas polos (' + blankN + ')' + (now ? ' setelah pemulihan GPU/bangun' : '')); if (blankN === 2) repaint('layar polos'); else if (blankN >= 3) { blankN = 0; pulih('layar tetap polos'); } }
+    } catch (e) {} finally { blankBusy = false; }
+  };
+  setInterval(() => blankCheck(false), 45000);
   mainWin.webContents.on('render-process-gone', (e, d) => {
     reveal('renderer-gone');
     if (quitting || !d || d.reason === 'clean-exit' || d.reason === 'killed') return;
     console.warn('[KLM] proses tampilan berhenti:', d.reason, d.exitCode);
+    alog('proses tampilan berhenti: ' + d.reason + ' (' + d.exitCode + ')');
     const now = Date.now(); crashes = crashes.filter((t) => now - t < 120000); crashes.push(now);
     if (crashes.length > 3) { dialog.showErrorBox('KLM', 'Tampilan berhenti berulang kali (' + d.reason + '). Coba mode Hemat, perbarui driver grafis, atau jalankan ulang aplikasi.'); return; }
     setTimeout(() => { if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`).catch(() => {}); }, 600);

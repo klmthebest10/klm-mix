@@ -140,6 +140,9 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.15
+Versi uji (beta, PC): **pemulihan layar hitam**. Bila jendela KLM tiba-tiba hitam padahal aplikasi masih berjalan (mis. proses GPU berhenti karena driver grafis reset, layar/PC tidur lalu bangun), KLM kini otomatis menggambar ulang tampilan, dan bila tetap hitam ±2 menit, memuat ulang tampilan dengan sesi terakhir dipulihkan. Kejadiannya dicatat di `%APPDATA%\KLM Mix\config\klm-app.log` untuk diagnosa.
+
 ### Baru di v1.20.0-beta.14
 Versi uji (beta, PC): perbaikan skala tampilan — **dimaksimalkan / layar penuh = ukuran asli (100%)**. Saat **Restore Down** (jendela tidak dimaksimalkan), semua tampilan ikut mengecil sebanding ukuran jendela terhadap layar, dengan susunan yang sama seperti saat dimaksimalkan. (beta.13 keliru memakai patokan tetap 1600×900 sehingga tampilan ikut mengecil walau jendela dimaksimalkan di layar yang lebih kecil / berskala Windows 125%+.)
 
