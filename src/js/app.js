@@ -9,7 +9,6 @@
     KM.$('#pgm').style.aspectRatio = ar; KM.$('#pvw').style.aspectRatio = ar;
   }
   KM.bootErrors = [];
-  const step = (name, fn) => { try { return fn(); } catch (e) { console.error('[boot] ' + name, e); KM.bootErrors.push(name + ': ' + (e && e.message || e)); } };
   const hideSplash = (instant) => { const sp = document.getElementById('splash'); if (sp && !sp.classList.contains('done')) { if (instant) sp.classList.add('instant'); sp.classList.add('done'); setTimeout(() => sp.remove(), 600); } };
   setTimeout(hideSplash, 12000); // pengaman terakhir
   window.addEventListener('error', (e) => { if (KM.toast && e && e.message && !/ResizeObserver/.test(e.message)) console.warn('[KLM] ' + e.message); });

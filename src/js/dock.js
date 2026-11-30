@@ -86,7 +86,6 @@
   DK.selectTitle = (id) => { DK.titleId = id; if (DK.cur === 'title') renderTitle(); };
   DK.titleEditor = function (inp) {
     const o = inp.opts, T = KM.titles, { sel, row } = H();
-    const tpl = T.TPL[o.template];
     const f = T.fields(inp);
     const wrap = h('div');
     const rebuild = () => wrap.replaceWith(DK.titleEditor(inp));
@@ -158,7 +157,7 @@
 
   // =================== INSTANT REPLAY ===================
   function renderReplay() {
-    const RP = KM.replay, rs = KM.settings.replay, { sel, row } = H();
+    const RP = KM.replay, rs = KM.settings.replay, { sel } = H();
     const box = KM.$('#dock-replay');
     box.replaceChildren(
       h('div.sec', h('h4', 'Buffer ', h('span.pill' + (RP.enabled ? '.red' : ''), RP.enabled ? '● MEREKAM ' + rs.seconds + ' dtk' : 'mati')),

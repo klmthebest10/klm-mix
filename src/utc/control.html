@@ -1419,7 +1419,6 @@ async function init(){
 }
 // ---------- PWA ----------
 let deferredPrompt = null;
-function isStandalone(){ return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; if (ui.tab==='out') renderAll(); });
 addEventListener('appinstalled', () => { deferredPrompt = null; toast('Aplikasi terpasang ✓'); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(()=>{});   // KLM: tanpa service worker
@@ -1450,8 +1449,6 @@ function swSet(o, now){
   Object.assign(SWS, o); if (o.fps) SWC.fps = o.fps; Object.assign(swPend, o);
   clearTimeout(swT); swT = setTimeout(()=>{ const x = swPend; swPend = {}; swPostCfg(x); }, now ? 0 : 300);
 }
-const inLabel = i => i ? ((SWS.type==='vmix' || SWS.type==='klm') ? i.num + '. ' : '') + i.name : '';
-const inById = id => SWS.inputs.find(x=>x.id===id);
 
 // ----- monitor -----
 function srcOpts(ch){

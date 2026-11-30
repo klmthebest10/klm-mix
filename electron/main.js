@@ -246,7 +246,6 @@ async function askClose() {
   hardQuit('tutup jendela');
 }
 
-function toRenderer(ch, data) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, data); }
 
 process.on('uncaughtException', (e) => { console.error('[KLM] uncaughtException', e && e.stack || e); }); // jangan biarkan satu galat menjatuhkan aplikasi
 process.on('unhandledRejection', (e) => { console.warn('[KLM] unhandledRejection', e && e.message || e); });
@@ -1314,7 +1313,7 @@ function smokeTest() {
         const L = KM.ui.layout(); const menuOk = !!mb && L.on === true && L.side === 'right';
         await new Promise((r) => setTimeout(r, 900));
         const inList = ids.filter((id) => document.querySelector('#inputs .card[data-id="' + id + '"]')).length;
-        const inGrid = document.querySelectorAll('#sideCol .card.tile, #tilesRow .card.tile').length;
+        const inGrid = document.querySelectorAll('#sideCol .card[data-id]').length;
         const pv = document.querySelector('#pvwBox'), pvSide = !!(pv && pv.closest('#sideCol') && pv.offsetParent);
         const pg = document.querySelector('#pgmBox').getBoundingClientRect(), sc = pv.getBoundingClientRect();
         const card = document.querySelector('#inputs .card[data-id="' + ids[2] + '"]'); card.querySelector('.thumb').dispatchEvent(new MouseEvent('click', { bubbles: true }));

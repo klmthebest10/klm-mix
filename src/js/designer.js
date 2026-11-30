@@ -33,7 +33,7 @@
     if (!inp) inp = KM.inputs.create('title', { title: 'Title: Desain', opts: { template: 'custom', design: DS.starter() } });
     if (inp.opts.template !== 'custom') { inp.opts.template = 'custom'; inp.opts.design = inp.opts.design || DS.starter(); }
     const d = inp.opts.design;
-    const { sel, chk, row } = KM.dialogs.helpers;
+    const { sel, chk } = KM.dialogs.helpers;
     let selId = d.elements[0] ? d.elements[0].id : null;
     const cv = h('canvas', { width: 960, height: 540, style: { width: '100%', display: 'block', background: 'repeating-conic-gradient(#3a3f4b 0 25%, #2b2f38 0 50%) 0 0/24px 24px', borderRadius: '6px', cursor: 'move', touchAction: 'none' } });
     const cx = cv.getContext('2d');

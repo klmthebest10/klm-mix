@@ -45,7 +45,7 @@
   const ORDER = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
   D.addInput = function (preset) {
     const form = h('div', { style: { marginTop: '12px' } });
-    let current = null, creator = null;
+    let creator = null;
     const tiles = h('div.tiles', ORDER.map((t) => {
       const T = KM.inputTypes[t];
       const lock = KM.license && KM.license.locked(t);
@@ -53,7 +53,6 @@
     }));
     function pick(t) {
       if (KM.license && KM.license.require(t)) return;
-      current = t;
       KM.$$('.tile', tiles).forEach((b) => b.classList.toggle('on', b.dataset.t === t));
       form.innerHTML = '';
       creator = (FORMS[t] || (() => () => KM.inputs.create(t)))(form);
@@ -764,7 +763,6 @@
       },
       stream() {
         const sc = st.stream;
-        const PRESET = [['', 'Preset server…'], ['rtmp://a.rtmp.youtube.com/live2/', 'YouTube'], ['rtmps://live-api-s.facebook.com:443/rtmp/', 'Facebook'], ['rtmp://live.twitch.tv/app/', 'Twitch'], ['rtmp://', 'Custom RTMP'], ['srt://', 'SRT']];
         return h('div',
           !KM.isElectron ? h('div.sec', h('p', '⚠ Streaming RTMP memerlukan versi PC (.exe) karena memakai ffmpeg bawaan.')) : null,
           h('div.sec', h('h4', 'Encoder'),

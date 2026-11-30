@@ -1,7 +1,6 @@
 /* KLM - jenis-jenis input (video, gambar, kamera, KLMCAM, layar, title, browser, dll) */
 'use strict';
 (function (KM) {
-  const h = KM.h;
 
   function placeholder(inp, line1, line2) {
     const rt = inp.rt;
@@ -24,7 +23,13 @@
       }
       c.textAlign = 'center';
       c.fillStyle = '#eceff4'; c.font = '700 28px "Plus Jakarta Sans", "Segoe UI", Arial'; c.fillText(t1, 320, ty);
-      c.fillStyle = '#8b94a5'; c.font = '500 19px "Plus Jakarta Sans", "Segoe UI", Arial'; c.fillText(line2 || '', 320, ty + 34);
+      // baris kedua dibungkus (maks. 3 baris) agar pesan panjang tidak terpotong di tepi kanvas
+      c.fillStyle = '#8b94a5'; c.font = '500 19px "Plus Jakarta Sans", "Segoe UI", Arial';
+      const lines = []; let cur = '';
+      for (const w of String(line2 || '').split(/\s+/)) { const t = cur ? cur + ' ' + w : w; if (cur && c.measureText(t).width > 560) { lines.push(cur); cur = w; } else cur = t; }
+      if (cur) lines.push(cur);
+      if (lines.length > 3) { lines.length = 3; lines[2] = lines[2].replace(/\s*\S*$/, '') + '…'; }
+      lines.forEach((l, i) => c.fillText(l, 320, ty + 34 + i * 25));
     }
     return { src: rt.ph, w: 640, h: 360 };
   }

@@ -165,7 +165,7 @@
   const hex6 = (c) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '').trim()); return m ? m[1].toLowerCase() : '-'; };
   function compOf(inp, depth) {
     if (depth > 3) return null;
-    const o = inp.opts || {}, rt = inp.rt, W = KM.settings.width, H = KM.settings.height;
+    const o = inp.opts || {}, W = KM.settings.width, H = KM.settings.height;
     let base = '-', baseFit = 1, fg = '-', dim = 0;
     if (inp.type === 'virtualset') {
       baseFit = 0; dim = Math.min(0.9, +o.bgDim || 0);
@@ -220,7 +220,7 @@
   // ---- overlay (Fase 7): sama dengan drawOverlays mesin JS, tanpa mengubah keadaan saluran
   let ovlSent = '';
   function ovlState() {
-    const S = KM.state, now = KM.now(), W = 1, out = [];
+    const S = KM.state, now = KM.now(), out = [];
     for (let n = 0; n < (S.overlays || []).length; n++) {
       const ch = S.overlays[n]; if (!ch || ch.phase === 'off' || !ch.inputId) continue;
       const inp = KM.getInput(ch.inputId); if (!inp) continue;

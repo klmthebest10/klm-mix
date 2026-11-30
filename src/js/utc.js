@@ -279,7 +279,6 @@
     else { U.paused = false; ACARA.forEach((id) => { if (U.status && anyKey(id)) resumeLayer(id); }); }
     U.usedAt = KM.now();
   };
-  const needAll = () => false;
   setInterval(() => {
     if (!U.avail) return;
     const now = KM.now(), has = U.has();

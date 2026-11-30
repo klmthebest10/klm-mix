@@ -32,7 +32,6 @@ function b32(buf, n) {
   for (const byte of buf) { val = (val << 8) | byte; bits += 8; while (bits >= 5 && out.length < n) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } if (out.length >= n) break; }
   return out;
 }
-const b64u = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 
 function run(cmd, args) {

@@ -140,6 +140,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.18
+Versi uji (beta, PC) — pemeriksaan & perapian menyeluruh:
+- **Menu klik kanan** kini tertutup dengan **Esc** (juga saat jendela diubah ukurannya / pindah aplikasi) dan bisa dipilih dengan panah atas/bawah; menu atas (Preset, Output, Tata letak) juga tertutup dengan Esc.
+- Pesan panjang di gambar pengganti input (mis. UTC Acara/Score yang belum siap) kini **dibungkus beberapa baris**, tidak lagi terpotong di kiri-kanan.
+- **Pembersihan kode:** sisa fitur grid kotak input yang sudah tidak dipakai (mode Program besar memakai 1 Preview), tombol gerigi tersembunyi di kartu, variabel & fungsi yang tidak terpakai, serta daftar jadwal di tab Turnamen UTC Score yang dihitung tapi tidak pernah ditampilkan — dihapus. Tidak ada fitur yang berubah.
+
 ### Baru di v1.20.0-beta.17
 Versi uji (beta, PC): panel lengkap UTC Acara — tombol **naik, turun, duplikat & hapus** di Lower Third, Title, Lokasi, Sosial Media & Logo dipindah ke **bawah** tiap kartu; baris atas kartu kini hanya nomor, nama, tanda ON AIR & tombol Tampilkan, sehingga nama tidak lagi terpotong.
 
