@@ -168,3 +168,6 @@ html.klm-embed .ih .take.sm { order: 99; flex: none; align-self: center; min-wid
 html.klm-embed .ih { flex-wrap: nowrap; }
 @media (max-width: 600px) { html.klm-embed .ih { flex-wrap: wrap; } html.klm-embed .ih .take.sm { margin-left: auto; } }
 html.klm-embed .ih .ic { width: 28px; min-width: 28px; height: 28px; padding: 0; flex: none; }
+/* tombol naik/turun/duplikat/hapus di BAWAH tiap kartu (Lower Third, Title, Lokasi, Sosmed, Logo) */
+html.klm-embed .item .ift { display: flex; justify-content: flex-end; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+html.klm-embed .item .ift .ic { width: 30px; min-width: 30px; height: 28px; padding: 0; flex: none; }

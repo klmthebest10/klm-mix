@@ -563,10 +563,10 @@ function pLT(){
       <div class="ih"><span class="num">${i+1}</span>
         <input class="lbl" data-it="lt" data-id="${it.id}" data-f="label" value="${esc(it.label)}" placeholder="Nama lowerthird (mis. Penceramah)">
         <span class="tag">ON AIR</span>
-        <button class="ic" data-act="up" data-l="lt" data-id="${it.id}" title="Naik">↑</button>
+        ${EMB()?'':`<button class="ic" data-act="up" data-l="lt" data-id="${it.id}" title="Naik">↑</button>
         <button class="ic" data-act="down" data-l="lt" data-id="${it.id}" title="Turun">↓</button>
         <button class="ic" data-act="dup" data-l="lt" data-id="${it.id}" title="Duplikat">⧉</button>
-        <button class="ic" data-act="del" data-l="lt" data-id="${it.id}" title="Hapus">✕</button>${EMB()?`<button class="take sm" data-act="take" data-l="lt" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}
+        <button class="ic" data-act="del" data-l="lt" data-id="${it.id}" title="Hapus">✕</button>`}${EMB()?`<button class="take sm" data-act="take" data-l="lt" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}
       </div>
       <div class="ig">
         ${FW('lt', it, 'name', `<input data-it="lt" data-id="${it.id}" data-f="name" value="${esc(it.name)}" placeholder="Nama orang">`)}
@@ -574,6 +574,7 @@ function pLT(){
         ${FW('lt', it, 'extra', `<input data-it="lt" data-id="${it.id}" data-f="extra" value="${esc(it.extra)}" placeholder="Baris tambahan (opsional, mis. asal instansi)">`, true)}
         ${posBox}
       </div>
+      ${EMB()?`<div class="ift"><button class="ic" data-act="up" data-l="lt" data-id="${it.id}" title="Naik">↑</button><button class="ic" data-act="down" data-l="lt" data-id="${it.id}" title="Turun">↓</button><button class="ic" data-act="dup" data-l="lt" data-id="${it.id}" title="Duplikat">⧉</button><button class="ic" data-act="del" data-l="lt" data-id="${it.id}" title="Hapus">✕</button></div>`:''}
       ${EMB()?'':`<button class="take" data-act="take" data-l="lt" data-id="${it.id}">${on?'■ SEMBUNYIKAN':'▶ TAMPILKAN'}</button>`}
     </div>`;
   }).join('') || '<div class="hint">Belum ada lower third. Tambahkan di bawah.</div>';
@@ -645,10 +646,10 @@ function pTT(){
       <div class="ih"><span class="num">${i+1}</span>
         <input class="lbl" data-it="tt" data-id="${it.id}" data-f="label" value="${esc(it.label)}" placeholder="Nama title">
         <span class="tag">ON AIR</span>
-        <button class="ic" data-act="up" data-l="tt" data-id="${it.id}">↑</button>
+        ${EMB()?'':`<button class="ic" data-act="up" data-l="tt" data-id="${it.id}">↑</button>
         <button class="ic" data-act="down" data-l="tt" data-id="${it.id}">↓</button>
         <button class="ic" data-act="dup" data-l="tt" data-id="${it.id}">⧉</button>
-        <button class="ic" data-act="del" data-l="tt" data-id="${it.id}">✕</button>${EMB()?`<button class="take sm" data-act="take" data-l="tt" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}
+        <button class="ic" data-act="del" data-l="tt" data-id="${it.id}">✕</button>`}${EMB()?`<button class="take sm" data-act="take" data-l="tt" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}
       </div>
       <div class="ig">
         ${F('ar','Teks Arab (opsional) — mis. بِسْمِ اللّٰهِ',true,'dir="rtl"')}
@@ -657,6 +658,7 @@ function pTT(){
         ${FW('tt', it, 'title', `<textarea data-it="tt" data-id="${it.id}" data-f="title" rows="2" placeholder="Judul utama (Enter = baris baru)">${esc(it.title)}</textarea>`, true)}
         ${F('info','Tanggal • tempat (opsional)',true)}
       </div>
+      ${EMB()?`<div class="ift"><button class="ic" data-act="up" data-l="tt" data-id="${it.id}">↑</button><button class="ic" data-act="down" data-l="tt" data-id="${it.id}">↓</button><button class="ic" data-act="dup" data-l="tt" data-id="${it.id}">⧉</button><button class="ic" data-act="del" data-l="tt" data-id="${it.id}">✕</button></div>`:''}
       ${EMB()?'':`<button class="take" data-act="take" data-l="tt" data-id="${it.id}">${on?'■ SEMBUNYIKAN':'▶ TAMPILKAN'}</button>`}
     </div>`;
   }).join('') || '<div class="hint">Belum ada title.</div>';
@@ -695,16 +697,17 @@ function pLoc(){
       <div class="ih"><span class="num">${i+1}</span>
         <input class="lbl" data-it="loc" data-id="${it.id}" data-f="label" value="${esc(it.label)}" placeholder="Nama title lokasi (mis. Lokasi akad)">
         <span class="tag">ON AIR</span>
-        <button class="ic" data-act="up" data-l="loc" data-id="${it.id}" title="Naik">↑</button>
+        ${EMB()?'':`<button class="ic" data-act="up" data-l="loc" data-id="${it.id}" title="Naik">↑</button>
         <button class="ic" data-act="down" data-l="loc" data-id="${it.id}" title="Turun">↓</button>
         <button class="ic" data-act="dup" data-l="loc" data-id="${it.id}" title="Duplikat">⧉</button>
-        <button class="ic" data-act="del" data-l="loc" data-id="${it.id}" title="Hapus">✕</button>${EMB()?`<button class="take sm" data-act="take" data-l="loc" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}
+        <button class="ic" data-act="del" data-l="loc" data-id="${it.id}" title="Hapus">✕</button>`}${EMB()?`<button class="take sm" data-act="take" data-l="loc" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}
       </div>
       <div class="ig">
         ${FW('loc', it, 'cap', `<input data-it="loc" data-id="${it.id}" data-f="cap" value="${esc(it.cap)}" list="loccaps" placeholder="Teks kecil (mis. LOKASI / LIVE DARI)">`)}
         ${FW('loc', it, 'place', `<input data-it="loc" data-id="${it.id}" data-f="place" value="${esc(it.place)}" placeholder="Nama tempat">`)}
         ${FW('loc', it, 'addr', `<input data-it="loc" data-id="${it.id}" data-f="addr" value="${esc(it.addr)}" placeholder="Alamat / kota (opsional)">`, true)}
       </div>
+      ${EMB()?`<div class="ift"><button class="ic" data-act="up" data-l="loc" data-id="${it.id}" title="Naik">↑</button><button class="ic" data-act="down" data-l="loc" data-id="${it.id}" title="Turun">↓</button><button class="ic" data-act="dup" data-l="loc" data-id="${it.id}" title="Duplikat">⧉</button><button class="ic" data-act="del" data-l="loc" data-id="${it.id}" title="Hapus">✕</button></div>`:''}
       ${EMB()?'':`<button class="take" data-act="take" data-l="loc" data-id="${it.id}">${on?'■ SEMBUNYIKAN':'▶ TAMPILKAN'}</button>`}
     </div>`;
   }).join('') || '<div class="hint">Belum ada title lokasi.</div>';
@@ -753,10 +756,10 @@ function pSoc(){
       <div class="ih"><span class="num">${i+1}</span>
         <input class="lbl" data-it="soc" data-id="${it.id}" data-f="label" value="${esc(it.label)}" placeholder="Nama (mis. YouTube Masjid)">
         <span class="tag">ON AIR</span>
-        <button class="ic" data-act="up" data-l="soc" data-id="${it.id}" title="Naik">↑</button>
+        ${EMB()?'':`<button class="ic" data-act="up" data-l="soc" data-id="${it.id}" title="Naik">↑</button>
         <button class="ic" data-act="down" data-l="soc" data-id="${it.id}" title="Turun">↓</button>
         <button class="ic" data-act="dup" data-l="soc" data-id="${it.id}" title="Duplikat">⧉</button>
-        <button class="ic" data-act="del" data-l="soc" data-id="${it.id}" title="Hapus">✕</button>${EMB()?`<button class="take sm" data-act="take" data-l="soc" data-id="${it.id}">${single ? (on?'■ Sembunyikan':'▶ Tampilkan') : (c.visible?'■ Sembunyikan semua':'▶ Tampilkan semua')}</button>`:''}
+        <button class="ic" data-act="del" data-l="soc" data-id="${it.id}" title="Hapus">✕</button>`}${EMB()?`<button class="take sm" data-act="take" data-l="soc" data-id="${it.id}">${single ? (on?'■ Sembunyikan':'▶ Tampilkan') : (c.visible?'■ Sembunyikan semua':'▶ Tampilkan semua')}</button>`:''}
       </div>
       <div class="ig">
         <label class="fld">Platform<select data-it="soc" data-id="${it.id}" data-f="plat">${platOpts(it.plat)}</select></label>
@@ -766,6 +769,7 @@ function pSoc(){
         ${FW('soc', it, 'extra', `<input data-it="soc" data-id="${it.id}" data-f="extra" value="${esc(it.extra)}" placeholder="Ajakan (opsional, mis. Subscribe & like)">`, true)}
         ${single ? '' : `<label class="ck full"><input type="checkbox" data-it="soc" data-id="${it.id}" data-f="on" ${it.on!==false?'checked':''}> Ikut ditampilkan (mode berderet / bergantian)</label>`}
       </div>
+      ${EMB()?`<div class="ift"><button class="ic" data-act="up" data-l="soc" data-id="${it.id}" title="Naik">↑</button><button class="ic" data-act="down" data-l="soc" data-id="${it.id}" title="Turun">↓</button><button class="ic" data-act="dup" data-l="soc" data-id="${it.id}" title="Duplikat">⧉</button><button class="ic" data-act="del" data-l="soc" data-id="${it.id}" title="Hapus">✕</button></div>`:''}
       ${EMB()?'':`<button class="take" data-act="take" data-l="soc" data-id="${it.id}">${single ? (on?'■ SEMBUNYIKAN':'▶ TAMPILKAN') : (c.visible?'■ SEMBUNYIKAN SEMUA':'▶ TAMPILKAN SEMUA')}</button>`}
     </div>`;
   }).join('') || '<div class="hint">Belum ada akun sosial media.</div>';
@@ -949,16 +953,17 @@ function pLogo(){
     const lg = (S.logos||[]).find(l=>l.id===it.logoId) || (S.logos||[]).find(l=>l.id===S.defaultLogo) || (S.logos||[])[0];
     return `<div class="item ${on?'onair':''} ${sel?'sel':''}" data-act="pick" data-l="bug" data-id="${it.id}">
       <div class="ih"><span class="num">${i+1}</span>${lg?`<img class="bthumb" src="${esc(lg.url)}" alt="">`:''}<b style="flex:1">Logo pojok ${i+1}</b><span class="tag">ON AIR</span>
-        <button class="ic" data-act="up" data-l="bug" data-id="${it.id}" title="Naik">↑</button>
+        ${EMB()?'':`<button class="ic" data-act="up" data-l="bug" data-id="${it.id}" title="Naik">↑</button>
         <button class="ic" data-act="down" data-l="bug" data-id="${it.id}" title="Turun">↓</button>
         <button class="ic" data-act="dup" data-l="bug" data-id="${it.id}" title="Duplikat">⧉</button>
-        <button class="ic" data-act="del" data-l="bug" data-id="${it.id}" title="Hapus">✕</button>${EMB()?`<button class="take sm" data-act="take" data-l="bug" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}</div>
+        <button class="ic" data-act="del" data-l="bug" data-id="${it.id}" title="Hapus">✕</button>`}${EMB()?`<button class="take sm" data-act="take" data-l="bug" data-id="${it.id}">${on?'■ Sembunyikan':'▶ Tampilkan'}</button>`:''}</div>
       <div class="ig">
         <label class="fld">Logo<select data-ip="bug" data-id="${it.id}" data-pk="logoId">${logoOpts(it.logoId)}</select></label>
         <label class="fld">Efek cahaya<select data-ip="bug" data-id="${it.id}" data-pk="fx">${opt(K.BUG_FX,it.fx)}</select></label>
         <div class="full">${iseg('bug',it.id,'corner',[['tl','↖ Kiri atas'],['tr','↗ Kanan atas'],['bl','↙ Kiri bawah'],['br','↘ Kanan bawah']],it.corner)}</div>
         <div class="full grid2">${irng('bug',it.id,'size','Ukuran',40,500,2,it.size,' px')}${irng('bug',it.id,'opacity','Transparansi',0.2,1,0.05,it.opacity,'')}${irng('bug',it.id,'x','Jarak samping',-100,1800,2,it.x,' px')}${irng('bug',it.id,'y','Jarak atas/bawah',-100,1000,2,it.y,' px')}</div>
       </div>
+      ${EMB()?`<div class="ift"><button class="ic" data-act="up" data-l="bug" data-id="${it.id}" title="Naik">↑</button><button class="ic" data-act="down" data-l="bug" data-id="${it.id}" title="Turun">↓</button><button class="ic" data-act="dup" data-l="bug" data-id="${it.id}" title="Duplikat">⧉</button><button class="ic" data-act="del" data-l="bug" data-id="${it.id}" title="Hapus">✕</button></div>`:''}
       ${EMB()?'':`<button class="take" data-act="take" data-l="bug" data-id="${it.id}">${on?'■ SEMBUNYIKAN':'▶ TAMPILKAN'}</button>`}
     </div>`;
   }).join('');
