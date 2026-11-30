@@ -79,7 +79,10 @@ module.exports = function setupUtcOsr(o) {
     const win = new BrowserWindow({
       show: false, width: 1920, height: 1080, useContentSize: true, frame: false, transparent: true, backgroundColor: '#00000000',
       skipTaskbar: true, focusable: false,
-      webPreferences: { offscreen: gpu ? { useSharedTexture: true, deviceScaleFactor: 1 } : true, backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, spellcheck: false, preload: path.join(__dirname, 'osr-preload.js') }
+      webPreferences: Object.assign({ offscreen: gpu ? { useSharedTexture: true, deviceScaleFactor: 1 } : true, backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, spellcheck: false, preload: path.join(__dirname, 'osr-preload.js') },
+        // lapisan scoreboard dimuat dari 127.0.0.1 (host yang sama dengan jendela utama). Zoom Chromium berlaku per host, jadi
+        // lapisan ini memakai sesi terpisah agar skala tampilan jendela utama (UI mengecil saat jendela kecil) tidak ikut mengecilkan grafisnya.
+        L.id === 'score' ? { partition: 'klm-osr-score' } : {})
     });
     const wc = win.webContents;
     L.win = win; L.wc = wc; L.gpu = gpu; L.zFly = false; L.zPend = null;

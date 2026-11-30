@@ -418,8 +418,6 @@
       return h('button' + (lock ? '.locked' : ''), { onclick: () => (lock ? KM.license.require(type) : KM.dialogs.addInput(type)), title: lock ? 'Memerlukan lisensi KLM' : '' }, KI.el(icon), name, h('span', sub), lock ? h('i.lic-lock', '🔒') : null);
     };
     return h('div.empty',
-      KI.el('logo'), h('h2', 'Mulai produksi Anda'),
-      h('p', 'Tambahkan sumber gambar: kamera, kamera HP (KLMCAM), video, foto, layar, atau grafis acara. Klik sumber di Preview, lalu CUT atau transisi ke Program.'),
       h('div.qadd',
         q('camera', 'camera', 'Kamera', 'Webcam / capture'),
         q('klmcam', 'phone', 'KLMCAM', 'Kamera HP'),
@@ -571,7 +569,7 @@
   function LAY() { const L = KM.settings.bigLayout && typeof KM.settings.bigLayout === 'object' ? KM.settings.bigLayout : (KM.settings.bigLayout = {}); for (const k in LAY_DEF) if (!(k in L)) L[k] = LAY_DEF[k]; return L; }
   UI.layout = LAY;
   function setThumbRes(inp, w) { const cv = inp.rt.thumb; if (!cv || cv.width === w) return; cv.width = w; cv.height = Math.round(w * 9 / 16); inp.rt.thumbAt = 0; }
-  const portraitLay = () => window.innerWidth < 1100 || window.innerHeight > window.innerWidth;
+  const portraitLay = () => window.innerWidth < 1100; // aplikasi PC mengecil (zoom) mengikuti jendela → susunan tetap; susunan tegak hanya untuk layar sangat sempit (web/HP)
   // mode Program besar efektif: tidak saat panel lengkap UTC terbuka (panel memakai susunan klasik di atasnya)
   const bigLay = () => !!LAY().on && !$('#app').classList.contains('utc-mode');
   const TILES = false; // grid kotak input dinonaktifkan (permintaan: "preview hanya 1") — kodenya disimpan bila diaktifkan lagi

@@ -104,6 +104,17 @@ function createMain() {
   T.window = Date.now() - T0;
   mainWin.webContents.on('did-finish-load', () => { if (!T.load && /^http/.test(mainWin.webContents.getURL())) T.load = Date.now() - T0; });
   Menu.setApplicationMenu(null);
+  // Jendela diperkecil → SEMUA tampilan ikut mengecil (zoom) dengan susunan yang sama, bukan berganti susunan.
+  // Rancangan dasar 1600×900: lebih kecil dari itu diperkecil proporsional (min. 50%); lebih besar = ukuran asli.
+  const UI_W = 1600, UI_H = 900; let zT = null;
+  const fitZoom = () => {
+    if (!mainWin || mainWin.isDestroyed() || process.env.KLM_SMOKE) return;
+    const [w, h] = mainWin.getContentSize(), z = Math.round(Math.max(0.5, Math.min(1, w / UI_W, h / UI_H)) * 1000) / 1000;
+    try { if (Math.abs(mainWin.webContents.getZoomFactor() - z) > 0.001) mainWin.webContents.setZoomFactor(z); } catch (e) {}
+  };
+  const fitSoon = () => { clearTimeout(zT); zT = setTimeout(fitZoom, 40); };
+  ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore'].forEach((ev) => mainWin.on(ev, fitSoon));
+  mainWin.webContents.on('dom-ready', fitZoom); mainWin.webContents.on('did-finish-load', fitZoom);
   mainWin.webContents.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3) { splashStep(null, 'Gagal memuat antarmuka (' + desc + ') — mencoba lagi…'); setTimeout(() => { if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/`).catch(() => {}); }, 800); } });
   // stabilitas: bila proses tampilan mati/macet, muat ulang sendiri dan pulihkan sesi terakhir (autosave tiap 10 detik)
   let crashes = [];
