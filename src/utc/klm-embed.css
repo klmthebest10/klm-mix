@@ -132,3 +132,32 @@ html.klm-embed .bar .mini.push { margin-left: auto; }
 html.klm-embed .list.two .item { grid-template-columns: minmax(0, 1fr); }
 html.klm-embed .list.two .ig { grid-template-columns: minmax(0, 1fr); }
 html.klm-embed .list.two .take { min-height: 38px; padding: 9px; }
+
+/* ================= panel lengkap di KOLOM SAMPING KLM (mode Program besar) — lebar ≤ 820 px =================
+   satu kolom ke bawah & bisa digulir: saklar grafis + Opening/Closing → pratinjau → menu (chip) → editor */
+@media (max-width: 820px) {
+  html.klm-embed, html.klm-embed body { height: 100%; overflow: hidden; }
+  html.klm-embed main { display: flex; flex-direction: column; height: 100vh; overflow: hidden auto; padding: 8px; gap: 8px; }
+  html.klm-embed .mon { display: contents; }
+  html.klm-embed .mon .air { order: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html.klm-embed .mon .ocair { order: 2; }
+  html.klm-embed .mon .mons { order: 5; flex: none; min-height: 0; container-type: normal; } /* pratinjau grafis di paling bawah */
+  html.klm-embed .mon #scrPvw { width: 100%; max-width: 480px; margin: 0 auto; }
+  html.klm-embed .mon .hint { display: none; }
+  html.klm-embed .tabs { order: 3; flex: none; flex-direction: row; flex-wrap: wrap; overflow: visible; padding: 5px; gap: 4px; position: sticky; top: -8px; z-index: 15; }
+  html.klm-embed .tabs .tgrp { display: none; }
+  html.klm-embed .tabs button, html.klm-embed .tabs button span { display: inline-flex; }
+  html.klm-embed .tabs button { width: auto; flex: 1 1 auto; justify-content: center; padding: 5px 9px; font-size: 11.5px; }
+  html.klm-embed .panel { order: 4; flex: none; overflow: visible; padding-right: 0; }
+  html.klm-embed .box { padding: 10px; }
+  html.klm-embed .item { grid-template-columns: minmax(0, 1fr); }
+  html.klm-embed .ig, html.klm-embed .grid2, html.klm-embed .grid3 { grid-template-columns: minmax(0, 1fr); }
+  html.klm-embed .bar { flex-wrap: wrap; }
+  html.klm-embed, html.klm-embed body { font-size: 13.5px; }
+  html.klm-embed input, html.klm-embed select, html.klm-embed textarea { font-size: 13px; } /* bukan HP: tidak perlu huruf 16px */
+}
+@media (max-width: 600px) {
+  html.klm-embed .list.two { grid-template-columns: minmax(0, 1fr); }
+  html.klm-embed .tabs button span { display: none; }
+  html.klm-embed .tabs button { flex: 1 0 34px; padding: 6px 0; }
+}

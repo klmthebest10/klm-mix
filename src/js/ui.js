@@ -144,7 +144,7 @@
     show = show == null ? (ws.hidden || ws.dataset.mode !== mode) : !!show;
     if (show && KM.license && KM.license.require(mode === 'score' ? 'score' : 'utc')) return;
     if (show && (!mode || !hasMode(mode))) {
-      ws.hidden = true; $('#app').classList.remove('utc-mode');
+      ws.hidden = true; $('#app').classList.remove('utc-mode', 'utc-side');
       KM.toast('Tambahkan input ' + (mode === 'score' ? 'UTC Score' : mode === 'acara' ? 'UTC Acara' : 'UTC Acara / UTC Score') + ' dulu (menu Input).', 'warn', 4500);
       KM.dialogs.addInput(mode === 'score' ? 'score' : mode === 'acara' ? 'utc' : undefined);
       return;
@@ -159,9 +159,18 @@
     ws.hidden = !show;
     ws.dataset.mode = m;
     if (show && UI.utcGripApply) UI.utcGripApply();
-    const wasUtc = $('#app').classList.contains('utc-mode');
-    $('#app').classList.toggle('utc-mode', show);
-    if (wasUtc !== show && LAY().on) UI.applyLayout(); // panel lengkap memakai susunan klasik; ditutup → kembali Program besar
+    const app = $('#app');
+    if (LAY().on && !portraitLay()) {
+      // mode Program besar (layar mendatar): panel lengkap tampil DI KOLOM SAMPING (tempat tab panel, di bawah Preview);
+      // Program, transisi & daftar input tetap terlihat. Isi panel memakai susunan sempitnya (1 kolom, bisa digulir).
+      if (app.classList.contains('utc-mode')) { app.classList.remove('utc-mode'); UI.applyLayout(); }
+      app.classList.toggle('utc-side', show);
+    } else {
+      app.classList.remove('utc-side');
+      const wasUtc = app.classList.contains('utc-mode');
+      app.classList.toggle('utc-mode', show);
+      if (wasUtc !== show && LAY().on) UI.applyLayout(); // Program besar tegak/sempit: panel lengkap memakai susunan klasik
+    }
     if (show) {
       if (m === 'acara') KM.utc.ensure(); else KM.score.ensure();
       try { ws._frames[m].contentWindow.focus(); } catch (e) {}
@@ -640,9 +649,14 @@
     side.hidden = !big; $('#bigGrip').hidden = !wide;
     if (big) { if (!side.contains(pv)) side.insertBefore(pv, side.firstChild); }
     else { if (pv.parentElement !== stage) stage.insertBefore(pv, $('#trans')); $('#tilesRow').hidden = true; }
-    // tab panel (Audio, UTC, KLMCAM, …): di kolom samping di bawah grid preview (tata letak lebar) / di panel bawah
-    if (wide) { if (dock.parentElement !== side) side.appendChild(dock); }
-    else if (dock.parentElement !== $('#lower')) $('#lower').appendChild(dock);
+    // tab panel (Audio, UTC, KLMCAM, …) & panel lengkap UTC: di kolom samping di bawah Preview (tata letak lebar) / tempat semula
+    const ws = $('#utcWs');
+    if (wide) { if (dock.parentElement !== side) side.appendChild(dock); if (ws.parentElement !== side) side.appendChild(ws); }
+    else {
+      if (dock.parentElement !== $('#lower')) $('#lower').appendChild(dock);
+      if (ws.parentElement !== app) app.insertBefore(ws, $('#bottombar'));
+      if (app.classList.contains('utc-side')) { app.classList.remove('utc-side'); if (!ws.hidden) { app.classList.add('utc-mode'); return UI.applyLayout(); } } // jendela jadi sempit saat panel terbuka
+    }
     gripApply();
     renderLayMenu();
     if (UI.renderGridBar) { UI.renderGridBar(); KM.changed('preview'); } // grid di monitor Preview tidak dipakai di mode Program besar

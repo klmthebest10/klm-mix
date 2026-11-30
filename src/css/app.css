@@ -1118,3 +1118,18 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 #app.lay-wide #dock .scoreq .bgrid > .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-content: center; }
 /* KLMCAM: kartu kamera selebar kolom */
 #app.lay-wide #dock .camq .kv2 { grid-template-columns: 96px minmax(0, 1fr); }
+
+/* ===== panel lengkap UTC Acara / Score di KOLOM SAMPING (mode Program besar, tata letak lebar) ===== */
+#app.lay-wide.utc-side #sideCol > #dock { display: none; }
+#app.lay-wide #sideCol > #utcWs { grid-row: auto; flex: 1 1 auto; min-height: 0; margin: 0; }
+#app.lay-wide #sideCol > #utcWs[hidden] { display: none; }
+#app.lay-wide #utcWs .utc-grip { display: none; }
+#app.lay-wide #utcWs .utc-head { flex-wrap: wrap; height: auto; min-height: 42px; padding: 6px 8px; gap: 6px; }
+#app.lay-wide #utcWs .utc-ttl { font-size: 13px; }
+#app.lay-wide #utcWs .utc-ttl span, #app.lay-wide #utcWs .utc-head .muted { display: none; }
+#app.lay-wide #utcWs .utc-head select, #app.lay-wide #utcWs .utc-only-acara select { width: auto; max-width: 100%; height: 30px; }
+#app.lay-wide #utcWs .utc-head .utc-only-acara:has(select) { flex: 1 1 150px; min-width: 0; }
+#app.lay-wide #utcWs .utc-head .utc-only-acara select { width: 100%; }
+#app.lay-wide #utcWs .utc-head .bb { height: 30px; padding: 0 9px; font-size: 11.5px; }
+#utcWs .cl-b { display: none; }
+#app.utc-side #utcWs .cl-a { display: none; } #app.utc-side #utcWs .cl-b { display: inline; }
