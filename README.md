@@ -140,6 +140,9 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.20
+Versi uji (beta, PC): penyempurnaan Monitor Kesehatan — tidak ada notifikasi di 45 detik pertama setelah KLM dibuka (beban tinggi saat memuat itu wajar), dan frame mixer tidak dianggap turun saat jendela KLM diminimize. Berisi semua fitur beta.19.
+
 ### Baru di v1.20.0-beta.19
 Versi uji (beta, PC) — 5 fitur siaran profesional:
 - **Monitor Kesehatan** (indikator *Sehat / Perhatian / Masalah* di bilah atas): CPU PC & KLM, memori, frame mixer, beban GPU mesin native, sisa disk folder rekaman (± berapa jam lagi), encoder & jaringan streaming, tampilan tersendat, loudness. Peringatan muncul **sebelum** masalah terlihat di siaran; klik untuk rincian, grafik 5 menit, catatan kejadian (termasuk pemulihan layar hitam) & tombol **Salin laporan**.

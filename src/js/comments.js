@@ -113,7 +113,7 @@
   function renderList() {
     if (!list) return;
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-    list.replaceChildren(...(C.items.length ? C.items.slice(-150).map(row) : [h('div.cempty', C.on ? 'Menunggu komentar…' : 'Klik "Ambil komentar" saat live untuk memunculkan komentar penonton di sini.')]));
+    list.replaceChildren(...(C.items.length ? C.items.slice(-120).map(row) : [h('div.cempty', C.on ? 'Menunggu komentar…' : 'Klik "Ambil komentar" saat live untuk memunculkan komentar penonton di sini.')]));
     if (atBottom) list.scrollTop = list.scrollHeight;
   }
   function upd() {
