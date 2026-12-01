@@ -3,7 +3,7 @@ const electron = require('electron');
 const { contextBridge, ipcRenderer, webUtils } = electron;
 
 const INVOKE = ['app:info', 'desktop:sources', 'dialog:open', 'dialog:save', 'dialog:folder', 'file:read-text', 'file:write-text',
-  'file:write-binary', 'file:exists', 'file:open-writer', 'file:close-writer', 'shell:show', 'shell:open', 'server:get', 'server:set',
+  'file:write-binary', 'file:exists', 'file:open-writer', 'file:close-writer', 'file:patch', 'shell:show', 'shell:open', 'server:get', 'server:set',
   'app:relaunch', 'browser:open', 'browser:navigate', 'browser:reload', 'browser:show', 'browser:close',
   'fx:list', 'fx:read', 'fx:save', 'fx:open-folder', 'fx:scan-pc',
   'vst:available', 'vst:create', 'vst:editor', 'vst:bypass', 'vst:get-state', 'vst:set-state', 'vst:params', 'vst:set-param', 'vst:destroy', 'vst:stats',

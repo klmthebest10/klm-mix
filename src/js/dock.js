@@ -275,12 +275,13 @@
           h('button.btn.sm' + (inp.rt.torch ? '.pri' : ''), { onclick: () => { inp.rt.torch = !inp.rt.torch; L.camControl(inp, 'torch', inp.rt.torch); renderPhone(); }, title: 'Senter' }, '🔦 Senter'),
           h('button.btn.sm', { onclick: () => L.camControl(inp, 'focus', 'auto'), title: 'Fokus otomatis' }, '🎯 Fokus'),
           h('button.btn.sm', { onclick: () => L.restartCam(inp), title: 'Sambung ulang' }, '↻ Ulang'),
-          h('button.btn.sm', { onclick: () => KM.dialogs.inputSettings(inp), title: 'Pengaturan lengkap' }, '⚙ Atur')),
+          h('button.btn.sm', { onclick: () => KM.dialogs.inputSettings(inp), title: 'Pengaturan lengkap' }, '⚙ Atur'),
+          peer && KM.talk ? KM.talk.button(inp.id, 'Bicara') : null),
         h('div.kv2', h('span.muted', 'Zoom'), h('div.row', z, zv), h('span.muted', 'Kualitas'), q, h('span.muted', 'Shutter'), ss, h('span.muted', 'Penguat Wi-Fi'), wb, h('span.muted', 'Ringan otomatis'), al),
         ex ? h('p.muted.cinfo', ex) : null);
     };
     box.replaceChildren(h('div.sidep.utcq',
-      phead('phone', 'KLMCAM', cams.length + ' kamera • ' + on + ' terhubung', h('button.btn.pri', { onclick: () => KM.dialogs.addInput('klmcam') }, KI.el('plus'), 'Kamera')),
+      phead('phone', 'KLMCAM', cams.length + ' kamera • ' + on + ' terhubung', h('div.row.ptools', on && KM.talk ? KM.talk.button('all', 'Bicara semua') : null, h('button.btn.pri', { onclick: () => KM.dialogs.addInput('klmcam') }, KI.el('plus'), 'Kamera'))),
       ...cams.map(card),
       fold('cam-connect', '📱 Hubungkan HP (scan QR, Wi-Fi sama)', { open: !on, wide: true },
         h('div.qrrow', KM.dialogs.qr(u.cam || u.hp || ''), h('div.grow',

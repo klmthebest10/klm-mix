@@ -628,7 +628,7 @@
   const OUT = { dirty: false, askT: 0 }; // output diubah sejak KLM dibuka (saran buka ulang)
   D.settings = function (tab) {
     const st = KM.settings;
-    const tabs = [['perf', 'Performa'], ['output', 'Output'], ['trans', 'Transisi & Overlay'], ['rec', 'Rekam'], ['stream', 'Streaming'], ['srt', 'SRT / TV'], ['ndi', 'NDI & VCam'], ['audio', 'Audio'], ['replay', 'Replay'], ['keys', 'Shortcut'], ['net', 'Jaringan & HP'], ['lisensi', 'Lisensi'], ['about', 'Tentang']];
+    const tabs = [['perf', 'Performa'], ['output', 'Output'], ['trans', 'Transisi & Overlay'], ['rec', 'Rekam'], ['stream', 'Streaming'], ['srt', 'SRT / TV'], ['ndi', 'NDI & VCam'], ['audio', 'Audio'], ['replay', 'Replay'], ['keys', 'Shortcut'], ['midi', 'MIDI'], ['net', 'Jaringan & HP'], ['lisensi', 'Lisensi'], ['about', 'Tentang']];
     const content = h('div');
     const tabBar = h('div.tabs', tabs.map(([k, l]) => h('button', { 'data-k': k, onclick: () => show(k) }, l)));
     const save = () => KM.saveSettings();
@@ -672,6 +672,7 @@
             h('ol', h('li', 'Instal NDI Tools (gratis) dari ndi.video.'), h('li', 'Nyalakan NDI di atas (tombol NDI / VCam di bar bawah).'), h('li', 'Buka aplikasi "NDI Webcam" → pilih sumber "' + (st.ndiName || 'KLM') + '".'), h('li', 'Di Zoom/Meet/Teams pilih kamera "NDI Webcam Video 1".')),
             h('p.muted', 'Input NDI dari jaringan: Tambah Input → Stream Masuk → NDI.')));
       },
+      midi() { return KM.midi.pane({ chk, row, sel }); },
       keys() {
         const list = st.shortcuts || (st.shortcuts = []);
         const wrap = h('div');
@@ -759,7 +760,8 @@
           row('Folder', folder, KM.isElectron ? h('button.btn', { onclick: async () => { const f = await window.klm.invoke('dialog:folder', {}); if (f) { folder.value = f; st.recFolder = f; save(); } } }, 'Pilih…') : h('span.muted', '(browser: folder Unduhan)'))),
           h('div.sec', h('h4', 'MultiCorder — input yang direkam terpisah'),
             ...S.inputs.filter((i) => i.rt.stream && i.rt.stream.getVideoTracks().length).map((i) => chk(KM.inputNum(i) + '. ' + i.title, mcSel.includes(i.id), (v) => { st.multicorder = (st.multicorder || []).filter((x) => x !== i.id).concat(v ? [i.id] : []); save(); })),
-            h('p.muted', 'Jika tidak ada yang dicentang, semua kamera/KLMCAM/capture direkam.')));
+            h('p.muted', 'Jika tidak ada yang dicentang, semua kamera/KLMCAM/capture direkam.')),
+          KM.mt ? KM.mt.pane({ chk, row, sel }) : null);
       },
       stream() {
         const sc = st.stream;
@@ -834,6 +836,7 @@
           row('Perangkat output', out),
           chk('Limiter master (cegah suara pecah)', st.masterLimiter !== false, (v) => { KM.audio.setLimiter(v); save(); }),
           row('Batas limiter', sel([['-0.5', '-0,5 dBTP'], ['-1', '-1 dBTP (disarankan streaming)'], ['-1.5', '-1,5 dBTP'], ['-2', '-2 dBTP (TV / EBU R128)'], ['-3', '-3 dBTP']], String(st.limCeiling != null ? st.limCeiling : -1), (v) => KM.loud.setCeiling(+v))),
+          row('Mic talkback (ke HP KLMCAM)', (() => { const se = h('select', { onchange: () => KM.talk.setDevice(se.value) }, h('option', { value: '' }, 'Bawaan sistem')); navigator.mediaDevices.enumerateDevices().then((ds) => ds.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default').forEach((d) => se.append(h('option', { value: d.deviceId, selected: d.deviceId === KM.talk.cfg().dev }, d.label || 'Mic ' + d.deviceId.slice(0, 6))))).catch(() => {}); return se; })()),
           row('Target loudness', sel(Object.entries(KM.loud.TARGETS).map(([k, t]) => [k, t.l]), st.loudTarget || 'yt', (v) => { st.loudTarget = v; save(); KM.changed('audio'); })),
           h('div.row', h('button.btn', { onclick: () => KM.afx.open('master') }, '🎚 Rak efek Master'), KM.isElectron ? h('button.btn', { onclick: () => window.klm.invoke('fx:open-folder') }, '📂 Folder plugin audio') : null, h('span.muted', 'Efek per input: tombol FX di mixer.')),
           ...['A', 'B'].map((b) => { const s2 = h('select.grow'); listDevices('audiooutput').then((l) => s2.replaceChildren(h('option', { value: '' }, '— tidak dikirim —'), ...l.map((d) => h('option', { value: d.deviceId, selected: d.deviceId === (st.busDevice || {})[b] }, d.label || d.deviceId)))); s2.onchange = () => { KM.audio.setBusDevice(b, s2.value); save(); }; return row('Output Bus ' + b, s2); }),

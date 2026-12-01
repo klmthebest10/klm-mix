@@ -236,7 +236,7 @@ function esc(s) { return String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>'
 
 const ROUTES = {
   '/': 'src/index.html', '/index.html': 'src/index.html', '/output': 'src/output.html',
-  '/hp': 'web/index.html', '/call': 'web/call.html', '/favicon.ico': 'build/icon-256.png', '/mirror': 'web/mirror.html', '/cam': 'web/camera.html', '/camera': 'web/camera.html', '/remote': 'web/remote.html'
+  '/hp': 'web/index.html', '/call': 'web/call.html', '/favicon.ico': 'build/icon-256.png', '/mirror': 'web/mirror.html', '/cam': 'web/camera.html', '/camera': 'web/camera.html', '/remote': 'web/remote.html', '/subtitle': 'web/subtitle.html'
 };
 
 // ---------- lisensi per perangkat ----------

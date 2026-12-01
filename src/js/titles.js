@@ -128,6 +128,25 @@
     }
   };
 
+  // subtitle otomatis (pengenalan suara) — 2 baris di bawah tengah, baris terakhir selalu terlihat
+  TPL['live-subtitle'] = {
+    name: 'Subtitle Otomatis', group: 'Live',
+    fields: [{ k: 'teks', label: 'Teks subtitle', def: 'Subtitle otomatis tampil di sini' }],
+    draw(ctx, W, H, f, th, a, t, k) {
+      const txt = String(f.teks || '').trim(); if (!txt) return;
+      const sz = 46 * k, lh = sz * 1.3, maxW = Math.min(W - 160 * k, 1500 * k);
+      font(ctx, sz, '600');
+      const all = wrap(ctx, txt, maxW - 60 * k), lines = all.slice(-2);
+      let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+      const bw = w + 60 * k, bh = lines.length * lh + 30 * k, x = (W - bw) / 2, y = H - 90 * k - bh;
+      ctx.globalAlpha = Math.min(1, a * 1.8);
+      ctx.fillStyle = 'rgba(0,0,0,.72)'; rr(ctx, x, y, bw, bh, 12 * k); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      lines.forEach((l, i) => ctx.fillText(l, W / 2, y + 15 * k + i * lh + (lh - sz) / 2));
+      ctx.textAlign = 'left';
+    }
+  };
+
   TPL['lt-modern'] = {
     name: 'Lower Third Modern', group: 'Lower Third',
     fields: [{ k: 'tag', label: 'Label kecil', def: 'NARASUMBER' }, { k: 'nama', label: 'Nama', def: 'Dr. H. Muhammad Ridwan' }, { k: 'ket', label: 'Keterangan', def: 'Ketua Panitia Acara' }],

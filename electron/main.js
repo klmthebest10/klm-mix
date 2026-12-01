@@ -298,6 +298,8 @@ ipcMain.handle('file:read-text', (e, p) => fs.readFileSync(p, 'utf8'));
 ipcMain.handle('file:write-text', (e, p, txt) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); return true; });
 ipcMain.handle('file:write-binary', (e, p, ab) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(ab)); return true; });
 ipcMain.handle('file:exists', (e, p) => fs.existsSync(p));
+// tulis ulang sebagian file (mis. header WAV multitrack setelah ukuran data diketahui)
+ipcMain.handle('file:patch', (e, p, off, ab) => { const fd = fs.openSync(p, 'r+'); try { fs.writeSync(fd, Buffer.from(ab), 0, ab.byteLength, off); } finally { fs.closeSync(fd); } return true; });
 ipcMain.handle('file:open-writer', (e, p) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const id = writerSeq++;
@@ -1355,6 +1357,37 @@ function smokeTest() {
       log('fitur profesional: ' + JSON.stringify(pf));
       if (!pf.sys || !pf.lufsOk || pf.lufs == null || pf.lufs < -40 || !pf.limiterTp || !pf.undoOk || pf.vert !== '1080x1920' || !pf.vertPx || !pf.chatOk) { fail++; log('GAGAL: fitur profesional (kesehatan/undo/LUFS/vertikal/komentar)'); }
     } catch (e) { fail++; log('GAGAL fitur profesional: ' + e.message); }
+    // --- fitur 6–10: talkback, rundown, MIDI, multitrack, subtitle ---
+    try {
+      const f2 = JSON.parse(await js(`(async () => {
+        const w = (ms) => new Promise((r) => setTimeout(r, ms));
+        const a = KM.inputs.create('colour', { title: 'Uji RD A' }), b = KM.inputs.create('bars', { title: 'Uji RD B', opts: { tone: true } }); KM.audio.set(b, 'M', true);
+        // talkback: transceiver recvonly dari "HP" diisi jalur suara PC
+        const ph = new RTCPeerConnection(), pc = new RTCPeerConnection(); ph.addTransceiver('audio', { direction: 'recvonly' });
+        const off = await ph.createOffer(); await ph.setLocalDescription(off); await pc.setRemoteDescription(off);
+        KM.link.peers.set('ujiTb', { id: 'ujiTb' }); const tb = KM.talk.attach(pc, off.sdp, 'ujiTb'); ph.close(); pc.close(); KM.link.peers.delete('ujiTb'); KM.talk.drop('ujiTb');
+        // rundown
+        const R = KM.rundown, keep = KM.settings.rundown; KM.settings.rundown = { items: [], cue: true };
+        R.add({ title: 'S1', input: a.id, trans: 'cut', dur: 60 }); R.add({ title: 'S2', input: b.id, trans: 'cut', dur: 60 });
+        R.start(); await w(300); const rd1 = KM.state.programId === a.id; R.next(); await w(300); const rd2 = KM.state.programId === b.id && R.cur === 1; R.reset(); KM.settings.rundown = keep;
+        // MIDI: pesan CC → volume Master
+        const mm = KM.midi.cfg().map, n0 = mm.length; mm.push({ id: 'uji', key: 'cc:1:99', type: 'cc', ch: 1, num: 99, dev: '*', act: { kind: 'fader', target: 'bus:B' } });
+        KM.midi._test.handle('uji', KM.midi._test.parse([0xB0, 99, 127])); await w(120); const midiOk = KM.audio.busB.vol === 100;
+        KM.midi._test.handle('uji', KM.midi._test.parse([0xB0, 99, 64])); await w(120); const midiOk2 = KM.audio.busB.vol === 50; mm.length = n0; KM.audio.setBusVol('B', 100);
+        // multitrack: 2 track WAV 2 detik
+        const mc = KM.mt.cfg(), back = JSON.stringify(mc); Object.assign(mc, { M: true, A: false, B: false, inputs: [b.id], bits: 16 });
+        await KM.mt.start(); await w(2200); const trs = KM.mt.tracks.map((t) => t.w.path); const bytes = KM.mt.bytes; await KM.mt.stop(); Object.assign(mc, JSON.parse(back));
+        const exist = await Promise.all(trs.map((p) => window.klm.invoke('file:exists', p)));
+        // subtitle
+        KM.sub.start(); KM.sub.onText({ text: 'uji subtitle otomatis', final: true }); await w(500);
+        const si = KM.state.inputs.find((i) => i.opts && i.opts.template === 'live-subtitle'); const subOk = !!si && KM.state.overlays.some((o) => o.inputId === si.id && o.phase !== 'off');
+        KM.sub.stop(); await w(900); if (si) KM.inputs.remove(si);
+        KM.inputs.remove(a); KM.inputs.remove(b);
+        return JSON.stringify({ tb, rd1, rd2, midiOk, midiOk2, mtTracks: trs.length, mtBytes: bytes, mtFiles: exist.every(Boolean), subOk });
+      })()`));
+      log('fitur 6-10: ' + JSON.stringify(f2));
+      if (!f2.tb || !f2.rd1 || !f2.rd2 || !f2.midiOk || !f2.midiOk2 || f2.mtTracks !== 2 || !(f2.mtBytes > 300000) || !f2.mtFiles || !f2.subOk) { fail++; log('GAGAL: fitur 6-10 (talkback/rundown/MIDI/multitrack/subtitle)'); }
+    } catch (e) { fail++; log('GAGAL fitur 6-10: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---
     try {
       await js('KM.rec.startRecording()'); await wait(3000);

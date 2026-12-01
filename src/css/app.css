@@ -1218,3 +1218,48 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 .cm .ctext { font-size: 12.5px; color: var(--tx); line-height: 1.35; word-break: break-word; margin-top: 2px; }
 .cm .btn.sm { align-self: center; }
 .chatp .copt { gap: 6px; flex-wrap: wrap; } .chatp .copt label { font-size: 12px; color: var(--tx2); }
+
+/* ===== Talkback KLMCAM ===== */
+.ptools { gap: 6px; flex-wrap: nowrap; }
+.btn.talkb { user-select: none; touch-action: none; }
+.btn.talkb.live, .btn.talkb:active { background: #f59e0b; border-color: #f59e0b; color: #1a1205; }
+
+/* ===== Rundown ===== */
+.st.rdchip { cursor: pointer; font-variant-numeric: tabular-nums; color: #bfe3ff; border-color: rgba(61, 139, 255, .45); background: rgba(61, 139, 255, .1); }
+.st.rdchip.soon { color: #ffd38a; border-color: rgba(245, 166, 35, .5); background: rgba(245, 166, 35, .1); }
+.st.rdchip.over { color: #fff; border-color: var(--pgm); background: rgba(242, 69, 61, .25); }
+.rdq .rdnow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.rdnow .rdcur { min-width: 0; display: flex; flex-direction: column; }
+.rdnow small { font-size: 10px; font-weight: 800; letter-spacing: .6px; color: var(--tx3); }
+.rdnow .rdcur b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rdnow .rdn { font-size: 12px; color: #ffd38a; margin-top: 2px; }
+.rdnow .rdtime { font: 800 30px var(--font); font-variant-numeric: tabular-nums; align-self: center; color: var(--tx); }
+.rdnow .rdtime.soon { color: #ffc65c; } .rdnow .rdtime.over { color: #ff6b63; animation: blink 1s infinite; }
+.rdnow .rdbar { grid-column: 1 / -1; height: 4px; background: var(--bg0); border-radius: 2px; overflow: hidden; }
+.rdnow .rdbar i { display: block; height: 100%; width: 0; background: var(--pvw); transition: width .25s linear; }
+.rdnow .rdnext { grid-column: 1 / -1; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.rdnow .rdnext span { font-size: 12.5px; color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rdnow .rdbtns { grid-column: 1 / -1; display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; }
+.rdnow .rdgo { font-size: 14px; font-weight: 800; justify-content: center; min-height: 38px; }
+.rdlist { display: grid; gap: 6px; }
+.rdseg { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 7px 8px; display: grid; gap: 5px; }
+.rdseg.now { border-color: var(--pgm); box-shadow: inset 3px 0 0 var(--pgm); }
+.rdseg.next { border-color: var(--pvw); box-shadow: inset 3px 0 0 var(--pvw); }
+.rdseg.done { opacity: .55; }
+.rdrow1 { display: grid; grid-template-columns: 22px minmax(0, 1fr) 62px auto auto auto auto; gap: 4px; align-items: center; }
+.rdno { font: 800 12px var(--font); color: var(--tx3); text-align: center; }
+.rdtitle { font-weight: 700; min-width: 0; }
+.rddur { text-align: center; font-variant-numeric: tabular-nums; min-width: 0; }
+.rdrow2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.2fr) 66px; gap: 4px; }
+.rdrow2 select, .rdrow3 input { min-width: 0; height: 26px; font-size: 12px; }
+.rdrow3 { display: flex; gap: 4px; align-items: center; } .rdrow3 input { flex: 1; }
+.rdauto, .rdcue { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--tx2); white-space: nowrap; }
+.btn.ic { padding: 0 6px; min-width: 24px; justify-content: center; }
+
+/* ===== MIDI ===== */
+.midimap { display: grid; gap: 6px; margin-bottom: 10px; }
+.midirow { display: grid; grid-template-columns: 150px 120px minmax(0, 1fr) auto; gap: 6px; align-items: center; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r2); padding: 6px 8px; }
+.midirow .mkey { font: 700 12px var(--mono); color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.midirow .row { gap: 6px; min-width: 0; } .midirow select { min-width: 0; }
+.mtgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px; margin: 4px 0 8px; }
+.subtxt { min-height: 46px; background: var(--bg0); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font-size: 13.5px; line-height: 1.4; color: var(--tx); }

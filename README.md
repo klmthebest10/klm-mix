@@ -140,6 +140,14 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.21
+Versi uji (beta, PC + APK) — 5 fitur siaran berikutnya:
+- **Talkback ke operator KLMCAM**: tahan tombol **Bicara** (per kamera) / **Bicara semua** di tab KLMCAM, atau tahan **T** di keyboard. Suara sutradara hanya terdengar di HP kameramen (pakai earphone), tidak masuk siaran; mic HP otomatis diam selama sutradara bicara. Mic talkback dipilih di Pengaturan → Audio.
+- **Rundown (susunan acara)**: tab baru *Rundown* — segmen berisi input, transisi, grafis + teks lower third, durasi dengan hitung mundur, catatan operator, lanjut otomatis. Satu tombol **Berikutnya**; segmen berikutnya disiapkan di Preview; jam rundown tampil di bilah atas. Ikut tersimpan di preset.
+- **Kontroler MIDI**: Pengaturan → MIDI → *Tambah* → gerakkan fader / tekan tombol (dipelajari otomatis). Fader → volume input / Master / Bus / T-bar; tombol → Cut, transisi, Preview/Cut input, Overlay, Rekam, Streaming, Rundown, Talkback (tahan) atau fungsi KLM apa saja. Lampu tombol mengikuti tally.
+- **Rekam audio multitrack**: Pengaturan → Rekam → Audio multitrack — Master, Bus A, Bus B dan input pilihan (ISO, pre-fader) direkam sebagai **WAV 24/16-bit terpisah** bersamaan dengan Rekam, sejajar sampel demi sampel.
+- **Subtitle otomatis**: tab Live → *Subtitle otomatis* → *Buka pendengar* (halaman pengenal suara di Chrome/Edge, gratis, bahasa Indonesia/Jawa/Sunda/…) → *Tampilkan di layar*. Teks tampil sebagai subtitle 2 baris lewat Overlay; transkrip bisa disimpan sebagai **.srt**.
+
 ### Baru di v1.20.0-beta.20
 Versi uji (beta, PC): penyempurnaan Monitor Kesehatan — tidak ada notifikasi di 45 detik pertama setelah KLM dibuka (beban tinggi saat memuat itu wajar), dan frame mixer tidak dianggap turun saat jendela KLM diminimize. Berisi semua fitur beta.19.
 

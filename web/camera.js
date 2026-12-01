@@ -492,6 +492,20 @@
     sendInfo();
   }
 
+  // ---------- talkback (suara sutradara) ----------
+  let talkAudio = null, talkOn = false;
+  function talkEl() {
+    if (!talkAudio) { talkAudio = document.createElement('audio'); talkAudio.autoplay = true; talkAudio.setAttribute('playsinline', ''); document.body.appendChild(talkAudio); }
+    return talkAudio;
+  }
+  /** sutradara mulai/berhenti bicara: tampilkan tanda & matikan mic HP sementara agar suaranya tidak bocor ke siaran */
+  function setTalk(on) {
+    if (on === talkOn) return; talkOn = on;
+    document.body.classList.toggle('talk', on);
+    if (aTrack) aTrack.enabled = on ? false : cfg.mic;
+    if (on) { try { navigator.vibrate && navigator.vibrate([60, 40, 60]); } catch (e) {} const a = talkEl(); if (a.paused) a.play().catch(() => {}); }
+  }
+
   // ---------- WebRTC ----------
   async function startPeer() {
     if (pc) { try { pc.close(); } catch (e) {} }
@@ -505,6 +519,9 @@
       vt.setCodecPreferences(caps.slice().sort((a, b) => rank(a) - rank(b)));
     } catch (e) {}
     if (aTrack && settings.audio) pc.addTransceiver(aTrack, { direction: 'sendonly', streams: [ms] });
+    // talkback: suara sutradara dari PC (satu arah, hanya terdengar di HP ini)
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    pc.ontrack = (e) => { if (e.track.kind !== 'audio') return; const tb = talkEl(); tb.srcObject = new MediaStream([e.track]); tb.play().catch(() => {}); };
     pc.onicecandidate = (e) => { if (e.candidate) conn.send({ t: 'signal', data: { ice: e.candidate } }); };
     pc.onconnectionstatechange = () => {
       if (pc !== me) return;
@@ -549,7 +566,8 @@
         } catch (e) { console.warn(e); }
         break;
       case 'cam-ctl':
-        if (m.cmd === 'zoom') applyZoom(+m.value);
+        if (m.cmd === 'talk') setTalk(!!m.value);
+        else if (m.cmd === 'zoom') applyZoom(+m.value);
         else if (m.cmd === 'torch') setTorch(!!m.value);
         else if (m.cmd === 'switch') flip(m.value);
         else if (m.cmd === 'focus') focusAuto();
@@ -693,6 +711,7 @@
   };
 
   $('startBtn').onclick = async () => {
+    try { const a = talkEl(); a.muted = false; a.play().catch(() => {}); } catch (e) {} // izin putar suara talkback (butuh ketukan pengguna di HP)
     if (!cfg.room && !KMP.servedByPc && !KMP.server().host) { openPanel(); KMP.toast(KMP.hosted ? 'Isi kode internet dari panel KLMCAM di PC' : 'Isi IP PC (satu WiFi) atau kode internet'); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { KMP.toast('Kamera butuh HTTPS. Buka lewat alamat https://… atau pakai aplikasi APK.', 5000); return; }
     try { await startMedia(); } catch (e) { KMP.toast('Izin kamera ditolak: ' + e.name, 4000); return; }

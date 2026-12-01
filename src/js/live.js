@@ -253,9 +253,10 @@
     });
     render.sc = KM.chat && KM.chat.listEl ? KM.chat.listEl.scrollTop : null;
     const chat = KM.chat ? D.fold('lv-chat', 'Komentar live', { wide: true, badge: KM.chat.on ? h('span.pill.ok', 'aktif') : null }, KM.chat.panel()) : null;
+    const sub = KM.sub ? D.fold('lv-sub', 'Subtitle otomatis', { wide: true, badge: KM.sub.on ? h('span.pill.ok', 'tayang') : null }, KM.sub.panel()) : null;
     box.replaceChildren(h('div.sidep.liveq', head,
       !KM.isElectron ? h('div.sec.wide', h('p.muted', '⚠ Live streaming memakai ffmpeg bawaan versi PC (.exe). Di versi ini akun tetap bisa disiapkan.')) : null,
-      chat, info, ...groups,
+      chat, sub, info, ...groups,
       h('div.sec.wide', h('div.row', h('button.btn', { onclick: () => L.editAccount(null, 'custom') }, KI.el('plus'), 'Akun RTMP / SRT lain'), h('span.grow'),
         h('button.btn', { onclick: () => KM.ui.openSettings('stream') }, KI.el('settings'), 'Encoder & bitrate')),
         h('p.muted.note', 'Centang beberapa akun untuk live bersamaan (satu encode, dikirim ke semua). Bila satu tujuan gagal, tujuan lain tetap jalan. Internet upload minimal ≈ bitrate × jumlah akun.'))));

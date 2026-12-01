@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1014">
+<title>KLM Subtitle Otomatis</title>
+<link rel="stylesheet" href="phone.css">
+<link rel="icon" href="icon-192.png">
+<style>
+  body { max-width: 760px; margin: 0 auto; padding: 18px 16px 40px; }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .top .brand { font-size: 18px; } .grow { flex: 1; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  label { font-size: 13px; color: var(--tx2); }
+  #go { min-width: 220px; font-size: 16px; font-weight: 800; padding: 12px 20px; }
+  #go.on { background: var(--pgm); border-color: var(--pgm); color: #fff; }
+  #live { min-height: 120px; font-size: 22px; line-height: 1.4; font-weight: 600; }
+  #live i { color: var(--tx3); font-style: normal; }
+  #lv { height: 6px; background: var(--bg2); border-radius: 3px; overflow: hidden; margin-top: 8px; } #lv b { display: block; height: 100%; width: 0; background: var(--pvw); transition: width .1s; }
+  .muted { color: var(--tx3); font-size: 12.5px; line-height: 1.5; }
+  .warn { color: #ffc65c; }
+</style>
+</head>
+<body>
+<div class="top"><span class="brand">KLM Subtitle</span><span class="grow"></span><span class="pill" id="st">…</span></div>
+<div class="card">
+  <div class="row">
+    <button class="pri" id="go">▶ Mulai subtitle</button>
+    <label>Bahasa <select id="lang">
+      <option value="id-ID">Indonesia</option><option value="jv-ID">Jawa</option><option value="su-ID">Sunda</option><option value="ms-MY">Melayu</option>
+      <option value="en-US">English</option><option value="ar-SA">العربية</option><option value="ko-KR">한국어</option>
+    </select></label>
+  </div>
+  <div id="lv"><b></b></div>
+  <p class="muted" id="hint">Halaman ini mendengarkan mic PC lalu mengirim teks ke KLM sebagai subtitle di layar. Biarkan tab ini terbuka selama acara.</p>
+</div>
+<div class="card"><div id="live"><i>Teks yang terdengar akan muncul di sini…</i></div></div>
+<div class="card muted">
+  <b>Tips</b><br>
+  • Pakai <b>Google Chrome</b> atau <b>Microsoft Edge</b> (pengenalan suara gratis, perlu internet).<br>
+  • Pilih mic yang dipakai: klik ikon gembok/kamera di kolom alamat → Mikrofon → pilih mic penceramah (atau "CABLE Output" bila memakai VB-Cable dari output KLM).<br>
+  • Teks tampil di KLM lewat input "Subtitle Otomatis" (Overlay) — atur di KLM: tab Live → Subtitle otomatis.
+</div>
+<script src="icons.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, want = false, connected = false, finals = '', lastSend = 0;
+  $('lang').value = KMP.get('sublang', 'id-ID');
+  $('lang').onchange = () => { KMP.set('sublang', $('lang').value); if (want) { stop(); start(); } };
+  const conn = KMP.connect('subtitle', () => ({ name: 'Subtitle' }), {
+    status(s) { connected = s === 'open'; const m = { open: ['Terhubung ke KLM', 'ok'], connecting: ['Menyambung…', 'warn'], closed: ['Terputus', 'red'] }[s] || [s, '']; $('st').textContent = m[0]; $('st').className = 'pill ' + m[1]; },
+    message(m) { if (m.t === 'sub-ctl') { if (m.cmd === 'start' && !want) start(); if (m.cmd === 'stop' && want) stop(); } }
+  });
+  const send = (text, final) => { if (connected) conn.send({ t: 'sub-text', text, final: !!final, lang: $('lang').value }); };
+  function show(fin, interim) { $('live').innerHTML = ''; $('live').append(document.createTextNode(fin)); if (interim) { const i = document.createElement('i'); i.textContent = ' ' + interim; $('live').append(i); } }
+  function start() {
+    if (!SR) { $('hint').innerHTML = '<span class="warn">Browser ini tidak mendukung pengenalan suara. Buka alamat ini di Google Chrome atau Microsoft Edge.</span>'; return; }
+    want = true; $('go').textContent = '■ Hentikan subtitle'; $('go').classList.add('on');
+    rec = new SR(); rec.lang = $('lang').value; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i], t = r[0].transcript.trim(); if (!t) continue;
+        if (r.isFinal) { send(t, true); finals = (finals + ' ' + t).trim().slice(-400); } else interim += ' ' + t;
+      }
+      interim = interim.trim();
+      const now = Date.now(); if (interim && now - lastSend > 180) { lastSend = now; send(interim, false); } // teks sementara: maks ±5×/detik
+      show(finals.slice(-220), interim);
+    };
+    rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; $('hint').innerHTML = '<span class="warn">Izin mikrofon ditolak. Klik ikon gembok di kolom alamat → izinkan Mikrofon, lalu Mulai lagi.</span>'; } else if (e.error === 'network') $('hint').innerHTML = '<span class="warn">Butuh internet untuk pengenalan suara (layanan Google/Microsoft).</span>'; };
+    rec.onend = () => { if (want) setTimeout(() => { try { rec.start(); } catch (x) {} }, 250); else { $('go').textContent = '▶ Mulai subtitle'; $('go').classList.remove('on'); } }; // Chrome berhenti sendiri setelah hening → sambung lagi
+    try { rec.start(); } catch (x) {}
+    meter();
+  }
+  function stop() { want = false; try { rec && rec.stop(); } catch (x) {} send('', true); }
+  $('go').onclick = () => (want ? stop() : start());
+  // meter level mic (agar operator tahu mic yang benar terdengar)
+  let mt = null;
+  async function meter() {
+    if (mt) return;
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: true }); const ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(st).connect(an);
+      const d = new Float32Array(512); mt = setInterval(() => { an.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); $('lv').firstChild.style.width = Math.min(100, m * 140) + '%'; }, 100);
+    } catch (e) {}
+  }
+  if (KMP.get('subauto', false)) start();
+})();
+</script>
+</body>
+</html>

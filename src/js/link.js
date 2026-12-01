@@ -69,6 +69,7 @@
   async function onMsg(m) {
     switch (m.t) {
       case 'welcome': L.id = m.id; L.ips = m.ips || L.ips; break;
+      case 'sub-text': if (KM.sub) KM.sub.onText(m); break; // teks dari halaman Subtitle Otomatis (Chrome/Edge)
       case 'peer-join': {
         // net: HP di jaringan lain (lewat internet) — HARUS sudah diketahui sebelum kamera dimulai (bindCams → startCam),
         // karena startCam memilih server STUN/TURN berdasarkan ini. Dulu ditandai sesudahnya → HP di jaringan lain
@@ -223,6 +224,7 @@
         await p.pc.setRemoteDescription(d.sdp);
         const inp = KM.getInput(p.inputId);
         if (d.sdp.type === 'offer' && inp && inp.type === 'call') attachReturn(p.pc, inp);
+        if (d.sdp.type === 'offer' && inp && inp.type === 'klmcam' && KM.talk) KM.talk.attach(p.pc, d.sdp.sdp, p.id); // jalur talkback sutradara → HP
         if (d.sdp.type === 'offer') {
           const ans = await p.pc.createAnswer();
           await p.pc.setLocalDescription(ans);

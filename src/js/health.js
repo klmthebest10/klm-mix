@@ -24,6 +24,7 @@
     const s = KM.settings; let kbps = 0;
     if (S.recording) kbps += (+s.recVideoKbps || 12000) + (+s.recAudioKbps || 192);
     if (KM.vert && KM.vert.recording) kbps += (+KM.vert.cfg().vbitrate || 4500) * 1.8 + 192;
+    if (KM.mt && KM.mt.running) kbps += KM.mt.rate() * 8 / 1000;
     if (S.multicorder) kbps += (KM.rec.mc || []).length * ((+s.recVideoKbps || 12000) + 128);
     return kbps * 1000 / 8;
   }

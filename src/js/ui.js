@@ -928,7 +928,7 @@
       output: { width: KM.settings.width, height: KM.settings.height, fps: KM.settings.fps },
       transitions: KM.settings.transitions, stingers: KM.settings.stingers, overlayFx: KM.settings.overlayFx,
       inputs: S.inputs.map(KM.inputs.serialize),
-      scripts: KM.settings.scripts || [], shortcuts: KM.settings.shortcuts || [],
+      scripts: KM.settings.scripts || [], shortcuts: KM.settings.shortcuts || [], rundown: KM.settings.rundown || null, midi: KM.settings.midi ? KM.settings.midi.map : null,
       previewId: S.previewId, programId: S.programId,
       overlays: S.overlays.map((o) => ({ inputId: o.inputId })),
       playlist: { items: KM.playlist.items, type: KM.playlist.type, dur: KM.playlist.dur, loop: KM.playlist.loop },
@@ -945,6 +945,8 @@
     if (p.overlayFx) KM.settings.overlayFx = p.overlayFx;
     if (p.scripts && p.scripts.length) KM.settings.scripts = p.scripts;
     if (p.shortcuts && p.shortcuts.length) KM.settings.shortcuts = p.shortcuts;
+    if (p.rundown && Array.isArray(p.rundown.items)) { KM.settings.rundown = p.rundown; if (KM.rundown) KM.rundown.reset(); }
+    if (Array.isArray(p.midi) && p.midi.length) (KM.settings.midi || (KM.settings.midi = {})).map = p.midi;
     KM.saveSettings();
     let skipped = 0;
     if (KM.license) KM.license._quiet = true; // input terkunci dilewati tanpa dialog berulang

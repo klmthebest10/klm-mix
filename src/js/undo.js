@@ -20,7 +20,7 @@
 
   const busSnap = () => (KM.audio && KM.audio.master ? [KM.audio.master, KM.audio.busA, KM.audio.busB].map((b) => [b.vol, !!b.muted]) : null);
   // isi komentar yang sedang tayang (panel Komentar Live) berganti terus → bukan langkah undo
-  const ser = (i) => { const d = KM.inputs.serialize(i); if (d.opts && d.opts.template === 'live-komentar') delete d.opts.fields; return d; };
+  const ser = (i) => { const d = KM.inputs.serialize(i); if (d.opts && /^live-(komentar|subtitle)$/.test(d.opts.template)) delete d.opts.fields; return d; };
   function snapshot() {
     const st = KM.settings;
     return {
@@ -88,7 +88,7 @@
     return inp;
   }
   function lightApply(inp, a, b) {
-    const keepF = inp.opts && inp.opts.template === 'live-komentar' ? inp.opts.fields : null;
+    const keepF = inp.opts && /^live-(komentar|subtitle)$/.test(inp.opts.template) ? inp.opts.fields : null;
     for (const k of Object.keys(Object.assign({}, a, b))) {
       if (k === 'id' || k === 'rt' || k === 'type') continue;
       if (JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;

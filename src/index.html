@@ -48,6 +48,7 @@
     </nav>
     <div class="status">
       <span class="st" id="st-hp" title="Perangkat HP terhubung"></span>
+      <span class="st rdchip" id="st-rundown" role="button" title="Rundown berjalan — klik untuk membuka" hidden></span>
       <span class="st health ok" id="st-health" role="button" tabindex="0" title="Kesehatan sistem"><i class="hdot"></i>Sehat</span>
       <span class="st" id="st-fps" title="Frame per detik mixer"></span>
       <span class="st" id="st-res" title="Resolusi output"></span>
@@ -104,6 +105,7 @@
       <div class="dtabs">
         <button data-tab="audio" class="on"><i data-ic="sliders"></i>Audio</button>
         <button data-tab="live" title="Live streaming ke banyak akun sekaligus (YouTube, Facebook, TikTok, Instagram)"><i data-ic="radio"></i>Live</button>
+        <button data-tab="rundown" title="Rundown — susunan acara: segmen, hitung mundur, tombol Berikutnya"><i data-ic="list"></i>Rundown</button>
         <button data-tab="acara" class="dyn" hidden title="UTC Acara — tombol cepat (muncul setelah input UTC Acara ditambahkan)"><i data-ic="clapper"></i>UTC Acara</button>
         <button data-tab="score" class="dyn" hidden title="UTC Score — tombol cepat (muncul setelah input UTC Score ditambahkan)"><i data-ic="trophy"></i>UTC Score</button>
         <button data-tab="phone" class="dyn" hidden title="KLMCAM — kontrol kamera HP (muncul setelah input KLMCAM ditambahkan)"><i data-ic="phone"></i>KLMCAM</button>
@@ -115,6 +117,7 @@
       </div>
       <div class="dbody" id="dock-audio"></div>
       <div class="dbody" id="dock-live" hidden></div>
+      <div class="dbody" id="dock-rundown" hidden></div>
       <div class="dbody" id="dock-acara" hidden></div>
       <div class="dbody" id="dock-score" hidden></div>
       <div class="dbody" id="dock-title" hidden></div>
@@ -211,6 +214,11 @@
 <script src="/src/js/undo.js" defer></script>
 <script src="/src/js/vertical.js" defer></script>
 <script src="/src/js/comments.js" defer></script>
+<script src="/src/js/talkback.js" defer></script>
+<script src="/src/js/rundown.js" defer></script>
+<script src="/src/js/midi.js" defer></script>
+<script src="/src/js/multitrack.js" defer></script>
+<script src="/src/js/subtitle.js" defer></script>
 <script src="/src/js/app.js" defer></script>
 </body>
 </html>

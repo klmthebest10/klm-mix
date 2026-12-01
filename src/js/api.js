@@ -47,6 +47,11 @@
 
     // ---- preview ----
     PreviewInput: (p) => E().setPreview(need(inp(p)).id),
+    // rundown (susunan acara)
+    RundownNext: () => KM.rundown.next(), RundownPrevious: () => KM.rundown.prev(), RundownStart: () => KM.rundown.start(),
+    RundownStop: () => { KM.rundown.stop(); return true; }, RundownGo: (p) => KM.rundown.go(num(p.Value, 1) - 1),
+    // talkback ke operator KLMCAM (Value 1 = mulai, 0 = berhenti)
+    Talkback: (p) => { if (bool(p.Value == null ? 1 : p.Value)) KM.talk.start(p.Input ? need(inp(p)).id : 'all'); else KM.talk.stop(); return true; },
     PreviewInputNext: () => { const i = S.inputs.findIndex((x) => x.id === S.previewId); const n = S.inputs[(i + 1) % S.inputs.length]; return n && E().setPreview(n.id); },
     PreviewInputPrevious: () => { const i = S.inputs.findIndex((x) => x.id === S.previewId); const n = S.inputs[(i - 1 + S.inputs.length) % S.inputs.length]; return n && E().setPreview(n.id); },
 

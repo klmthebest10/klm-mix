@@ -14,6 +14,8 @@
   #tally { position: fixed; inset: 0; pointer-events: none; border: 0 solid transparent; transition: border-color .15s; }
   body.t-program #tally { border: 10px solid var(--pgm); }
   body.t-preview #tally { border: 6px solid var(--pvw); }
+  #talk { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); display: none; background: #f59e0b; color: #1a1205; font-weight: 800; padding: 6px 16px; border-radius: 20px; box-shadow: 0 4px 18px rgba(0,0,0,.4); animation: tkp 1s infinite alternate; z-index: 30; }
+  body.talk #talk { display: block; } @keyframes tkp { to { opacity: .65; } }
   #badge { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); font-weight: 800; letter-spacing: 2px; padding: 4px 14px; border-radius: 6px; display: none; }
   body.t-program #badge { display: block; background: var(--pgm); color: #fff; } body.t-program #badge::after { content: '● LIVE / PROGRAM'; }
   body.t-preview #badge { display: block; background: var(--pvw); color: #000; } body.t-preview #badge::after { content: 'PREVIEW'; }
@@ -48,6 +50,7 @@
 <video id="local" autoplay muted playsinline></video>
 <div id="tally"></div>
 <div id="badge"></div>
+<div id="talk">🎙 Sutradara bicara…</div>
 <div id="stats"></div>
 <div id="dimMsg"><b style="font-size:28px">● KLMCAM</b><span>Mode hemat baterai — kamera tetap mengirim.<br>Ketuk layar untuk kembali.</span></div>
 
