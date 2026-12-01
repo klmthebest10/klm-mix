@@ -349,10 +349,17 @@ module.exports = function createUtc(o) {
         const list = [];
         for (const f of fs.readdirSync(preDir)) {
           if (!/\.json$/i.test(f)) continue;
-          const fp = path.join(preDir, f); let ev = '';
-          try { ev = JSON.parse(fs.readFileSync(fp, 'utf8').replace(/^﻿/, '')).eventType || ''; } catch (e) {}
+          const fp = path.join(preDir, f); let ev = '', logo = '', used = [];
+          try {
+            const j = JSON.parse(fs.readFileSync(fp, 'utf8').replace(/^﻿/, ''));
+            ev = j.eventType || '';
+            // logo utama preset (gambar kecil di daftar) + file logo yang dipakai (agar tidak ikut terhapus)
+            const ls = Array.isArray(j.logos) ? j.logos : [];
+            const d = ls.find((l) => l && l.id === j.defaultLogo); if (d && d.url) logo = d.url;
+            used = ls.map((l) => l && l.file).filter(Boolean);
+          } catch (e) {}
           let mt = 0; try { mt = fs.statSync(fp).mtimeMs; } catch (e) {}
-          list.push({ name: f.replace(/\.json$/i, ''), eventType: ev, mtime: mt });
+          list.push({ name: f.replace(/\.json$/i, ''), eventType: ev, mtime: mt, logo, used });
         }
         list.sort((x, y) => y.mtime - x.mtime);
         return send(res, 200, list);

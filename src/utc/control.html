@@ -148,6 +148,7 @@ ol.steps{margin:6px 0 0;padding-left:20px;line-height:1.6}
 .drop{border:2px dashed #3a4766;border-radius:12px;padding:18px;text-align:center;color:var(--mut);cursor:pointer}
 .drop:hover{border-color:var(--gold);color:var(--gold)}
 .pre{display:flex;align-items:center;gap:8px;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.pre .plg{width:40px;height:40px;flex:none;border-radius:8px;background:var(--card) center/contain no-repeat;border:1px solid var(--line);object-fit:contain;padding:3px}
 .pre .nm{flex:1;font-weight:700}
 .pre .ev{font-size:11px;color:var(--mut)}
 .url{display:flex;gap:6px;align-items:center}
@@ -1017,7 +1018,7 @@ function pTheme(){
 // ---- Preset ----
 function pPreset(){
   const evName = id => (K.EVENTS.find(e=>e.id===id)||{}).n || id;
-  const L = ui.presets.map(p=>`<div class="pre"><div class="nm">${esc(p.name)}<div class="ev">${esc(evName(p.eventType))} • ${new Date(p.mtime).toLocaleString('id-ID')}</div></div>
+  const L = ui.presets.map(p=>`<div class="pre">${p.logo ? `<img class="plg" src="${esc(p.logo)}" alt="">` : '<span class="plg"></span>'}<div class="nm">${esc(p.name)}<div class="ev">${esc(evName(p.eventType))} • ${new Date(p.mtime).toLocaleString('id-ID')}</div></div>
       <button data-act="loadPre" data-n="${esc(p.name)}">Muat</button>
       <button class="ic" data-act="savePre" data-n="${esc(p.name)}" title="Timpa dengan pengaturan sekarang">⟳ Timpa</button>
       <button class="ic" data-act="dlPre" data-n="${esc(p.name)}" title="Unduh">⬇</button>
@@ -1025,7 +1026,7 @@ function pPreset(){
   return `
   <div class="box">
     <h3>Simpan preset</h3>
-    <div class="hint" style="margin-bottom:8px">Menyimpan semua pengaturan jenis acara aktif (<b>${esc(evName(S.eventType))}</b>): daftar lower third, title, running text, gaya, warna, posisi, logo pojok.</div>
+    <div class="hint" style="margin-bottom:8px">Menyimpan <b>set grafis lengkap</b> jenis acara aktif (<b>${esc(evName(S.eventType))}</b>): lower third, title, running text, lokasi, sosial media, logo pojok, opening/closing, tema & warna, posisi — <b>termasuk logo utama</b> dan logo yang dipakai. Saat preset dimuat, logo utamanya ikut berganti, jadi tiap preset bisa memakai logo berbeda.</div>
     <div class="bar"><input id="preName" placeholder="Nama preset, mis. Nikahan Rizky Aisyah" style="flex:1;min-width:200px"><button data-act="savePre">💾 Simpan</button></div>
   </div>
   <div class="box">
@@ -1153,10 +1154,18 @@ function newItem(L){
   return { id:K.uid(), title:'', text:'Pesan baru', on:true };
 }
 async function loadPresets(){ try{ ui.presets = await (await fetch('/utc/api/presets')).json(); }catch(e){ ui.presets=[]; } if(ui.tab==='preset') renderAll(); }
+// logo yang dipakai satu konfigurasi acara: logo utama + semua logoId di grafis (lower third, title, logo pojok, lokasi, dll.)
+function presetLogos(config, def){
+  const ids = new Set([def].filter(Boolean));
+  JSON.stringify(config, (k, v) => { if (k === 'logoId' && v) ids.add(v); return v; });
+  return (S.logos||[]).filter(l => ids.has(l.id)).map(l => ({ id:l.id, url:l.url, file:l.file, name:l.name }));
+}
 async function savePreset(name){
   name = (name||'').replace(/[^a-zA-Z0-9_\- ]/g,'').trim();
   if (!name){ toast('Isi nama preset (huruf/angka)'); return; }
-  const body = { eventType:S.eventType, config:clone(cfg()), savedAt:Date.now(), app:'UTC KLM Acara' };
+  const config = clone(cfg());
+  // set grafis lengkap: konfigurasi + logo utama + daftar logo yang dipakai → tiap preset bisa punya logo sendiri
+  const body = { eventType:S.eventType, config, defaultLogo:S.defaultLogo||'', logos:presetLogos(config, S.defaultLogo), savedAt:Date.now(), app:'UTC KLM Acara' };
   await fetch('/utc/api/presets/'+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   toast('Preset "'+name+'" tersimpan'); loadPresets();
 }
@@ -1176,13 +1185,16 @@ async function loadPreset(name){
     for (const k of ['lt','tt','tk','bug','loc','soc']) if (c[k]) c[k].visible = false;
     c.oc.active = null; c.oc.done = false;
     S.eventType = p.eventType; S.events[p.eventType] = c;
+    // logo preset: masukkan lagi ke daftar logo bila sudah tidak ada, lalu jadikan logo utama seperti saat disimpan
+    if (Array.isArray(raw.logos)) { S.logos = S.logos || []; for (const l of raw.logos) if (l && l.id && l.url && !S.logos.some(x => x.id === l.id)) S.logos.push({ id:l.id, url:l.url, file:l.file, name:l.name || 'Logo' }); }
+    if (raw.defaultLogo && (S.logos||[]).some(l => l.id === raw.defaultLogo)) S.defaultLogo = raw.defaultLogo;
     ui.sel = { lt:'', tt:'', loc:'', soc:'' };
     renderAll();                                   // uji tampilkan dulu; bila gagal → kembalikan seperti semula
     commit(true);
     // simpan ulang dalam format terbaru agar pembaruan berikutnya tidak perlu konversi lagi
     if (JSON.stringify(raw.config) !== JSON.stringify(c) || raw.eventType !== p.eventType)
       fetch('/utc/api/presets/'+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ eventType:p.eventType, config:c, savedAt:raw.savedAt||Date.now(), app:'UTC KLM Acara', upgradedAt:Date.now() })}).catch(()=>{});
+        body:JSON.stringify({ eventType:p.eventType, config:c, defaultLogo:raw.defaultLogo||'', logos:raw.logos||[], savedAt:raw.savedAt||Date.now(), app:'UTC KLM Acara', upgradedAt:Date.now() })}).catch(()=>{});
     toast('Preset "'+name+'" dimuat — tekan TAMPILKAN untuk menayangkan');
   } catch(e) {
     console.error('Preset', name, e);
@@ -1228,6 +1240,16 @@ $('#fileImport').addEventListener('change', async e=>{
   try{
     const p0 = JSON.parse((await f.text()).replace(/^\uFEFF/, '')); const p = K.readPreset(p0); if(!p) throw 0;
     p.savedAt = p0.savedAt || Date.now(); p.app = 'UTC KLM Acara';
+    // logo yang ikut di file preset (dari tombol ⬇ Unduh) → diunggah ke PC ini, id tetap sama
+    if (Array.isArray(p0.logos)) {
+      p.logos = [];
+      for (const l of p0.logos) {
+        if (!l || !l.id) continue;
+        if (l.data) { try { const r = await (await fetch('/utc/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:(l.name||'logo')+'.png',data:l.data})})).json(); if (r.url) { p.logos.push({ id:l.id, url:r.url, file:r.file, name:l.name||'Logo' }); continue; } } catch(e){} }
+        if (l.url) p.logos.push({ id:l.id, url:l.url, file:l.file, name:l.name||'Logo' });
+      }
+      p.defaultLogo = p0.defaultLogo || '';
+    }
     const name = f.name.replace(/\.json$/i,'').replace(/[^a-zA-Z0-9_\- ]/g,'').trim() || 'Impor';
     await fetch('/utc/api/presets/'+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
     toast('Preset diimpor: '+name); loadPresets();
@@ -1287,12 +1309,18 @@ document.addEventListener('click', async e=>{
       if (!confirm('Hapus logo ini?')) return;
       const l = S.logos.find(x=>x.id===id); S.logos = S.logos.filter(x=>x.id!==id);
       if (S.defaultLogo===id) S.defaultLogo = (S.logos[0]||{}).id || '';
-      if (l && l.file) fetch('/utc/api/uploads/'+encodeURIComponent(l.file),{method:'DELETE'});
+      if (l && l.file) {
+        let usedBy = [];
+        try { usedBy = (await (await fetch('/utc/api/presets',{cache:'no-store'})).json()).filter(p => (p.used||[]).includes(l.file)).map(p => p.name); } catch(e){}
+        if (usedBy.length) toast('Logo dihapus dari daftar, file tetap disimpan karena dipakai preset: ' + usedBy.join(', '));
+        else fetch('/utc/api/uploads/'+encodeURIComponent(l.file),{method:'DELETE'});
+      }
       commit(true); break; }
     case 'savePre': savePreset(a.dataset.n || ($('#preName')||{}).value); break;
     case 'loadPre': loadPreset(a.dataset.n); break;
     case 'delPre': if (confirm('Hapus preset "'+a.dataset.n+'"?')){ await fetch('/utc/api/presets/'+encodeURIComponent(a.dataset.n),{method:'DELETE'}); loadPresets(); } break;
-    case 'dlPre': { const p = await (await fetch('/utc/api/presets/'+encodeURIComponent(a.dataset.n))).text();
+    case 'dlPre': { let p = await (await fetch('/utc/api/presets/'+encodeURIComponent(a.dataset.n))).text();
+      try { const j = JSON.parse(p.replace(/^\uFEFF/, '')); if (Array.isArray(j.logos)) { for (const l of j.logos) { try { const b = await (await fetch(l.url)).blob(); l.data = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); }); } catch(e){} } p = JSON.stringify(j); } } catch(e){}
       const u = URL.createObjectURL(new Blob([p],{type:'application/json'})); const x = document.createElement('a'); x.href=u; x.download=a.dataset.n+'.json'; x.click(); setTimeout(()=>URL.revokeObjectURL(u),1000); break; }
     case 'importPre': $('#fileImport').click(); break;
     case 'refreshPre': loadPresets(); break;
