@@ -617,6 +617,9 @@
   UI.relayout = () => { if (relRaf || !LAY().on) return; relRaf = requestAnimationFrame(() => { relRaf = 0; UI.renderCards(); }); };
   UI.applyLayout = function () {
     const L = LAY(), app = $('#app'), stage = $('#stage'), side = $('#sideCol'), pv = $('#pvwBox'), dock = $('#dock'); if (!side || !pv) return;
+    // panel lengkap UTC terbuka dalam susunan klasik (utc-mode) lalu tata letak diganti ke Program besar / jendela dilebarkan:
+    // pindahkan panel ke kolom samping (utc-side). Dulu utc-mode tetap menempel sehingga pilihan tata letak tidak berlaku.
+    if (app.classList.contains('utc-mode') && L.on && !portraitLay()) { app.classList.remove('utc-mode'); if (!$('#utcWs').hidden) app.classList.add('utc-side'); }
     const big = bigLay(), wide = wideLay();
     app.classList.toggle('lay-big', big); app.classList.toggle('lay-left', big && L.side === 'left');
     app.classList.toggle('lay-wide', wide);
@@ -667,7 +670,7 @@
       g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
       g.addEventListener('dblclick', () => { delete KM.settings.bigMonH; KM.saveSettings(); UI.fitStage(); UI.relayout(); KM.emit('resized'); });
     }
-    window.addEventListener('resize', () => { gripApply(); if ($('#app').classList.contains('lay-wide') !== wideLay()) UI.applyLayout(); else UI.relayout(); });
+    window.addEventListener('resize', () => { gripApply(); const app = $('#app'); if (app.classList.contains('lay-wide') !== wideLay() || (app.classList.contains('utc-mode') && LAY().on && !portraitLay())) UI.applyLayout(); else UI.relayout(); });
     // tinggi bilah transisi berubah (lipat 2 baris di jendela sempit) → ukuran Program dihitung ulang
     if (window.ResizeObserver) { let th = 0; new ResizeObserver(() => { const t = $('#trans').offsetHeight; if (t !== th) { th = t; if (wideLay()) UI.relayout(); } }).observe($('#trans')); }
     KM.on('resized', () => UI.relayout());

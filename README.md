@@ -140,6 +140,9 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.22
+Versi uji (beta, PC): **perbaikan ganti tata letak** — saat panel lengkap UTC Acara/Score sedang terbuka di tata letak Klasik, memilih *Program besar + Preview di kanan/kiri* tidak berlaku (tampilan tetap Klasik sampai panel ditutup). Sekarang langsung pindah: panel lengkap ikut ke kolom samping di bawah Preview. Bolak-balik Klasik ↔ Program besar kanan/kiri dengan panel terbuka maupun tertutup sudah diuji.
+
 ### Baru di v1.20.0-beta.21
 Versi uji (beta, PC + APK) — 5 fitur siaran berikutnya:
 - **Talkback ke operator KLMCAM**: tahan tombol **Bicara** (per kamera) / **Bicara semua** di tab KLMCAM, atau tahan **T** di keyboard. Suara sutradara hanya terdengar di HP kameramen (pakai earphone), tidak masuk siaran; mic HP otomatis diam selama sutradara bicara. Mic talkback dipilih di Pengaturan → Audio.
