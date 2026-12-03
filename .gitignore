@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*/dist/
+android/.gradle/
+android/app/build/
+masjid-tv/android/.gradle/
+masjid-tv/android/app/build/
+*.syso
+/*.exe
+/*.apk

@@ -1,0 +1,2 @@
+window.APPCFG = { mode: 'remote', name: 'UTC Score', tagline: 'Remote scoreboard olahraga dari HP', pcName: 'UTC Score', accent: '#f97316', port: 7171, probe: '/api/ping', needle: 'UTC', path: '/hp',
+  steps: ['Jalankan <b>UTC Score</b> di PC/laptop (yang tersambung ke vMix atau OBS).', 'Tekan <b>Cari PC otomatis</b>, atau ketik IP PC (lihat menu Aplikasi → Alamat di PC).', 'Atur skor, waktu, babak, kartu, pergantian pemain langsung dari pinggir lapangan.', 'Bisa dipakai beberapa HP sekaligus (mis. satu untuk skor, satu untuk waktu).'] };

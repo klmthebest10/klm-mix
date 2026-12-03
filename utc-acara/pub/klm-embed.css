@@ -1,0 +1,173 @@
+/* UTC KLM Acara × KLM — tema & tata letak menyatu
+ * html.klmui      : tema KLM (warna, font, sudut, kontrol) — juga di HP / jendela terpisah
+ * html.klm-embed  : di dalam KLM: monitor Program & switcher dipakai dari mixer di atasnya,
+ *                   panel jadi 3 kolom ringkas: tombol tayang | navigasi | editor
+ */
+html.klmui {
+  --bg: #0f1115; --bg2: #14171c; --card: #191d23; --card2: #20252d; --line: #2a303a;
+  --tx: #eceff4; --mut: #a7afbd; --gold: #f08a24; --red: #f2453d; --grn: #1ec26b; --blu: #3d8bff; --r: 8px;
+}
+html.klmui body { font: 500 13.5px/1.45 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+html.klmui .ki { width: 1.15em; height: 1.15em; vertical-align: -.22em; flex: none; }
+html.klmui .ki-gap { margin-right: .4em; }
+html.klmui button { border-radius: 6px; padding: 7px 12px; font-weight: 700; border-color: #323946; background: #20252d; }
+html.klmui button:hover { background: #282e38; border-color: #414a5a; }
+html.klmui input, html.klmui select, html.klmui textarea { border-radius: 6px; background: #0f1115; border-color: #323946; }
+html.klmui input:focus, html.klmui select:focus, html.klmui textarea:focus { border-color: #3d8bff; box-shadow: 0 0 0 3px rgba(61, 139, 255, .14); }
+html.klmui input[type=checkbox], html.klmui input[type=range] { accent-color: #3d8bff; }
+html.klmui header { background: #0a0c0f; border-bottom-color: #252a33; padding: 8px 14px; }
+html.klmui .brand i { background: linear-gradient(135deg, #0f4a54, #03151a); box-shadow: inset 0 0 0 1px rgba(63, 240, 208, .3), 0 2px 10px rgba(22, 224, 198, .2); color: #d4ff3f; border-radius: 9px; }
+html.klmui .evsel { background: #14171c; border-color: #414a5a; font-weight: 800; }
+html.klmui .box { background: #191d23; border-color: #252a33; border-radius: 10px; }
+html.klmui .box h3 { font-size: 14px; font-weight: 800; }
+html.klmui .box h4 { font-size: 10.5px; font-weight: 800; letter-spacing: 1px; color: #8790a0; }
+html.klmui .item { background: #14171c; border-color: #2a303a; border-radius: 10px; }
+html.klmui .item.sel { border-color: #3d8bff; box-shadow: inset 0 0 0 1px #3d8bff; }
+html.klmui .item.onair { border-color: var(--red); box-shadow: 0 0 0 1px var(--red), 0 0 18px rgba(242, 69, 61, .18); }
+html.klmui .ih .num { background: #0f1115; color: #ffb35c; border-radius: 6px; }
+html.klmui .take { background: linear-gradient(180deg, #1aa75d, #12814a); border-color: #22c76f; border-radius: 8px; font-size: 13px; }
+html.klmui .item.onair .take { background: linear-gradient(180deg, #d93a33, #a5221d); border-color: #ff6a62; }
+html.klmui .chip { border-radius: 6px; background: #14171c; }
+html.klmui .chip.act { background: rgba(240, 138, 36, .14); border-color: #f08a24; color: #ffc078; }
+html.klmui .seg { border-radius: 7px; border-color: #323946; }
+html.klmui .seg button { background: #14171c; }
+html.klmui .seg button.act { background: #f08a24; color: #1a0f03; }
+html.klmui .scr { border-radius: 10px; border-color: #252a33; }
+html.klmui .scr-h { font-size: 10.5px; letter-spacing: 1.4px; padding: 6px 10px; }
+html.klmui .scr-h.pvw { background: linear-gradient(90deg, rgba(30, 194, 107, .2), #14171c); color: #7ce8ab; }
+html.klmui .scr-h.pgm { background: linear-gradient(90deg, rgba(242, 69, 61, .22), #14171c); color: #ff9f99; }
+html.klmui .air button { border-radius: 8px; background: #14171c; padding: 11px 6px; }
+html.klmui .air button.on { background: linear-gradient(180deg, #d93a33, #a5221d); border-color: #ff6a62; box-shadow: 0 0 14px rgba(242, 69, 61, .3); }
+html.klmui .btn-red { background: #3a1517; border-color: #7a2a2a; color: #ffd6d3; }
+html.klmui .btn-red:hover { background: #f2453d; color: #fff; }
+
+/* navigasi tab ber-ikon */
+html.klmui .tabs { gap: 4px; align-items: center; }
+html.klmui .tabs .tgrp { display: none; }
+html.klmui .tabs button { display: inline-flex; align-items: center; gap: 7px; border-radius: 7px; padding: 7px 12px; background: transparent; border-color: transparent; color: #a7afbd; }
+html.klmui .tabs button .ki { width: 15px; height: 15px; }
+html.klmui .tabs button:hover { background: #20252d; color: #fff; }
+html.klmui .tabs button.act { background: rgba(240, 138, 36, .14); color: #ffc078; border-color: rgba(240, 138, 36, .5); }
+
+/* ================= menyatu di dalam KLM ================= */
+/* Panel lengkap di dalam KLM: menu | editor | kolom kanan (saklar grafis di atas, tampilan UTC di bawahnya).
+ * Program/switcher & daftar input KLM sudah ada di mixer di atasnya → tidak ditampilkan di sini. */
+html.klm-embed header { display: none; }
+/* tombol KLM (ON AIR di Program, CUT/AUTO/REC/LIVE) di BAGIAN ATAS kolom editor. Menu kiri & kolom kanan tetap setinggi penuh
+   (baris atas hanya memakan ruang editor yang memang bisa digulir) → tidak ada tombol yang terpotong */
+html.klm-embed .klmslot { grid-area: bar; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+html:not(.klm-embed) .klmslot { display: none; }
+html.klm-embed main { grid-template-columns: 184px minmax(0, 1fr) clamp(300px, 23vw, 400px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "tabs panel mon"; gap: 8px 10px; padding: 10px; height: 100vh; align-items: stretch; }
+html.klm-embed main > section:last-child { display: contents; }
+/* kolom kanan: saklar grafis + OPENING/CLOSING di atas, pratinjau grafis UTC di bawah (mengecil mengikuti sisa tinggi) */
+html.klm-embed .mon { grid-area: mon; position: static; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden auto; padding-right: 2px; }
+html.klm-embed .mon #mswitch, html.klm-embed .mon #scrPgm, html.klm-embed .mon .swbar, html.klm-embed .mon .istrip { display: none !important; }
+html.klm-embed .mon .air { order: 1; flex: none; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+html.klm-embed .mon .air button { padding: 9px 4px; font-size: 10.5px; }
+html.klm-embed .mon .air button b { font-size: 12.5px; }
+html.klm-embed .mon .ocair { order: 2; flex: none; grid-template-columns: 1fr 1fr; gap: 6px; }
+html.klm-embed .mon .ocair .ocoff { display: none; } /* OPENING/CLOSING yang sedang tayang diketuk lagi = berhenti */
+html.klm-embed .mon .ocair button { padding: 8px 8px; font-size: 11.5px; white-space: nowrap; }
+html.klm-embed .mon .mons { order: 3; display: block !important; flex: 1 1 0; min-height: 90px; container-type: size; }
+html.klm-embed .mon #scrPvw { display: block !important; width: min(100%, calc((100cqh - 30px) * 16 / 9 + 2px)); margin: 0 auto; }
+html.klm-embed .mon .scr-h { padding: 5px 10px; }
+html.klm-embed .mon .hint { order: 4; flex: none; font-size: 11px; line-height: 1.5; }
+/* kolom kiri: navigasi vertikal berkelompok */
+html.klm-embed .tabs { grid-area: tabs; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 2px; margin: 0; overflow: auto; background: #14171c; border: 1px solid #252a33; border-radius: 10px; padding: 6px; min-height: 0; }
+html.klm-embed .tabs .tgrp { display: block; font-size: 10px; font-weight: 800; letter-spacing: 1.1px; text-transform: uppercase; color: #6f7888; padding: 9px 8px 3px; }
+html.klm-embed .tabs .tgrp:first-child { padding-top: 2px; }
+html.klm-embed .tabs button { justify-content: flex-start; padding: 7px 10px; font-size: 12.5px; width: 100%; text-align: left; flex: none; }
+html.klm-embed .tabs button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* kolom tengah: editor */
+html.klm-embed .panel { grid-area: panel; overflow: auto; min-height: 0; padding-right: 4px; gap: 10px; }
+html.klm-embed .toast { bottom: 18px; }
+
+@media (max-height: 700px) { html.klm-embed .mon .hint { display: none; } }
+@media (max-height: 600px) {
+  html.klm-embed .mon { gap: 6px; }
+  html.klm-embed .mon .air { gap: 5px; }
+  html.klm-embed .mon .air button { padding: 6px 4px; font-size: 10px; }
+  html.klm-embed .mon .ocair button { padding: 7px 6px; font-size: 11px; }
+  html.klm-embed .tabs { padding: 5px; gap: 1px; }
+  html.klm-embed .tabs .tgrp { padding: 6px 8px 2px; font-size: 9.5px; }
+  html.klm-embed .tabs button { padding: 5px 9px; font-size: 12px; }
+}
+@media (max-height: 470px) {
+  /* judul kelompok menjadi garis pemisah tipis agar semua menu muat tanpa menggulir */
+  html.klm-embed .tabs .tgrp { font-size: 0; height: 1px; padding: 0; margin: 3px 6px; background: #2a303a; }
+  html.klm-embed .tabs .tgrp:first-child { display: none; }
+  html.klm-embed .tabs button { padding: 4px 9px; }
+  html.klm-embed .mon .air button { padding: 4px 3px; font-size: 9.5px; line-height: 1.25; }
+  html.klm-embed .mon .air button b { font-size: 11px; }
+  html.klm-embed .mon .scr-h { padding: 3px 8px; font-size: 10.5px; }
+}
+@media (max-height: 380px) {
+  html.klm-embed main { padding: 8px; gap: 8px; }
+  html.klm-embed .tabs { padding: 4px; }
+  html.klm-embed .tabs button { padding: 3px 8px; font-size: 11.5px; }
+  html.klm-embed .tabs button .ki { width: 13px; height: 13px; }
+  /* sangat pendek: 6 saklar grafis dalam satu baris lebih sedikit (2 baris × 3 → tetap), tombol lebih tipis */
+  html.klm-embed .mon .air button { padding: 3px 2px; }
+  html.klm-embed .mon .ocair button { padding: 5px 6px; font-size: 10.5px; }
+}
+@media (max-height: 320px) { html.klm-embed .tabs button { padding: 1px 8px; font-size: 11px; } }
+@media (max-width: 1250px) {
+  html.klm-embed main { grid-template-columns: 52px minmax(0, 1fr) clamp(270px, 30vw, 340px); }
+  html.klm-embed .tabs .tgrp, html.klm-embed .tabs button span { display: none; }
+  html.klm-embed .tabs button { justify-content: center; padding: 8px 0; }
+}
+@media (max-width: 1250px) and (max-height: 470px) { html.klm-embed .tabs button { padding: 4px 0; } }
+@media (max-width: 1250px) and (max-height: 380px) { html.klm-embed .tabs button { padding: 3px 0; } }
+@media (max-width: 1250px) and (max-height: 270px) {
+  html.klm-embed .tabs button { padding: 1px 0; }
+  html.klm-embed .tabs .tgrp { margin: 1px 6px; }
+}
+
+/* di dalam KLM: tombol "KLM — ON AIR" & "UTC Acara ON AIR" tidak ditampilkan (ON AIR sudah ada di bilah bawah KLM) */
+html.klm-embed .klmslot, html.klm-embed #klmb { display: none !important; }
+/* daftar lower third / akun sosmed lebih dari 1 → 2 kolom */
+html.klm-embed .list.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+html.klm-embed .list.two > .item { margin: 0; min-width: 0; }
+html.klm-embed .bar .mini.push { margin-left: auto; }
+html.klm-embed .list.two .item { grid-template-columns: minmax(0, 1fr); }
+html.klm-embed .list.two .ig { grid-template-columns: minmax(0, 1fr); }
+html.klm-embed .list.two .take { min-height: 38px; padding: 9px; }
+
+/* ================= panel lengkap di KOLOM SAMPING KLM (mode Program besar) — lebar ≤ 820 px =================
+   satu kolom ke bawah & bisa digulir: saklar grafis + Opening/Closing → pratinjau → menu (chip) → editor */
+@media (max-width: 820px) {
+  html.klm-embed, html.klm-embed body { height: 100%; overflow: hidden; }
+  html.klm-embed main { display: flex; flex-direction: column; height: 100vh; overflow: hidden auto; padding: 8px; gap: 8px; }
+  html.klm-embed .mon { display: contents; }
+  html.klm-embed .mon .air { order: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html.klm-embed .mon .ocair { order: 2; }
+  html.klm-embed .mon .mons { order: 5; flex: none; min-height: 0; container-type: normal; } /* pratinjau grafis di paling bawah */
+  html.klm-embed .mon #scrPvw { width: 100%; max-width: 480px; margin: 0 auto; }
+  html.klm-embed .mon .hint { display: none; }
+  html.klm-embed .tabs { order: 3; flex: none; flex-direction: row; flex-wrap: wrap; overflow: visible; padding: 5px; gap: 4px; position: sticky; top: -8px; z-index: 15; }
+  html.klm-embed .tabs .tgrp { display: none; }
+  html.klm-embed .tabs button, html.klm-embed .tabs button span { display: inline-flex; }
+  html.klm-embed .tabs button { width: auto; flex: 1 1 auto; justify-content: center; padding: 5px 9px; font-size: 11.5px; }
+  html.klm-embed .panel { order: 4; flex: none; overflow: visible; padding-right: 0; }
+  html.klm-embed .box { padding: 10px; }
+  html.klm-embed .item { grid-template-columns: minmax(0, 1fr); }
+  html.klm-embed .ig, html.klm-embed .grid2, html.klm-embed .grid3 { grid-template-columns: minmax(0, 1fr); }
+  html.klm-embed .bar { flex-wrap: wrap; }
+  html.klm-embed, html.klm-embed body { font-size: 13.5px; }
+  html.klm-embed input, html.klm-embed select, html.klm-embed textarea { font-size: 13px; } /* bukan HP: tidak perlu huruf 16px */
+}
+@media (max-width: 600px) {
+  html.klm-embed .list.two { grid-template-columns: minmax(0, 1fr); }
+  html.klm-embed .tabs button span { display: none; }
+  html.klm-embed .tabs button { flex: 1 0 34px; padding: 6px 0; }
+}
+
+/* tombol TAMPILKAN kecil di kanan atas tiap kartu (sebaris dengan nama) — Lower Third, Title, Lokasi, Sosmed, Logo */
+html.klm-embed .item { grid-template-columns: minmax(0, 1fr); }
+html.klm-embed .ih .take.sm { order: 99; flex: none; align-self: center; min-width: 0; min-height: 0; height: 26px; padding: 0 10px; font-size: 11px; letter-spacing: .2px; border-radius: 6px; margin-left: 2px; white-space: nowrap; }
+html.klm-embed .ih { flex-wrap: nowrap; }
+@media (max-width: 600px) { html.klm-embed .ih { flex-wrap: wrap; } html.klm-embed .ih .take.sm { margin-left: auto; } }
+html.klm-embed .ih .ic { width: 28px; min-width: 28px; height: 28px; padding: 0; flex: none; }
+/* tombol naik/turun/duplikat/hapus di BAWAH tiap kartu (Lower Third, Title, Lokasi, Sosmed, Logo) */
+html.klm-embed .item .ift { display: flex; justify-content: flex-end; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+html.klm-embed .item .ift .ic { width: 30px; min-width: 30px; height: 28px; padding: 0; flex: none; }

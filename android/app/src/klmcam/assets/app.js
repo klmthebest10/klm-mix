@@ -1,0 +1,2 @@
+window.APPCFG = { mode: 'camera', name: 'KLMCAM', tagline: 'HP jadi kamera wireless untuk vMix & OBS', pcName: 'KLMCAM', accent: '#1ec26b', port: 8640, probe: '/api/info', needle: 'KLMCAM',
+  steps: ['Jalankan <b>KLMCAM</b> di PC/laptop.', 'Tekan <b>Cari PC otomatis</b>, pilih nomor kamera (CAM 1, 2, …), lalu <b>Mulai Kamera</b>.', 'Di vMix: Add Input → Web Browser → alamat keluaran kamera (lihat panel KLMCAM di PC). Di OBS: Browser Source.', 'Zoom, senter, ganti kamera depan/belakang & kualitas bisa diatur dari HP atau dari PC.'] };

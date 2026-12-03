@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KLMCAM</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  :root { --bg:#0b0e13; --card:#141922; --line:#252d3a; --tx:#e7ebf3; --mut:#8c95a8; --acc:#1ec26b; --pgm:#ef3b36; --pvw:#22c55e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--tx); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: #0e1219; position: sticky; top: 0; z-index: 5; }
+  .logo { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg,#0f5132,#05140d); display: grid; place-items: center; box-shadow: inset 0 0 0 1px #1ec26b55; }
+  .logo svg { width: 22px; height: 22px; }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .5px; } h1 small { display: block; font-size: 11px; color: var(--mut); font-weight: 500; letter-spacing: 1.5px; }
+  .sp { flex: 1; }
+  button, select, input { font: inherit; color: var(--tx); background: #1b212c; border: 1px solid #2b3443; border-radius: 8px; padding: 7px 12px; }
+  button { cursor: pointer; font-weight: 600; } button:hover { border-color: #46526a; } button.pri { background: #1f6feb; border-color: #1f6feb; }
+  button.on { background: var(--acc); border-color: var(--acc); color: #04120a; }
+  main { padding: 16px 18px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .tile.program { border-color: var(--pgm); box-shadow: 0 0 0 2px var(--pgm) inset; } .tile.preview { border-color: var(--pvw); }
+  .vw { position: relative; aspect-ratio: 16/9; background: #05070a; }
+  .vw video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .vw .msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--mut); padding: 16px; gap: 6px; }
+  .vw .msg b { color: var(--tx); font-size: 15px; }
+  .vw .lbl { position: absolute; left: 10px; top: 10px; background: #000a; padding: 3px 9px; border-radius: 6px; font-weight: 800; letter-spacing: 1px; font-size: 12px; }
+  .vw .tl { position: absolute; right: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-weight: 800; font-size: 11px; letter-spacing: 1px; display: none; }
+  .tile.program .tl { display: block; background: var(--pgm); } .tile.program .tl::after { content: 'PROGRAM'; }
+  .tile.preview .tl { display: block; background: var(--pvw); color: #04120a; } .tile.preview .tl::after { content: 'PREVIEW'; }
+  .bar { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .nm { font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { color: var(--mut); font-size: 12px; }
+  .row input[type=range] { flex: 1; padding: 0; accent-color: var(--acc); }
+  .row button { padding: 6px 10px; font-size: 13px; }
+  .url { display: flex; gap: 6px; } .url code { flex: 1; min-width: 0; background: #0a0d12; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 12px Consolas, monospace; color: #7fe0c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .off { opacity: .45; pointer-events: none; }
+  dialog { background: #121720; color: var(--tx); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; max-width: 760px; width: calc(100% - 40px); }
+  dialog::backdrop { background: #0009; }
+  .conn { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .conn > div { background: #0d1118; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .conn h3 { margin: 0 0 6px; font-size: 14px; } .conn p { margin: 0 0 8px; color: var(--mut); font-size: 13px; }
+  .qr svg { width: 170px; height: 170px; background: #fff; border-radius: 10px; display: block; margin: 8px 0; }
+  .big { font: 700 20px Consolas, monospace; color: #7fe0c4; }
+  @media (max-width: 700px) { .conn { grid-template-columns: 1fr; } main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#6ee7a8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></div>
+  <h1>KLMCAM<small>HP JADI KAMERA WIRELESS • vMIX • OBS</small></h1>
+  <span class="sp"></span>
+  <label class="meta">Jumlah kamera <select id="slots"></select></label>
+  <label class="meta"><input type="checkbox" id="vt"> Tally otomatis vMix</label>
+  <button class="pri" id="btnConn">📱 Sambungkan HP</button>
+</header>
+<main id="grid"></main>
+
+<dialog id="dlg">
+  <h2 style="margin:0 0 4px;font-size:18px">Sambungkan HP sebagai kamera</h2>
+  <p class="meta" style="margin:0 0 14px">HP dan komputer ini harus tersambung ke WiFi / jaringan yang sama.</p>
+  <div class="conn">
+    <div>
+      <h3>① Aplikasi KLMCAM (Android) — disarankan</h3>
+      <p>Buka aplikasi, tekan <b>Cari otomatis</b> atau isi alamat PC ini:</p>
+      <div class="big" id="apkAddr">…</div>
+      <p style="margin-top:8px">Pilih nomor kamera (CAM 1, 2, …) lalu tekan <b>Mulai</b>.</p>
+    </div>
+    <div>
+      <h3>② Browser HP (Android / iPhone)</h3>
+      <p>Pindai QR atau buka alamat ini di Chrome/Safari HP. Saat muncul peringatan keamanan, pilih <i>Lanjutkan / Advanced → Proceed</i>.</p>
+      <div class="qr" id="qr"></div>
+      <div class="url"><code id="webAddr">…</code></div>
+    </div>
+  </div>
+  <div style="text-align:right;margin-top:14px"><button onclick="dlg.close()">Tutup</button></div>
+</dialog>
+
+<script src="/qr.js"></script>
+<script src="/rx.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const QUALS = ['720p30', '720p60', '1080p30', '1080p60', '1440p30', '2160p30'];
+  let S = { cams: [], outs: {}, cfg: { slots: 4, quality: {}, vmixTally: true }, ips: [], ports: {} };
+  let ws = null; const tiles = {};
+  const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+  for (let i = 1; i <= 8; i++) $('slots').insertAdjacentHTML('beforeend', `<option>${i}</option>`);
+  $('slots').onchange = () => send({ t: 'cfg', slots: +$('slots').value });
+  $('vt').onchange = () => send({ t: 'cfg', vmixTally: $('vt').checked });
+  $('btnConn').onclick = () => { fillConn(); $('dlg').showModal(); };
+
+  function ip() { return (S.ips[0] && S.ips[0].address) || location.hostname; }
+  function fillConn() {
+    $('apkAddr').textContent = ip() + ':' + (S.ports.http || location.port);
+    const web = 'https://' + ip() + ':' + (S.ports.https || '') + '/cam';
+    $('webAddr').textContent = S.ports.https ? web : 'https tidak aktif';
+    $('qr').innerHTML = S.ports.https && window.KMQR ? KMQR.svg(web, { border: 2 }) : '';
+  }
+
+  function tile(slot) {
+    if (tiles[slot]) return tiles[slot];
+    const el = document.createElement('div'); el.className = 'tile';
+    el.innerHTML = `<div class="vw"><video autoplay playsinline muted></video><div class="msg"></div><span class="lbl">CAM ${slot}</span><span class="tl"></span></div>
+      <div class="bar">
+        <div class="row"><span class="nm">Belum ada HP</span><span class="meta info"></span></div>
+        <div class="row ctl"><span class="meta">Zoom</span><input type="range" class="zoom" min="1" max="8" step="0.1" value="1"><span class="meta zv">1.0×</span></div>
+        <div class="row ctl"><button data-c="switch">🔄 Kamera</button><button data-c="torch">🔦 Senter</button><button data-c="focus">🎯 Fokus</button>
+          <select class="q">${QUALS.map((q) => `<option>${q}</option>`).join('')}</select></div>
+        <div class="row ctl"><span class="meta">Tally</span><button data-t="off">Off</button><button data-t="preview">Preview</button><button data-t="program">Program</button></div>
+        <div class="url"><code class="ou"></code><button class="cp">Salin</button></div>
+      </div>`;
+    const v = el.querySelector('video'), msg = el.querySelector('.msg');
+    const t = { el, v, msg, slot, torch: false, cam: null };
+    t.rx = KRX({ slot, prio: 'dash', video: v, audio: false, onState: (st, i) => { t.state = st; t.reason = i.reason; render(); } });
+    el.querySelector('.zoom').oninput = (e) => { el.querySelector('.zv').textContent = (+e.target.value).toFixed(1) + '×'; if (t.cam) send({ t: 'cam-ctl', to: t.cam.id, cmd: 'zoom', value: +e.target.value }); };
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !t.cam) return;
+      if (b.dataset.c === 'torch') { t.torch = !t.torch; b.classList.toggle('on', t.torch); send({ t: 'cam-ctl', to: t.cam.id, cmd: 'torch', value: t.torch }); }
+      else if (b.dataset.c === 'switch') send({ t: 'cam-ctl', to: t.cam.id, cmd: 'switch' });
+      else if (b.dataset.c === 'focus') send({ t: 'cam-ctl', to: t.cam.id, cmd: 'focus' });
+      else if (b.dataset.t) send({ t: 'tally', to: t.cam.id, state: b.dataset.t });
+    });
+    el.querySelector('.cp').onclick = (e) => { navigator.clipboard.writeText(outUrl(slot)); e.target.textContent = 'Tersalin ✓'; setTimeout(() => e.target.textContent = 'Salin', 1400); };
+    el.querySelector('.q').onchange = (e) => send({ t: 'cfg', slot, quality: e.target.value });
+    tiles[slot] = t; return t;
+  }
+  const outUrl = (slot) => 'http://127.0.0.1:' + (S.ports.http || location.port) + '/out/' + slot;
+
+  function render() {
+    const n = S.cfg.slots || 4;
+    $('slots').value = n; $('vt').checked = !!S.cfg.vmixTally;
+    const g = $('grid');
+    for (let i = 1; i <= 8; i++) {
+      const t = tiles[i];
+      if (i > n) { if (t) { t.rx.close(); t.el.remove(); delete tiles[i]; } continue; }
+      const tt = tile(i); if (!tt.el.parentNode || tt.el.parentNode !== g) g.appendChild(tt.el);
+      const cam = S.cams.find((c) => c.slot === i) || null; tt.cam = cam;
+      const el = tt.el;
+      el.querySelector('.nm').textContent = cam ? (cam.name || 'HP') + ' • ' + cam.ip : 'Belum ada HP';
+      const inf = cam && cam.info; el.querySelector('.info').textContent = inf ? [inf.width && inf.height ? inf.width + '×' + inf.height : '', inf.fps ? Math.round(inf.fps) + 'fps' : '', inf.battery != null ? '🔋' + Math.round(inf.battery * (inf.battery <= 1 ? 100 : 1)) + '%' : ''].filter(Boolean).join(' • ') : '';
+      el.querySelectorAll('.ctl').forEach((r) => r.classList.toggle('off', !cam));
+      if (cam && cam.zoom) { const z = el.querySelector('.zoom'); z.min = cam.zoom.min || 1; z.max = cam.zoom.max || 8; if (document.activeElement !== z) { z.value = cam.zoom.z || 1; el.querySelector('.zv').textContent = (+z.value).toFixed(1) + '×'; } }
+      el.querySelector('.q').value = (S.cfg.quality && S.cfg.quality[i]) || '1080p30';
+      el.classList.toggle('program', !!cam && cam.tally === 'program'); el.classList.toggle('preview', !!cam && cam.tally === 'preview');
+      el.querySelector('.ou').textContent = outUrl(i);
+      const live = tt.state === 'live';
+      tt.v.style.visibility = live ? 'visible' : 'hidden';
+      let m = '';
+      if (!cam) m = '<b>Menunggu HP…</b>Pilih CAM ' + i + ' di aplikasi KLMCAM HP';
+      else if (tt.state === 'standby') m = '<b>✓ Tampil di vMix / OBS</b>Pratinjau dimatikan agar HP hanya mengirim satu aliran video';
+      else if (!live) m = '<b>Menyambung…</b>';
+      tt.msg.innerHTML = m; tt.msg.style.display = live ? 'none' : 'flex';
+    }
+  }
+
+  function connect() {
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    ws.onopen = () => send({ t: 'hello', role: 'dash' });
+    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'snap') { S = m; render(); if ($('dlg').open) fillConn(); } };
+    ws.onclose = () => setTimeout(connect, 1500);
+  }
+  connect();
+</script>
+</body>
+</html>

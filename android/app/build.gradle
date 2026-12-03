@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+}
+
+def runNo = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+def storePass = System.getenv('KLM_STORE_PASS') ?: 'klmcut2026'
+
+android {
+    namespace 'com.klm.studio'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 24
+        targetSdk 34
+        versionCode 100 + runNo
+        versionName "1.0.${runNo}"
+    }
+
+    // satu kode, empat aplikasi (masing-masing APK & nama paket sendiri)
+    flavorDimensions = ['app']
+    productFlavors {
+        utcacara {
+            dimension 'app'; applicationId 'com.klm.utcacara'
+            resValue 'string', 'app_name', 'UTC Acara'
+            buildConfigField 'String', 'MODE', '"remote"'
+            buildConfigField 'String', 'BG', '"#0b0d12"'
+        }
+        utcscore {
+            dimension 'app'; applicationId 'com.klm.utcscore'
+            resValue 'string', 'app_name', 'UTC Score'
+            buildConfigField 'String', 'MODE', '"remote"'
+            buildConfigField 'String', 'BG', '"#090C13"'
+        }
+        klmcam {
+            dimension 'app'; applicationId 'com.klm.klmcam'
+            resValue 'string', 'app_name', 'KLMCAM'
+            buildConfigField 'String', 'MODE', '"camera"'
+            buildConfigField 'String', 'BG', '"#000000"'
+        }
+        masjid {
+            dimension 'app'; applicationId 'com.klm.masjid'
+            resValue 'string', 'app_name', 'Masjid'
+            buildConfigField 'String', 'MODE', '"site"'
+            buildConfigField 'String', 'BG', '"#0f5132"'
+        }
+    }
+    sourceSets {
+        utcacara { assets.srcDirs = ['../web-common-assets', 'src/utcacara/assets'] }
+        utcscore { assets.srcDirs = ['../web-common-assets', 'src/utcscore/assets'] }
+        klmcam   { assets.srcDirs = ['../web-common-assets', 'src/klmcam/assets'] }
+        masjid   { assets.srcDirs = ['../web-common-assets', 'src/masjid/assets'] }
+    }
+
+    buildFeatures { buildConfig true; resValues true }
+
+    signingConfigs {
+        release {
+            storeFile file('../klm-release.jks')
+            storePassword storePass
+            keyAlias 'klmcut'
+            keyPassword storePass
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+        debug { signingConfig signingConfigs.release }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

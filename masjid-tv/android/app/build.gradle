@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+
+// Nomor versi naik otomatis dari jumlah commit (diisi workflow GitHub Actions).
+def vcode = (System.getenv('TV_VERSION_CODE') ?: '1') as int
+
+android {
+    namespace 'com.sayyidinabilal.tv'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.klm.masjidtv'
+        minSdk 21
+        targetSdk 34
+        versionCode vcode
+        versionName "1.0.${vcode}"
+    }
+    signingConfigs {
+        // Kunci tetap (repo privat) agar APK baru bisa memperbarui yang lama tanpa hapus-pasang.
+        tv {
+            storeFile file('../../../android/klm-release.jks')
+            storePassword (System.getenv('KLM_STORE_PASS') ?: 'klmcut2026')
+            keyAlias 'klmcut'
+            keyPassword (System.getenv('KLM_STORE_PASS') ?: 'klmcut2026')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.tv
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+}

@@ -1,0 +1,65 @@
+{
+  "name": "klmcam",
+  "productName": "KLMCAM",
+  "version": "1.0.0",
+  "description": "KLMCAM — HP jadi kamera wireless untuk vMix & OBS",
+  "author": "KLM",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node server.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "selfsigned": "^2.4.1"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.klm.klmcam.pc",
+    "productName": "KLMCAM",
+    "copyright": "© 2026 KLM",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "server.js",
+      "shell.js",
+      "qr.js",
+      "icon.png",
+      "lib/**",
+      "ui/**",
+      "phone/**",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "KLMCAM-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "KLMCAM",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

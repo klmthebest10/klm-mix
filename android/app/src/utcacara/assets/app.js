@@ -1,0 +1,2 @@
+window.APPCFG = { mode: 'remote', name: 'UTC Acara', tagline: 'Remote panel grafis acara dari HP', pcName: 'UTC Acara', accent: '#f2b705', port: 8630, probe: '/utc/api/info', needle: 'UTC', path: '/utc',
+  steps: ['Jalankan <b>UTC Acara</b> di PC/laptop (yang tersambung ke vMix atau OBS).', 'Tekan <b>Cari PC otomatis</b>, atau ketik IP PC (lihat menu Aplikasi → Alamat di PC).', 'Atur lower third, title, running text, logo, opening/closing langsung dari HP.', 'Tekan tombol Kembali HP untuk kembali ke halaman ini.'] };

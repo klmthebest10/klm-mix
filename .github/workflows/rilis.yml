@@ -1,0 +1,130 @@
+# Membangun semua aplikasi KLM Studio (exe Windows + apk Android) lalu merilisnya bersama.
+# Link unduhan tetap: https://github.com/<akun>/klm-studio/releases/latest/download/<nama berkas>
+name: Rilis exe & apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rilis
+  cancel-in-progress: true
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: utc-acara
+            out: UTC-Acara-Setup.exe
+          - dir: utc-score
+            out: UTC-Score-Setup.exe
+          - dir: klmcam
+            out: KLMCAM-Setup.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Berkas bersama
+        shell: bash
+        run: ./sync-shared.sh
+      - name: Versi
+        shell: bash
+        working-directory: ${{ matrix.dir }}
+        run: npm pkg set version=1.0.${{ github.run_number }}
+      - run: npm install --no-audit --no-fund
+        working-directory: ${{ matrix.dir }}
+      - run: npm run dist
+        working-directory: ${{ matrix.dir }}
+      - shell: bash
+        run: cp ${{ matrix.dir }}/dist/*-Setup-*.exe ${{ matrix.out }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-${{ matrix.dir }}
+          path: ${{ matrix.out }}
+
+  launcher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - run: pip install --quiet pillow
+      - name: Bangun peluncur Windows (Layar TV Masjid & Aplikasi Masjid)
+        working-directory: web-launcher
+        run: |
+          build() { # mode nama ikon exe
+            sed -e "s/__NAME__/$2/g" -e "s/__DESC__/website masjid/g" -e "s/__EXE__/$4/g" -e "s/__DIR__/$1/g" mkrsrc.py > /tmp/mk.py
+            python3 /tmp/mk.py ../art/icons/$3.png rsrc_windows_amd64.syso /tmp/app.ico
+            GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui -X 'main.mode=$1' -X 'main.appName=$2'" -o ../$4 .
+            rm -f rsrc_windows_amd64.syso
+          }
+          build tv "Layar TV Masjid" masjid-tv Layar-TV-Masjid.exe
+          build app "Aplikasi Masjid" masjid-app Aplikasi-Masjid.exe
+          ls -la ../*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher
+          path: '*.exe'
+
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Terima lisensi Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: APK UTC Acara, UTC Score, KLMCAM, Aplikasi Masjid
+        run: |
+          sh android/prepare.sh
+          cd android && gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/utcacara/release/*.apk ../UTC-Acara.apk
+          cp app/build/outputs/apk/utcscore/release/*.apk ../UTC-Score.apk
+          cp app/build/outputs/apk/klmcam/release/*.apk ../KLMCAM.apk
+          cp app/build/outputs/apk/masjid/release/*.apk ../Aplikasi-Masjid.apk
+      - name: APK Layar TV Masjid (Android box)
+        run: |
+          export TV_VERSION_CODE=$((1000 + ${{ github.run_number }}))
+          cd masjid-tv/android && gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../../Layar-TV-Masjid.apk
+      - run: ls -la *.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: '*.apk'
+
+  rilis:
+    needs: [exe, launcher, apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: KLM Studio v1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            **UTC Acara** — grafis acara untuk vMix/OBS: `UTC-Acara-Setup.exe` (PC) · `UTC-Acara.apk` (remote HP)
+            **UTC Score** — scoreboard olahraga untuk vMix/OBS: `UTC-Score-Setup.exe` · `UTC-Score.apk`
+            **KLMCAM** — HP jadi kamera wireless: `KLMCAM-Setup.exe` (penerima PC) · `KLMCAM.apk` (kamera HP)
+            **Layar TV Masjid** — jam & jadwal sholat: `Layar-TV-Masjid.apk` (Android TV box) · `Layar-TV-Masjid.exe` (PC/mini PC)
+            **Aplikasi Masjid** — website masjid sebagai aplikasi: `Aplikasi-Masjid.apk` · `Aplikasi-Masjid.exe`
+          files: out/*

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>KLMCAM</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; }
+  body.cover video { object-fit: cover; }
+  body.mirror video { transform: scaleX(-1); }
+  #s { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 700 28px 'Segoe UI', system-ui, sans-serif; color: #fff; text-align: center; text-shadow: 0 2px 8px #000; display: none; }
+  #s small { display: block; font-weight: 500; font-size: 16px; opacity: .75; margin-top: 6px; }
+  body.idle #s { display: block; }
+  body.clean #s { display: none !important; }
+</style>
+</head>
+<body class="idle">
+<video id="v" autoplay playsinline></video>
+<div id="s"></div>
+<script src="/rx.js"></script>
+<script>
+  // /out/1?audio=0&fit=cover&mirror=1&clean=1&q=1080p30
+  const Q = new URLSearchParams(location.search);
+  const slot = +(location.pathname.match(/\/out\/(\d+)/) || [])[1] || +Q.get('cam') || 1;
+  const v = document.getElementById('v'), s = document.getElementById('s');
+  if (Q.get('fit') === 'cover') document.body.classList.add('cover');
+  if (Q.get('mirror') === '1') document.body.classList.add('mirror');
+  if (Q.get('clean') === '1') document.body.classList.add('clean');
+  v.muted = Q.get('audio') === '0';
+  document.title = 'KLMCAM ' + slot;
+  const text = { waiting: ['KLMCAM ' + slot, 'Menunggu HP tersambung…'], server: ['KLMCAM ' + slot, 'Aplikasi KLMCAM di PC tidak aktif'], standby: ['KLMCAM ' + slot, 'Dipakai halaman keluaran lain'], connecting: ['KLMCAM ' + slot, 'Menyambung…'], failed: ['KLMCAM ' + slot, 'Sambungan gagal, mencoba lagi…'] };
+  KRX({ slot, prio: 'out', video: v, audio: Q.get('audio') !== '0', quality: Q.get('q') || undefined, onState: (st) => {
+    const t = text[st];
+    document.body.classList.toggle('idle', st !== 'live');
+    if (t) s.innerHTML = t[0] + '<small>' + t[1] + '</small>';
+  } });
+</script>
+</body>
+</html>

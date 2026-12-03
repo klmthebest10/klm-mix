@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KLM</title>
+<style>
+  :root { --acc: #1ec26b; --bg: #0b0e13; --card: #141922; --line: #283040; --tx: #eef1f6; --mut: #8f98ab; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--tx); font: 15px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif; }
+  .wrap { max-width: 520px; margin: 0 auto; padding: max(22px, env(safe-area-inset-top)) 18px 40px; }
+  .hd { display: flex; align-items: center; gap: 14px; margin: 8px 0 22px; }
+  .hd img { width: 64px; height: 64px; border-radius: 16px; }
+  .hd h1 { margin: 0; font-size: 22px; } .hd p { margin: 2px 0 0; color: var(--mut); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; } .card p { margin: 0 0 10px; color: var(--mut); font-size: 13px; }
+  input, select { width: 100%; font: inherit; color: var(--tx); background: #0c1016; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; outline: none; }
+  input:focus, select:focus { border-color: var(--acc); }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 14px 16px; width: 100%; background: var(--acc); color: #04120a; cursor: pointer; }
+  button.sec { background: #1d2430; color: var(--tx); border: 1px solid var(--line); }
+  button:active { opacity: .75; } button:disabled { opacity: .5; }
+  .row { display: flex; gap: 10px; margin-top: 10px; } .row > * { flex: 1; }
+  .list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .list button { text-align: left; background: #0c1016; color: var(--tx); border: 1px solid var(--line); display: flex; justify-content: space-between; }
+  .list button span { color: var(--acc); }
+  .err { background: #3a1416; border: 1px solid #7a2a2e; color: #ffc9c9; border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; display: none; }
+  .mut { color: var(--mut); font-size: 12.5px; }
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  .slots button { padding: 12px 0; background: #0c1016; color: var(--tx); border: 1px solid var(--line); }
+  .slots button.on { background: var(--acc); color: #04120a; border-color: var(--acc); }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: r .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .help { font-size: 13px; color: var(--mut); } .help b { color: var(--tx); } .help ol { padding-left: 20px; margin: 6px 0 0; }
+</style>
+<script src="app.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd"><img src="icon.png" alt=""><div><h1 id="nm"></h1><p id="tg"></p></div></div>
+  <div class="err" id="err"></div>
+  <div id="ui"></div>
+  <p class="mut" style="text-align:center;margin-top:20px" id="ver"></p>
+</div>
+<script>
+'use strict';
+const C = window.APPCFG || {};
+const A = window.KLMAndroid || null;
+const $ = (id) => document.getElementById(id);
+const st = { get: (k, d) => { try { const v = localStorage.getItem('klm.' + k); return v == null ? d : v; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('klm.' + k, v); } catch (e) {} } };
+document.documentElement.style.setProperty('--acc', C.accent || '#1ec26b');
+$('nm').textContent = C.name || 'KLM'; $('tg').textContent = C.tagline || '';
+$('ver').textContent = (C.name || '') + (A ? ' • versi ' + A.version() : '');
+const err = new URLSearchParams(location.search).get('err');
+if (err) { $('err').style.display = 'block'; $('err').textContent = C.mode === 'site' ? 'Website masjid tidak bisa dibuka (' + err + '). Periksa internet atau alamatnya.' : 'Tidak bisa tersambung ke PC (' + err + '). Pastikan aplikasi ' + C.pcName + ' di PC menyala dan HP satu WiFi dengan PC.'; }
+
+function norm(s) {
+  s = String(s || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (s && !/:\d+$/.test(s)) s += ':' + C.port;
+  return s;
+}
+function go(hostPort) {
+  st.set('server', hostPort);
+  if (C.mode === 'camera') {
+    // halaman kamera membaca alamat PC & nomor kamera dari penyimpanan KLM HP
+    localStorage.setItem('klmhp.server', JSON.stringify(hostPort));
+    localStorage.setItem('klmhp.slot', JSON.stringify(+st.get('slot', '1')));
+    location.href = 'camera.html';
+  } else {
+    const url = 'http://' + hostPort + C.path;
+    if (A) A.open(url); else location.href = url;
+  }
+}
+
+if (C.mode === 'site') {
+  $('ui').innerHTML = `
+    <div class="card"><h2>Alamat website masjid</h2><p>Isi sekali saja, misalnya <b>masjidku.com</b>. Tanyakan alamatnya ke pengurus masjid.</p>
+      <input id="dom" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="masjidku.com" value="${st.get('site', '')}">
+      <div class="row"><button id="ok">Buka</button></div></div>
+    <div class="card help"><b>Tips</b><ol><li>Aktifkan notifikasi di menu situs agar mendapat pengingat jadwal sholat & pengumuman.</li><li>Tekan tombol Kembali di layar utama situs untuk mengganti alamat masjid.</li></ol></div>`;
+  $('ok').onclick = () => {
+    let d = $('dom').value.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(d)) { $('dom').focus(); return; }
+    st.set('site', d);
+    const url = 'https://' + d + (d.includes('/') ? '' : '/');
+    if (A) A.open(url); else location.href = url;
+  };
+  $('dom').onkeydown = (e) => { if (e.key === 'Enter') $('ok').click(); };
+} else {
+  const last = st.get('server', '');
+  $('ui').innerHTML = `
+    <div class="card"><h2>Sambungkan ke PC</h2><p>Jalankan aplikasi <b>${C.pcName}</b> di komputer. HP dan komputer harus satu WiFi / jaringan.</p>
+      <button id="scan">🔍 Cari PC otomatis</button>
+      <div class="list" id="found"></div>
+      <div class="row"><input id="addr" inputmode="url" autocapitalize="off" placeholder="IP PC, mis. 192.168.1.10" value="${last}"></div>
+      ${C.mode === 'camera' ? `<p style="margin:14px 0 0">Nomor kamera</p><div class="slots" id="slots">${[1,2,3,4,5,6,7,8].map((i) => `<button data-s="${i}">CAM ${i}</button>`).join('')}</div>` : ''}
+      <div class="row"><button id="conn">${C.mode === 'camera' ? '▶ Mulai Kamera' : 'Sambungkan'}</button></div></div>
+    <div class="card help"><b>Cara memakai</b><ol>${(C.steps || []).map((s) => '<li>' + s + '</li>').join('')}</ol></div>`;
+  const pick = (s) => { st.set('slot', String(s)); document.querySelectorAll('#slots button').forEach((b) => b.classList.toggle('on', +b.dataset.s === +s)); };
+  if (C.mode === 'camera') { pick(st.get('slot', '1')); $('slots').onclick = (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.s); }; }
+  $('conn').onclick = () => { const a = norm($('addr').value); if (!a) { $('addr').focus(); return; } go(a); };
+  $('addr').onkeydown = (e) => { if (e.key === 'Enter') $('conn').click(); };
+  $('scan').onclick = () => {
+    if (!A) { $('found').innerHTML = '<span class="mut">Cari otomatis hanya di aplikasi Android.</span>'; return; }
+    $('scan').disabled = true; $('scan').innerHTML = '<span class="spin"></span>Mencari di WiFi…'; $('found').innerHTML = '';
+    window.onScan = (list, me) => {
+      $('scan').disabled = false; $('scan').textContent = '🔍 Cari lagi';
+      if (!list.length) { $('found').innerHTML = `<span class="mut">PC tidak ditemukan${me ? ' (IP HP: ' + me + ')' : ''}. Pastikan aplikasi ${C.pcName} menyala dan satu WiFi, atau isi IP PC secara manual (lihat menu Aplikasi → Alamat di PC).</span>`; return; }
+      $('found').innerHTML = list.map((h) => `<button data-h="${h}">💻 ${h}<span>Sambungkan ›</span></button>`).join('');
+      $('found').onclick = (e) => { const b = e.target.closest('button'); if (b) { $('addr').value = b.dataset.h; go(b.dataset.h); } };
+      if (list.length === 1 && C.mode !== 'camera') go(list[0]);
+    };
+    A.scan(C.port, C.probe, C.needle || '');
+  };
+}
+</script>
+</body>
+</html>
