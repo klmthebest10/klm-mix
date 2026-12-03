@@ -459,8 +459,12 @@
     }
     E.animThumbs = anim;
     // sisanya: sumber kanvas (title, slide, grafis UTC…) sering, gambar diam jarang — dibatasi anggaran waktu, bergiliran
-    const fast = 1000 / (mode === 'hemat' ? 10 : 30), slow = mode === 'hemat' ? 2000 : 900;
-    const budget = mode === 'hemat' ? 3 : 6, t0 = performance.now();
+    // kartu sumber kanvas (title, grafis UTC/Score, browser…) cukup ±15 fps (hemat 8 fps) — kartu hanya pratinjau kecil;
+    // dulu 30 fps dengan anggaran 6 ms/frame = sepertiga waktu frame 60 fps habis untuk kartu.
+    // Frame sebelumnya terlambat (halaman sedang sibuk: buka tab, dialog, tata letak) → kartu non-siaran dilewati dulu.
+    if (E.late) return;
+    const fast = 1000 / (mode === 'hemat' ? 8 : 15), slow = mode === 'hemat' ? 2000 : 900;
+    const budget = mode === 'hemat' ? 2 : 3.5, t0 = performance.now();
     for (let k = 0; k < n; k++) {
       const inp = S.inputs[(thumbCursor + k) % n];
       const cv = inp.rt.thumb; if (!cv || !cv.isConnected || inp.rt.comp || inp.rt.airAt === now || E.liveThumb(inp)) continue;
@@ -620,7 +624,10 @@
   // ---------- mode diam: adegan statis tanpa output aktif → render 6 fps (hemat CPU/GPU/baterai) ----------
   const STATIC_T = { colour: 1, image: 1, bars: 1, audio: 1 };
   E.dirtyAt = 0;
-  KM.on('change', () => { E.dirtyAt = KM.now(); });
+  // perubahan yang tidak mengubah gambar (fader/mute audio, HP terhubung, talkback, rundown…) tidak membangunkan render
+  // penuh Program/Preview — dulu menggeser fader membuat kedua monitor digambar ulang 60 fps selama digeser
+  const NO_PIC = new Set(['audio', 'audio-vol', 'peers', 'link', 'talk', 'mt', 'rundown', 'script', 'license']);
+  KM.on('change', (w) => { if (!NO_PIC.has(w)) E.dirtyAt = KM.now(); });
   function movingInput(inp) {
     if (!inp) return false;
     if (!STATIC_T[inp.type] || (inp.layers && inp.layers.some((l) => l && l.on && l.inputId))) return true;
@@ -652,15 +659,19 @@
       // mesin sedang hemat (Program/Preview diam) tetapi ada kartu gabungan berisi kamera/video: gambar kartunya saja ±25 fps
       if (!mv && E.animThumbs && !document.hidden && now - thAt >= 30) { thAt = now; E.frame++; try { updateThumbs(now); } catch (e) {} }
       if (now >= nextAt - Math.min(vs * 0.5, interval * 0.5)) {
+        E.late = E.lastRender ? now - E.lastRender > interval * 1.6 : false; // frame sebelumnya terlambat (halaman sibuk)
         try { E.render(); } catch (e) { console.error('render', e); }
         E.lastRender = now;
         nextAt = (now - nextAt > interval || nextAt - now > interval) ? now + interval : nextAt + interval;
       }
     };
-    const raf = () => { tick(); requestAnimationFrame(raf); };
+    let rafAt = 0;
+    const raf = () => { rafAt = KM.now(); tick(); requestAnimationFrame(raf); };
     requestAnimationFrame(raf);
-    // cadangan bila jendela diminimize (rAF berhenti)
-    setInterval(() => { if (KM.now() - E.lastRender > 1000 / KM.settings.fps + 30) tick(); }, 1000 / KM.settings.fps);
+    // cadangan HANYA bila rAF benar-benar berhenti (jendela diminimize/tertutup). Dulu cadangan ini juga menyala saat
+    // halaman sibuk (frame terlambat >30 ms) → render tambahan di atas render rAF justru memperberat saat PC sedang
+    // terbebani (fps makin turun ketika membuka tab / mengubah pengaturan).
+    setInterval(() => { const n = KM.now(); if ((document.hidden || n - rafAt > 300) && n - E.lastRender > 1000 / KM.settings.fps + 30) tick(); }, 1000 / KM.settings.fps);
   };
 
   // ---------- output eksternal (monitor ke-2 / multiview) ----------

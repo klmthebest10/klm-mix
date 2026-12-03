@@ -7,7 +7,7 @@ window.KM = window.KM || {};
     const orig = Element.prototype[fn];
     Element.prototype[fn] = function (...kids) { return orig.apply(this, kids.filter((x) => x != null && x !== false)); };
   }
-  KM.version = '1.20.0-beta.23';
+  KM.version = '1.20.0-beta.24';
   KM.isElectron = !!(window.klm && window.klm.isElectron);
 
   // ---------- event bus ----------
@@ -96,7 +96,20 @@ window.KM = window.KM || {};
     } catch (e) { return KM.deepClone(DEFAULT_SETTINGS); }
   }
   KM.settings = loadSettings();
-  KM.saveSettings = () => { try { localStorage.setItem('klmmix.settings', JSON.stringify(KM.settings)); } catch (e) {} KM.emit('settings'); };
+  // simpan pengaturan: perubahan langsung berlaku (event 'settings'), penulisan ke disk digabung & dilakukan saat senggang.
+  // Dulu tiap geser slider/centang menulis seluruh pengaturan (JSON besar: rundown, logo vertikal, MIDI, …) secara sinkron
+  // di thread tampilan → frame mixer tersendat saat mengubah pengaturan.
+  let setT = 0, setDirty = false;
+  KM.saveSettingsNow = () => { clearTimeout(setT); setT = 0; if (!setDirty) return; setDirty = false; try { localStorage.setItem('klmmix.settings', JSON.stringify(KM.settings)); } catch (e) {} };
+  KM.saveSettings = () => {
+    setDirty = true;
+    if (!setT) setT = setTimeout(() => { setT = 0; (window.requestIdleCallback || ((f) => f()))(KM.saveSettingsNow, { timeout: 1500 }); }, 400);
+    KM.emit('settings');
+  };
+  window.addEventListener('beforeunload', () => KM.saveSettingsNow());
+  // buka ulang aplikasi (proses utama langsung keluar tanpa beforeunload) → tulis pengaturan & sesi lebih dulu
+  KM.relaunch = () => { KM.saveSettingsNow(); try { KM.ui && KM.ui.autosave(true); } catch (e) {} return window.klm.invoke('app:relaunch'); };
+  window.addEventListener('pagehide', () => KM.saveSettingsNow());
 
   // ---------- state utama ----------
   KM.state = {

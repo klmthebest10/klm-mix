@@ -722,14 +722,14 @@
         // resolusi / fps output berubah: mesin native, monitor, KLMCAM & output menyesuaikan saat berjalan, tetapi paling bersih
         // bila KLM dibuka ulang → sarankan (tidak memaksa). Ditunda sebentar agar ganti resolusi + fps berturut-turut cukup 1 pertanyaan.
         const note = h('p.warn', { style: { display: OUT.dirty ? '' : 'none', color: '#fcd27d' } }, '⟳ Pengaturan output diubah — disarankan membuka ulang KLM agar semua bagian memakai pengaturan baru. ',
-          KM.isElectron ? h('button.btn.sm.pri', { onclick: () => window.klm.invoke('app:relaunch') }, 'Buka ulang sekarang') : null);
+          KM.isElectron ? h('button.btn.sm.pri', { onclick: () => KM.relaunch() }, 'Buka ulang sekarang') : null);
         const outChanged = () => {
           OUT.dirty = true; note.style.display = '';
           if (KM.nengine && KM.nengine.kOut) KM.nengine.kOut(); // KLMCAM resolusi tinggi diperkecil ke ukuran output baru
           clearTimeout(OUT.askT);
           if (!KM.isElectron) return;
           OUT.askT = setTimeout(async () => {
-            if (await UI.confirm('Output diubah ke ' + st.width + '×' + st.height + ' @' + st.fps + 'p. Disarankan membuka ulang KLM agar mesin video, monitor, KLMCAM, rekam & streaming memakai pengaturan baru sepenuhnya (pengaturan sudah tersimpan). Buka ulang sekarang?', 'Buka ulang')) { KM.saveSettings(); window.klm.invoke('app:relaunch'); }
+            if (await UI.confirm('Output diubah ke ' + st.width + '×' + st.height + ' @' + st.fps + 'p. Disarankan membuka ulang KLM agar mesin video, monitor, KLMCAM, rekam & streaming memakai pengaturan baru sepenuhnya (pengaturan sudah tersimpan). Buka ulang sekarang?', 'Buka ulang')) { KM.saveSettings(); KM.relaunch(); }
           }, 1500);
         };
         return h('div', h('div.sec', h('h4', 'Resolusi & frame rate output'),
@@ -868,7 +868,7 @@
             const hp = h('input', { type: 'number', value: c.httpPort, style: { width: '90px' } }), hs = h('input', { type: 'number', value: c.httpsPort, style: { width: '90px' } }), tp = h('input', { type: 'number', value: c.tcpPort, style: { width: '90px' } });
             box.append(h('div.sec', h('h4', 'Port server (ubah jika bentrok dengan aplikasi lain)'),
               row('HTTP', hp, h('label', 'HTTPS'), hs, h('label', 'TCP'), tp),
-              h('div.row', h('button.btn.pri', { onclick: async () => { await window.klm.invoke('server:set', { httpPort: +hp.value, httpsPort: +hs.value, tcpPort: +tp.value }); if (await UI.confirm('Port disimpan. Mulai ulang KLM sekarang?', 'Mulai ulang')) window.klm.invoke('app:relaunch'); } }, 'Simpan port'),
+              h('div.row', h('button.btn.pri', { onclick: async () => { await window.klm.invoke('server:set', { httpPort: +hp.value, httpsPort: +hs.value, tcpPort: +tp.value }); if (await UI.confirm('Port disimpan. Mulai ulang KLM sekarang?', 'Mulai ulang')) KM.relaunch(); } }, 'Simpan port'),
                 h('span.muted', 'Default 8620/8621/8622 — tidak bentrok dengan software siaran lain, UTC KLM & KLMCAM lama.'))));
           });
         }

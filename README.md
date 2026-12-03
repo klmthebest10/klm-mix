@@ -140,6 +140,17 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.24
+Versi uji (beta, PC): **fps lebih stabil saat mengubah pengaturan, membuka tab, menggeser fader**.
+- Angka fps di bilah bawah kini menunjukkan fps **output mesin native (GPU)** bila mesin native sedang menggambar Program — itulah yang terekam/tersiar. Dulu yang tampil fps tampilan antarmuka, yang memang turun saat antarmuka sibuk walau output tetap mulus.
+- Menggeser fader / mute audio, HP tersambung, talkback, rundown tidak lagi membuat Preview & Program digambar ulang penuh terus-menerus.
+- Simpan pengaturan & simpan otomatis sesi tidak lagi menulis data besar di tengah frame — digabung dan dikerjakan saat senggang (tetap tersimpan saat KLM ditutup/dibuka ulang/update).
+- Undo tidak lagi memeriksa seluruh input tiap 1,5 detik; pencatatan dikerjakan saat senggang.
+- Render cadangan hanya menyala bila jendela benar-benar diminimize (dulu ikut menyala saat PC sibuk sehingga justru menambah beban).
+- Gambar kecil kartu input bersumber grafis/title diperbarui ±15 fps dan dilewati sebentar saat antarmuka sedang sibuk; lencana kartu native tidak dihitung ulang tiap frame.
+- Membuka panel lengkap UTC tidak lagi membekukan tampilan untuk memindah fokus.
+- Kesehatan → *Salin laporan* kini mencatat **frame panjang** (kapan tampilan tersendat, aksi apa yang memicunya, dan bagian kode mana) agar sisa tersendat di PC Anda bisa dilacak tepat.
+
 ### Baru di v1.20.0-beta.23
 Versi uji (beta, PC): **Preset UTC Acara menyimpan set grafis lengkap termasuk logo utama**.
 - *Simpan preset* kini ikut menyimpan **logo utama** dan semua logo yang dipakai grafis (lower third, title, logo pojok, lokasi, dll.). Saat preset dimuat, logo utamanya ikut berganti — tiap preset bisa memakai logo berbeda (mis. preset "Nikahan A" logo keluarga A, preset "Pengajian" logo masjid).

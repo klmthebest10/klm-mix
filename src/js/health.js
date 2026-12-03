@@ -11,6 +11,34 @@
   let lagMax = 0, lagT = performance.now();
   setInterval(() => { const n = performance.now(), d = n - lagT - 500; if (d > lagMax) lagMax = d; lagT = n; }, 500);
 
+  // ---- frame panjang (Long Animation Frames API): kapan tampilan tersendat, aksi apa yang memicunya & kode mana ----
+  // dicatat agar "Salin laporan" berisi bukti nyata dari PC pengguna (bukan tebakan)
+  H.jank = [];
+  let lastAct = { t: 0, what: '' };
+  const actOf = (el) => {
+    const b = el && el.closest && el.closest('[data-tab],[data-act],button,.card,.strip,select,input,label');
+    if (!b) return '';
+    const tab = b.dataset && (b.dataset.tab || b.dataset.act);
+    const txt = (b.getAttribute('title') || b.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    return (tab ? tab + ': ' : '') + txt;
+  };
+  document.addEventListener('pointerdown', (e) => { lastAct = { t: performance.now(), what: actOf(e.target) || e.target.tagName }; }, true);
+  document.addEventListener('keydown', (e) => { lastAct = { t: performance.now(), what: 'tombol ' + e.key }; }, true);
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        if (e.duration < 120) continue;
+        const sc = (e.scripts || []).slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
+          .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0]).trim());
+        const lay = (e.scripts || []).reduce((a, x) => a + (x.forcedStyleAndLayoutDuration || 0), 0);
+        const act = performance.now() - lastAct.t < 1500 ? lastAct.what : '';
+        const j = { t: Date.now(), d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc };
+        H.jank.push(j); if (H.jank.length > 60) H.jank.shift();
+        if (e.duration >= 250) addLog('warn', 'Tampilan tersendat ' + j.d + ' ms' + (act ? ' saat "' + act + '"' : '') + (sc[0] ? ' — ' + sc[0] : ''));
+      }
+    }).observe({ type: 'long-animation-frame', buffered: false });
+  } catch (e) { /* API belum didukung */ }
+
   const st = { loud: 0, fpsLow: 0, cpuHi: 0, encSlow: 0, natHeavy: 0, lag: 0, memBase: 0, heapHi: 0, netDrop: 0, evSeen: 0, lastFps: 0 };
   const toasted = {}; // kunci masalah → waktu terakhir diberi tahu (jeda 10 menit)
   const gb = (b) => b / 1073741824;
@@ -174,6 +202,7 @@
     L.push('Input: ' + S.inputs.length + ' (' + S.inputs.map((i) => i.type).join(',') + '), rekam=' + S.recording + ' stream=' + S.streaming + ' mc=' + S.multicorder);
     if (S.streaming && KM.rec.stats) L.push('Streaming: ' + KM.rec.stats.bitrate + ' speed ' + KM.rec.stats.speed);
     L.push('Masalah aktif: ' + (H.issues.length ? H.issues.map((x) => x.title).join(' | ') : 'tidak ada'));
+    if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : ''))); }
     L.push('Catatan:'); H.log.slice(-40).forEach((x) => L.push('  ' + new Date(x.t).toLocaleTimeString('id-ID') + ' [' + x.lvl + '] ' + x.msg));
     return L.join('\n');
   }

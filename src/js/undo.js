@@ -70,9 +70,12 @@
   // event debounce hanya membawa jenis perubahan TERAKHIR → tandai sendiri bila ada perubahan yang dicatat
   let dirty = false;
   KM.on('change', (w) => { if (WATCH.has(w)) dirty = true; });
-  KM.on('change-debounced', () => { if (dirty) { dirty = false; record(); } });
-  // dialog pengaturan input mengubah objek langsung → cek juga saat dialog ditutup / tiap beberapa detik bila pengguna aktif
-  setInterval(() => { if (performance.now() - lastUser < 3000) record(); }, 1500);
+  KM.on('change-debounced', () => { if (dirty) { dirty = false; (window.requestIdleCallback || ((f) => setTimeout(f, 0)))(() => record(), { timeout: 800 }); } });
+  // dialog pengaturan input mengubah objek langsung (tanpa event perubahan) → cek berkala HANYA selama dialog terbuka & pengguna
+  // aktif, di waktu senggang. (Dulu tiap 1,5 detik selama pengguna aktif seluruh input di-JSON-kan → frame tersendat.)
+  // Perubahan terakhir yang belum tercatat tetap ikut karena undo() memanggil record() lebih dulu.
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 0));
+  setInterval(() => { if (performance.now() - lastUser < 3000 && document.querySelector('.modal-bg')) idle(() => record(), { timeout: 1000 }); }, 2000);
 
   // ---- mengembalikan ----
   const T = () => KM.inputTypes;

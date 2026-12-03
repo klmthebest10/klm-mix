@@ -388,6 +388,11 @@
   function rrect(g, x, y, w, h, r) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); }
   // lencana kartu (gradasi atas, nomor, LIVE/PVW, ikon jenis) persis dari tata letak DOM kartu → raster ke mesin native
   function cardOverlay(c, card, w, h, d) {
+    // kunci murah (ukuran, kelas LIVE/PVW, nomor): sama → lencana tidak berubah, lewati getComputedStyle per elemen tiap frame
+    // (dicek ulang penuh tiap ±2 detik untuk perubahan tema/warna)
+    const qk = w + 'x' + h + '|' + card.className + '|' + (card._num ? card._num.textContent : '');
+    if (c.ovlSig && qk === c.qk && frameN - c.qAt < 60) { const m = media.get(c.ovl); return m && m.ok ? c.ovl : (c.ovlPrev || '-'); }
+    c.qk = qk; c.qAt = frameN;
     const th = card._th, tr = th.getBoundingClientRect(), els = [...th.querySelectorAll('.num,.tly,.typ')];
     const parts = els.map((el) => { const cs = getComputedStyle(el); if (cs.display === 'none') return null; const r = el.getBoundingClientRect(); return { el, cs, r, cls: el.className }; }).filter(Boolean);
     let pend = false;

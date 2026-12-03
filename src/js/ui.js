@@ -184,7 +184,8 @@
     }
     if (show) {
       if (m === 'acara') KM.utc.ensure(); else KM.score.ensure();
-      try { ws._frames[m].contentWindow.focus(); } catch (e) {}
+      // fokus ke panel ditunda ke waktu senggang (focus() memaksa tata letak iframe secara sinkron → frame tersendat saat membuka)
+      setTimeout(() => { if (!ws.hidden) try { ws._frames[m].contentWindow.focus(); } catch (e) {} }, 350);
     }
     updateUtc();
   };
@@ -248,7 +249,7 @@
     const on = KM.utc.onAir();
     updateScore();
     ['#bb-utc', '#ws-utc-air'].forEach((s) => { const b = $(s); if (b) b.classList.toggle('on', on); });
-    const l = $('#utcLive'); if (l) l.innerHTML = KM.utc.liveInfo();
+    const l = $('#utcLive'); if (l) setHTML(l, KM.utc.liveInfo());
     const ev = $('#utcEvent'), st = KM.utc.status;
     if (ev && st && st.events) {
       const sig = st.events.map((e) => e.id).join();
@@ -816,8 +817,8 @@
     $('#bb-rp').classList.toggle('on', KM.replay.enabled);
     S.overlays.forEach((o, i) => $('#bb-ov' + i).classList.toggle('on', o.phase !== 'off'));
     $('#ftbBtn').classList.toggle('on', S.ftb.on);
-    $('#st-res').innerHTML = KI.svg('monitor') + KM.settings.width + '×' + KM.settings.height + '<b>' + KM.settings.fps + 'p</b>';
-    $('#st-perf').textContent = KM.perf.label();
+    setHTML($('#st-res'), KI.svg('monitor') + KM.settings.width + '×' + KM.settings.height + '<b>' + KM.settings.fps + 'p</b>');
+    { const pl = KM.perf.label(), pe = $('#st-perf'); if (pe.textContent !== pl) pe.textContent = pl; }
     $('#bb-ndi').classList.toggle('on', !!S.ndiOut);
     const bv = $('#bb-vert'); if (bv && KM.vert) bv.classList.toggle('on', KM.vert.streaming || KM.vert.recording);
     const bs = $('#bb-srt'); bs.classList.toggle('on', !!S.srt && KM.rec.srtStatus === 'live'); bs.classList.toggle('wait', !!S.srt && KM.rec.srtStatus !== 'live');
@@ -827,8 +828,12 @@
   function tickStatus() {
     const d = new Date();
     $('#st-clock').textContent = KM.pad(d.getHours()) + ':' + KM.pad(d.getMinutes()) + ':' + KM.pad(d.getSeconds());
-    setHTML($('#st-fps'), KM.engine.quiet ? KI.svg('leaf') + '<b>' + KM.settings.fps + '</b> fps · diam' : KI.svg('activity') + '<b>' + KM.engine.fps + '</b> fps');
-    $('#st-fps').title = KM.engine.quiet ? 'Adegan diam: render dihemat otomatis (kembali penuh begitu ada gerakan, rekam, atau streaming)' : 'Frame per detik mixer';
+    // angka fps = laju frame OUTPUT. Bila monitor Program digambar mesin native (GPU), itulah output siaran — tidak ikut
+    // turun saat tampilan KLM sibuk (buka tab/dialog). Selain itu fps mesin JS.
+    const N = KM.nengine, nat = !!(N && N.pgm && N.fps > 0);
+    const fv = nat ? Math.min(N.fps, +KM.settings.fps || N.fps) : KM.engine.fps;
+    setHTML($('#st-fps'), !nat && KM.engine.quiet ? KI.svg('leaf') + '<b>' + KM.settings.fps + '</b> fps · diam' : KI.svg('activity') + '<b>' + fv + '</b> fps');
+    $('#st-fps').title = nat ? 'Frame per detik output (mesin native GPU) — Program/Preview & output digambar terpisah dari tampilan KLM' : KM.engine.quiet ? 'Adegan diam: render dihemat otomatis (kembali penuh begitu ada gerakan, rekam, atau streaming)' : 'Frame per detik mixer';
     const r = $('#st-rec'); r.hidden = !S.recording; if (S.recording) setHTML(r, KI.svg('rec') + 'REC ' + KM.fmtTime(KM.rec.recTime()));
     const sr = $('#st-srt'); sr.hidden = !S.srt;
     if (S.srt) { const live = KM.rec.srtStatus === 'live', s = KM.rec.srtStats; sr.classList.toggle('wait', !live); setHTML(sr, KI.svg('cast') + 'SRT ' + (live ? KM.fmtTime(KM.rec.srtTime()) + (s ? ' · ' + s.bitrate : '') : ({ ulang: 'menyambung ulang', menunggu: 'menunggu' }[KM.rec.srtStatus] || 'menyambung'))); sr.title = KM.rec.srtMsg || 'Output SRT ke gateway TV'; }
@@ -1008,7 +1013,7 @@
     if (KM.vert && (KM.vert.streaming || KM.vert.recording)) steps.push(['Menutup output vertikal 9:16', async () => { KM.vert.stopStream(true); KM.vert.stopRec(); await new Promise((r) => setTimeout(r, 900)); }, 4000]);
     if (S.srt) steps.push(['Menutup output SRT', async () => { R.stopSrt(true); await new Promise((r) => setTimeout(r, 400)); }, 3000]);
     if (KM.vst && KM.vst.insts && KM.vst.insts.size) steps.push(['Menyimpan pengaturan plugin audio', () => KM.vst.flush(), 4000]);
-    steps.push(['Menyimpan sesi', async () => { UI.autosave(); KM.saveSettings(); await new Promise((r) => setTimeout(r, 120)); }, 3000]);
+    steps.push(['Menyimpan sesi', async () => { UI.autosave(true); KM.saveSettings(); KM.saveSettingsNow(); await new Promise((r) => setTimeout(r, 120)); }, 3000]);
     steps.push(['Melepas kamera & perangkat', async () => {
       S.inputs.forEach((i) => { try { i.rt && i.rt.stream && i.rt.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} });
       try { KM.audio.ctx && KM.audio.ctx.state === 'running' && (await KM.audio.ctx.suspend()); } catch (e) {}
@@ -1074,8 +1079,14 @@
     KM.undo && KM.undo.reset();
   };
   let lastAuto = '';
-  UI.autosave = function () {
-    if (!S.inputs.length) return;
+  // sesi disimpan otomatis HANYA bila ada perubahan sejak simpanan terakhir (dulu seluruh preset di-JSON-kan tiap 10 detik
+  // walau tidak ada yang berubah → tersendat sesaat secara berkala)
+  let autoDirty = true;
+  KM.on('change', (w) => { if (w !== 'tbar') autoDirty = true; });
+  KM.on('settings', () => { autoDirty = true; });
+  UI.autosave = function (force) {
+    if (!S.inputs.length || (!autoDirty && force !== true)) return;
+    autoDirty = false;
     try { const j = JSON.stringify(UI.projectData()); if (j !== lastAuto) { localStorage.setItem('klmmix.autosave', j); lastAuto = j; } } catch (e) {}
   };
   UI.restoreAutosave = async function (ask) {
@@ -1115,7 +1126,7 @@
     KM.on('settings', () => { updateBars(); });
     setInterval(tickStatus, 250);
     setInterval(() => { if (!document.hidden) tickCards(); }, 40); // meter audio & progres video ±25 fps (transform saja, ringan)
-    setInterval(UI.autosave, 10000);
+    setInterval(() => (window.requestIdleCallback || ((f) => f()))(() => UI.autosave(), { timeout: 3000 }), 10000);
     // tampilkan status play terbaru
     KM.on('change', (w) => { if (w === 'input') setTimeout(UI.syncLiveThumbs, 50); });
     setInterval(() => { if (document.hidden) return; KM.$$(CARD_SEL).forEach((c) => { syncLiveThumb(c); const b = c.querySelector('.cb.play'); if (b && c._inp) { const t = KM.inputs.isPlaying(c._inp) ? 'pause' : 'play'; if (b._t !== t) { b._t = t; b.replaceChildren(KI.el(t)); } } }); }, 300);
