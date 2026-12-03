@@ -24,15 +24,23 @@
   };
   document.addEventListener('pointerdown', (e) => { lastAct = { t: performance.now(), what: actOf(e.target) || e.target.tagName }; }, true);
   document.addEventListener('keydown', (e) => { lastAct = { t: performance.now(), what: 'tombol ' + e.key }; }, true);
+  H.lf = []; // semua frame >50 ms (5 menit terakhir) — tersendat kecil yang terasa sebagai fps turun
+  H.bootLf = { n: 0, max: 0 };
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
+        // saat KLM dibuka (jendela belum tampil / modul dinyalakan) dan saat jendela tersembunyi/diminimize, frame panjang
+        // bukan tersendat yang terlihat → dihitung terpisah, tidak dicatat sebagai masalah
+        if (!KM.bootT || !KM.bootT.ready || e.startTime < KM.bootT.ready + 1500) { H.bootLf.n++; H.bootLf.max = Math.max(H.bootLf.max, Math.round(e.duration)); continue; }
+        if (document.visibilityState === 'hidden') continue;
+        const t = performance.timeOrigin + e.startTime;
+        H.lf.push({ t, d: Math.round(e.duration) }); while (H.lf.length && H.lf[0].t < Date.now() - 300000) H.lf.shift();
         if (e.duration < 120) continue;
         const sc = (e.scripts || []).slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
           .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0]).trim());
         const lay = (e.scripts || []).reduce((a, x) => a + (x.forcedStyleAndLayoutDuration || 0), 0);
-        const act = performance.now() - lastAct.t < 1500 ? lastAct.what : '';
-        const j = { t: Date.now(), d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc };
+        const act = lastAct.t > e.startTime - 1000 && lastAct.t < e.startTime + e.duration ? lastAct.what : '';
+        const j = { t, d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc };
         H.jank.push(j); if (H.jank.length > 60) H.jank.shift();
         if (e.duration >= 250) addLog('warn', 'Tampilan tersendat ' + j.d + ' ms' + (act ? ' saat "' + act + '"' : '') + (sc[0] ? ' — ' + sc[0] : ''));
       }
@@ -192,7 +200,8 @@
   function report() {
     const s = H.sys, N = nat(), L = [];
     L.push('Laporan Kesehatan KLM ' + KM.version + ' — ' + new Date().toLocaleString('id-ID'));
-    L.push('Output: ' + KM.settings.width + 'x' + KM.settings.height + ' ' + KM.settings.fps + 'fps, mode ' + (KM.settings.perf || 'seimbang') + ', fps sekarang ' + st.lastFps + (KM.engine.quiet ? ' (diam)' : ''));
+    L.push('Output: ' + KM.settings.width + 'x' + KM.settings.height + ' ' + KM.settings.fps + 'fps, mode ' + (KM.settings.perf || 'seimbang') + ', fps sekarang ' + (KM.engine.quiet && !(N.pgm && N.fps) ? KM.settings.fps + ' (adegan diam: pratinjau dihemat ' + st.lastFps + ' fps, langsung penuh saat ada gerakan/rekam/stream)' : st.lastFps));
+    const B = KM.bootT; if (B && B.ready) L.push('Pembukaan: halaman→skrip ' + (B.script / 1000).toFixed(1) + ' dtk, penyiapan ' + ((B.ready - B.script) / 1000).toFixed(1) + ' dtk (' + Object.keys(B.st).map((k) => k + ' ' + B.st[k]).join(', ') + ' ms)' + (H.bootLf.n ? ', frame panjang saat membuka ' + H.bootLf.n + '× (maks ' + H.bootLf.max + ' ms, wajar)' : ''));
     if (N.state) L.push('Mesin native: ' + N.state + ' ' + (N.adapter || '') + ' fps=' + N.fps + ' ms=' + N.ms + ' pgm=' + !!N.pgm + ' pvw=' + !!N.pvw);
     if (s) {
       L.push('CPU PC ' + s.cpu + '%, KLM ' + s.appCpu + '%, memori KLM ' + s.appMem + ' MB, RAM bebas ' + s.memFree + '/' + s.memTotal + ' MB');
@@ -202,6 +211,7 @@
     L.push('Input: ' + S.inputs.length + ' (' + S.inputs.map((i) => i.type).join(',') + '), rekam=' + S.recording + ' stream=' + S.streaming + ' mc=' + S.multicorder);
     if (S.streaming && KM.rec.stats) L.push('Streaming: ' + KM.rec.stats.bitrate + ' speed ' + KM.rec.stats.speed);
     L.push('Masalah aktif: ' + (H.issues.length ? H.issues.map((x) => x.title).join(' | ') : 'tidak ada'));
+    { const lf = H.lf.filter((x) => x.t > Date.now() - 300000); L.push('Kelancaran tampilan 5 menit terakhir: ' + (lf.length ? lf.length + ' frame >50 ms (' + lf.filter((x) => x.d >= 120).length + ' di atas 120 ms, terpanjang ' + Math.max(...lf.map((x) => x.d)) + ' ms)' : 'mulus, tidak ada frame >50 ms')); }
     if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : ''))); }
     L.push('Catatan:'); H.log.slice(-40).forEach((x) => L.push('  ' + new Date(x.t).toLocaleTimeString('id-ID') + ' [' + x.lvl + '] ' + x.msg));
     return L.join('\n');

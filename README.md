@@ -140,6 +140,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.25
+Versi uji (beta, PC): **angka fps tidak lagi anjlok sesaat setiap kali ada perubahan, dan perubahan langsung tampil**.
+- Penyebab yang ditemukan: saat gambar diam, KLM menghemat render (6 fps). Begitu ada perubahan, angka fps di bilah bawah sempat menunjukkan 6 lalu 20–40 selama ±1–2 detik — itu hitungan yang tercampur masa hemat, bukan output yang benar-benar turun. Sekarang hitungan dimulai ulang saat render kembali penuh → angka tetap stabil (mis. 60 fps).
+- Perubahan setelah diam (pilih Preview, cut, ganti title, dll.) kini tampil dalam ±1 frame; dulu bisa tertunda ±0,1–0,17 detik karena menunggu jadwal frame hemat.
+- Performa otomatis tidak lagi bisa salah membaca fps rendah palsu tersebut lalu menurunkan kualitas.
+- Laporan Kesehatan: frame panjang saat KLM baru dibuka (jendela belum tampil) dipisahkan dan tidak lagi dicatat sebagai "tersendat"; ditambah lama pembukaan per tahap dan ringkasan kelancaran tampilan 5 menit terakhir.
+
 ### Baru di v1.20.0-beta.24
 Versi uji (beta, PC): **fps lebih stabil saat mengubah pengaturan, membuka tab, menggeser fader**.
 - Angka fps di bilah bawah kini menunjukkan fps **output mesin native (GPU)** bila mesin native sedang menggambar Program — itulah yang terekam/tersiar. Dulu yang tampil fps tampilan antarmuka, yang memang turun saat antarmuka sibuk walau output tetap mulus.

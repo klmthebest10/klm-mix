@@ -478,7 +478,7 @@
   }
 
   // ---------- loop render ----------
-  let fpsCount = 0, fpsT = KM.now(), mvTick = 0;
+  let fpsCount = 0, fpsT = KM.now(), fpsQ = false, fpsWin = 1000, mvTick = 0;
   const DIRTY_MS = 1500; // setelah ada perubahan, Program & Preview digambar ulang selama jangka ini
   /** sumber bergerak (kamera, video diputar, layer/gambar bergerak, dll.) → harus digambar tiap frame */
   function feedMoving(inp) {
@@ -552,8 +552,11 @@
     KM.replay && KM.replay.capture();
     KM.emit('frame', E.frame);
 
-    fpsCount++;
-    if (now - fpsT >= 1000) { E.fps = Math.round(fpsCount * 1000 / (now - fpsT)); fpsCount = 0; fpsT = now; KM.emit('fps', E.fps); }
+    // pindah hemat (diam) ↔ penuh: mulai hitungan baru. Dulu jendela 1 detik yang tercampur frame hemat (6 fps) membuat
+    // angka fps tampak anjlok (mis. 60 → 6 → 20) sesaat setiap kali ada perubahan, padahal render sudah kembali penuh.
+    if (E.quiet !== fpsQ) { fpsQ = E.quiet; fpsCount = 0; fpsT = now; fpsWin = 500; if (!E.quiet) E.fps = +KM.settings.fps || E.fps; }
+    else fpsCount++;
+    if (now - fpsT >= fpsWin) { E.fps = Math.round(fpsCount * 1000 / (now - fpsT)); fpsCount = 0; fpsT = now; fpsWin = 1000; KM.emit('fps', E.fps); }
   };
 
   // ---------- Preview grid: banyak input sekaligus di monitor Preview (dipilih manual) ----------
@@ -653,7 +656,10 @@
       const now = KM.now();
       if (lastTick) { const d = now - lastTick; if (d > 2 && d < 40) vs = vs * 0.95 + d * 0.05; } // perkiraan periode vsync
       lastTick = now;
-      if (now - mvAt > 250) { mvAt = now; mv = E.sceneMoving(); }
+      // ada perubahan gambar saat mesin sedang hemat (diam) → bangun SEKARANG (dulu menunggu jadwal frame hemat ±170 ms
+      // + pemeriksaan gerak 250 ms, sehingga klik pertama setelah diam terasa tertunda & fps terlihat naik-turun)
+      if (!mv && E.dirtyAt > mvAt) { mvAt = now; mv = true; nextAt = 0; }
+      else if (now - mvAt > 250) { mvAt = now; mv = E.sceneMoving(); }
       E.quiet = !mv;
       const interval = mv ? 1000 / KM.settings.fps : 1000 / 6;
       // mesin sedang hemat (Program/Preview diam) tetapi ada kartu gabungan berisi kamera/video: gambar kartunya saja ±25 fps

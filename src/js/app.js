@@ -24,9 +24,14 @@
     if (st) st.textContent = text; if (pb) pb.style.width = pct + '%';
     if (KM.isElectron) { try { window.klm.invoke('app:boot', pct, text); } catch (e) {} }
     await frame();
+    const t0 = performance.now();
     if (fn) { try { await fn(); } catch (e) { console.error('[boot] ' + name, e); KM.bootErrors.push(name + ': ' + (e && e.message || e)); } }
+    KM.bootT.st[name] = Math.round(performance.now() - t0);
   }
+  // lama pembukaan (untuk laporan Kesehatan): halaman mulai dimuat → skrip berjalan → siap
+  KM.bootT = { script: 0, ready: 0, st: {} };
   async function boot() {
+    KM.bootT.script = Math.round(performance.now());
     await stage(12, 'Menyiapkan mesin audio…', 'audio', () => KM.audio.init());
     await stage(30, 'Menyalakan mesin video…', 'engine', () => KM.engine.init(KM.$('#pgm'), KM.$('#pvw')));
     await stage(46, 'Menghubungkan grafis UTC…', 'utc', () => KM.utc.boot());
@@ -36,6 +41,7 @@
     await stage(92, 'Merapikan tampilan…', 'font', async () => { try { await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 700))]); } catch (e) {} await frame(); await frame(); });
     await stage(100, 'Siap', 'siap');
     hideSplash(KM.isElectron);
+    KM.bootT.ready = Math.round(performance.now());
     if (KM.isElectron) { try { window.klm.invoke('app:ready'); } catch (e) {} }
     if (KM.perf.autoPicked) { KM.saveSettings(); setTimeout(() => KM.toast('Perangkat ini terdeteksi ringan — KLM memakai mode Hemat (720p 30fps). Bisa diubah di pojok kanan atas.', 'info', 8000), 1200); }
     const recovering = location.hash === '#pulih';
