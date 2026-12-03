@@ -4,7 +4,7 @@ name: Rilis exe & apk
 
 on:
   push:
-    branches: [main]
+    branches: [main, studio-uji]
   workflow_dispatch:
 
 permissions:
@@ -109,6 +109,7 @@ jobs:
 
   rilis:
     needs: [exe, launcher, apk]
+    if: github.repository == 'klmthebest10/klm-studio' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
