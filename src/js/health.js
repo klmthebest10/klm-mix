@@ -37,7 +37,7 @@
         H.lf.push({ t, d: Math.round(e.duration) }); while (H.lf.length && H.lf[0].t < Date.now() - 300000) H.lf.shift();
         if (e.duration < 120) continue;
         const sc = (e.scripts || []).slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
-          .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0]).trim());
+          .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0] + (x.sourceCharPosition > 0 ? '@' + x.sourceCharPosition : '')).trim());
         const lay = (e.scripts || []).reduce((a, x) => a + (x.forcedStyleAndLayoutDuration || 0), 0);
         const act = lastAct.t > e.startTime - 1000 && lastAct.t < e.startTime + e.duration ? lastAct.what : '';
         const j = { t, d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc };
@@ -47,6 +47,7 @@
     }).observe({ type: 'long-animation-frame', buffered: false });
   } catch (e) { /* API belum didukung */ }
 
+  const natS = [];
   const st = { loud: 0, fpsLow: 0, cpuHi: 0, encSlow: 0, natHeavy: 0, lag: 0, memBase: 0, heapHi: 0, netDrop: 0, evSeen: 0, lastFps: 0 };
   const toasted = {}; // kunci masalah → waktu terakhir diberi tahu (jeda 10 menit)
   const gb = (b) => b / 1073741824;
@@ -70,9 +71,11 @@
 
   async function tick() {
     let sys = null;
-    if (KM.isElectron) { try { sys = await window.klm.invoke('sys:health', { recFolder: KM.defaultFolder ? await KM.defaultFolder('rec') : '' }); } catch (e) {} }
-    H.sys = sys;
+    if (KM.isElectron) { try { sys = await window.klm.invoke('sys:health', { recFolder: KM.defaultFolder ? await KM.defaultFolder('rec') : '', boot: !(H.bootMain && H.bootMain.shown) }); } catch (e) {} }
+    H.sys = sys; if (sys && sys.boot) H.bootMain = sys.boot;
     const iss = [], E = KM.engine, N = nat(), fpsT = +KM.settings.fps || 30;
+    // berapa lama Program/Preview digambar mesin native (sampel saat tidak ada dialog yang menutupi monitor)
+    if (N.state === 'ready' && !document.hidden && !document.querySelector('.modal-bg')) { natS.push({ pgm: !!N.pgm, pvw: !!N.pvw, why: N.why ? N.why.pgm || '' : '' }); if (natS.length > HIST) natS.shift(); }
     const add = (key, lvl, title, tip) => iss.push({ key, lvl, title, tip });
 
     // 1) frame mixer turun (bukan mode diam yang memang sengaja hemat)
@@ -201,8 +204,16 @@
     const s = H.sys, N = nat(), L = [];
     L.push('Laporan Kesehatan KLM ' + KM.version + ' — ' + new Date().toLocaleString('id-ID'));
     L.push('Output: ' + KM.settings.width + 'x' + KM.settings.height + ' ' + KM.settings.fps + 'fps, mode ' + (KM.settings.perf || 'seimbang') + ', fps sekarang ' + (KM.engine.quiet && !(N.pgm && N.fps) ? KM.settings.fps + ' (adegan diam: pratinjau dihemat ' + st.lastFps + ' fps, langsung penuh saat ada gerakan/rekam/stream)' : st.lastFps));
+    const M = H.bootMain; if (M && M.shown) {
+      const sec = (x) => (x ? (x / 1000).toFixed(1) : '–');
+      L.push('Pembukaan (detik sejak proses dimulai): Electron siap ' + sec(M.ready) + ', server ' + sec(M.server) + ', muat halaman ' + sec(M.window2) + ', permintaan pertama ' + sec(M.firstReq) + (M.firstPath && M.firstPath !== '/' ? ' (' + M.firstPath + ')' : '') + ', halaman diminta ' + sec(M.indexReq) + '→terkirim ' + sec(M.indexSent) + ', diterima tampilan ' + sec(M.commit) + ', DOM ' + sec(M.dom) + ', bundle diminta ' + sec(M.bundleReq) + '→terkirim ' + sec(M.bundleSent) + ', tampil ' + sec(M.shown) + ' (' + (M.revealBy || '?') + '); ID perangkat ' + M.idMs + ' ms; proses utama macet maks ' + M.lagMax + ' ms pada ' + sec(M.lagAt) + ' dtk (total >200 ms: ' + M.lag200 + ' ms); proxy: ' + (M.proxyWhy || '?') + ' (siap ' + sec(M.proxy) + ' dtk)');
+    }
     const B = KM.bootT; if (B && B.ready) L.push('Pembukaan: halaman→skrip ' + (B.script / 1000).toFixed(1) + ' dtk, penyiapan ' + ((B.ready - B.script) / 1000).toFixed(1) + ' dtk (' + Object.keys(B.st).map((k) => k + ' ' + B.st[k]).join(', ') + ' ms)' + (H.bootLf.n ? ', frame panjang saat membuka ' + H.bootLf.n + '× (maks ' + H.bootLf.max + ' ms, wajar)' : ''));
-    if (N.state) L.push('Mesin native: ' + N.state + ' ' + (N.adapter || '') + ' fps=' + N.fps + ' ms=' + N.ms + ' pgm=' + !!N.pgm + ' pvw=' + !!N.pvw);
+    if (N.state) {
+      const n = natS.length, pg = natS.filter((x) => x.pgm).length, pv = natS.filter((x) => x.pvw).length;
+      const whys = {}; natS.forEach((x) => { if (!x.pgm && x.why) whys[x.why] = (whys[x.why] || 0) + 1; });
+      L.push('Mesin native: ' + N.state + ' ' + (N.adapter || '') + ' fps=' + N.fps + ' ms=' + N.ms + (n ? ' — 5 menit terakhir Program native ' + Math.round(pg * 100 / n) + '%, Preview native ' + Math.round(pv * 100 / n) + '%' : '') + (Object.keys(whys).length ? ' (bukan native karena: ' + Object.entries(whys).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => k + ' ' + Math.round(v * 100 / n) + '%').join(', ') + ')' : ''));
+    }
     if (s) {
       L.push('CPU PC ' + s.cpu + '%, KLM ' + s.appCpu + '%, memori KLM ' + s.appMem + ' MB, RAM bebas ' + s.memFree + '/' + s.memTotal + ' MB');
       L.push('Proses: ' + s.procs.map((p) => p.name + (p.n > 1 ? '×' + p.n : '') + ' ' + p.cpu + '% ' + p.mem + 'MB').join(', '));

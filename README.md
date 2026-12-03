@@ -140,6 +140,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.26
+Versi uji (beta, PC): **KLM tidak lagi tertahan ±20 detik saat dibuka di PC yang memakai "deteksi proxy otomatis"**.
+- Penyebab yang ditemukan dari laporan Kesehatan: halaman KLM sendiri (127.0.0.1) ikut menunggu pencarian proxy otomatis Windows (WPAD / skrip proxy). Bila server proxy itu tidak menjawab, semua permintaan tertahan sampai habis waktu (±21 detik di Windows) — layar pembuka lama dan grafis UTC ikut terlambat.
+- Kini KLM membaca pengaturan proxy Windows sendiri dan memasangnya langsung: tanpa proxy / deteksi otomatis → koneksi langsung; proxy manual tetap dipakai (alamat lokal & jaringan lokal selalu langsung); skrip proxy kantor diunduh di latar belakang dan tetap dipakai untuk internet.
+- Laporan Kesehatan kini merinci pembukaan dari sisi proses utama (server, halaman, bundle, tampil, ID perangkat, macet), berapa persen Program/Preview digambar mesin native beserta alasannya bila tidak, dan posisi kode untuk setiap frame panjang.
+
 ### Baru di v1.20.0-beta.25
 Versi uji (beta, PC): **angka fps tidak lagi anjlok sesaat setiap kali ada perubahan, dan perubahan langsung tampil**.
 - Penyebab yang ditemukan: saat gambar diam, KLM menghemat render (6 fps). Begitu ada perubahan, angka fps di bilah bawah sempat menunjukkan 6 lalu 20–40 selama ±1–2 detik — itu hitungan yang tercampur masa hemat, bukan output yang benar-benar turun. Sekarang hitungan dimulai ulang saat render kembali penuh → angka tetap stabil (mis. 60 fps).

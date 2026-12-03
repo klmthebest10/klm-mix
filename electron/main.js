@@ -30,6 +30,10 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-accelerated-video-decode');
 
+// proxy: alamat lokal (127.0.0.1, *.localhost) & jaringan lokal langsung, tanpa menunggu "deteksi proxy otomatis" Windows.
+// Dulu bila WPAD/skrip proxy tidak menjawab, halaman KLM sendiri ikut tertahan ±21 detik saat dibuka (lihat proxy.js).
+const netProxy = require('./proxy').setup({ app, session, log: (m) => { try { fs.appendFileSync(path.join(process.env.KLM_CONFIG_DIR, 'klm-app.log'), new Date().toISOString() + ' ' + m + '\n'); } catch (e) {} } });
+
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 let mainWin = null;
@@ -104,6 +108,10 @@ function createMain() {
   });
   T.window = Date.now() - T0;
   mainWin.webContents.on('did-finish-load', () => { if (!T.load && /^http/.test(mainWin.webContents.getURL())) T.load = Date.now() - T0; });
+  // rincian pembukaan untuk laporan Kesehatan: navigasi dimulai → jawaban diterima → DOM siap
+  mainWin.webContents.on('did-start-navigation', (e, url, inPage, isMain) => { const mf = e && e.isMainFrame != null ? e.isMainFrame : isMain; if (mf && !T.nav && /^http/.test(e && e.url || url || '')) T.nav = Date.now() - T0; });
+  mainWin.webContents.on('did-navigate', (e, url) => { if (!T.commit && /^http/.test(url || '')) T.commit = Date.now() - T0; });
+  mainWin.webContents.on('dom-ready', () => { if (!T.dom && /^http/.test(mainWin.webContents.getURL())) T.dom = Date.now() - T0; });
   Menu.setApplicationMenu(null);
   // Restore Down (jendela tidak dimaksimalkan) → SEMUA tampilan ikut mengecil (zoom) dengan susunan yang SAMA seperti saat
   // dimaksimalkan. Patokan = area kerja layar tempat jendela berada: dimaksimalkan / layar penuh = ukuran asli (100%).
@@ -267,7 +275,15 @@ ipcMain.handle('sys:open-settings', (e, page) => {
 });
 require('./live').setup({ configDir: () => server.configDir() });
 const appEvents = []; // catatan kejadian penting (pemulihan layar, proses berhenti) → panel Kesehatan
-require('./health').setup({ ipcMain, app, events: appEvents });
+// proses utama macet (event loop tertahan) selama 90 detik pertama — penyebab umum pembukaan lambat
+const bootLag = { max: 0, at: 0, over200: 0 };
+{ let last = Date.now(); const iv = setInterval(() => { const n = Date.now(), d = n - last - 50; last = n; if (d > bootLag.max) { bootLag.max = d; bootLag.at = n - T0; } if (d > 200) bootLag.over200 += d; if (n - T0 > 90000) clearInterval(iv); }, 50); }
+const bootInfo = () => {
+  const b = server.bootT || {}, rel = (x) => (x ? x - T0 : 0);
+  let idMs = -1; try { idMs = require('./license').deviceIdMs(); } catch (e) {}
+  return Object.assign({}, T, { firstReq: rel(b.firstReq), firstPath: b.firstPath || '', indexReq: rel(b.indexReq), indexSent: rel(b.indexSent), bundleReq: rel(b.bundleReq), bundleSent: rel(b.bundleSent), idMs, lagMax: Math.round(bootLag.max), lagAt: bootLag.at, lag200: Math.round(bootLag.over200), proxyWhy: netProxy.info.why + (netProxy.info.sysPac ? ' (skrip PAC dipakai)' : '') });
+};
+require('./health').setup({ ipcMain, app, events: appEvents, boot: bootInfo });
 ipcMain.handle('app:boot', (e, pct, text) => { splashStep(22 + (+pct || 0) * 0.78, text); return true; });
 ipcMain.handle('app:ready', () => { reveal('ready'); return true; });
 ipcMain.handle('app:info', () => ({
@@ -573,6 +589,8 @@ app.whenReady().then(async () => {
   netInfo = await serverP;
   splashStep(22, 'Memuat antarmuka…');
   T.server = Date.now() - T0;
+  await Promise.race([netProxy.ready, new Promise((r) => setTimeout(r, 2000))]); // biasanya <0,1 dtk (baca registry)
+  T.proxy = Date.now() - T0;
   utcOsr = setupUtcOsr({ native: nEngine, logDir: process.env.KLM_CONFIG_DIR, port: () => netInfo.ports.http, scorePort: () => { const sc = server.score(); return sc ? sc.port() : 0; } });
   if (mainWin && !mainWin.isDestroyed()) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/`).catch((e) => console.warn('loadURL', e.message));
   T.window2 = Date.now() - T0;

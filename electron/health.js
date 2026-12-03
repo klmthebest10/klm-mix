@@ -5,7 +5,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
-function setup({ ipcMain, app, events }) {
+function setup({ ipcMain, app, events, boot }) {
   let prevCpu = null;
   // CPU seluruh PC (semua aplikasi), dari selisih waktu idle/sibuk semua inti
   const cpuAll = () => {
@@ -46,7 +46,8 @@ function setup({ ipcMain, app, events }) {
       procs: Object.entries(procs).map(([k, v]) => ({ name: k, cpu: Math.round(v.cpu / ncpu), mem: Math.round(v.mem), n: v.n })).sort((a, b) => b.mem - a.mem),
       memFree: Math.round(os.freemem() / 1048576), memTotal: Math.round(os.totalmem() / 1048576),
       disk: diskFree(o.recFolder),
-      events: events.slice(-40)
+      events: events.slice(-40),
+      boot: o.boot && boot ? boot() : undefined
     };
   });
 }

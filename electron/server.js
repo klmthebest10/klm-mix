@@ -303,9 +303,14 @@ async function handleTvWhep(req, res, p) {
   res.end(r.sdp);
 }
 
+// waktu pembukaan (laporan Kesehatan): kapan halaman & bundle pertama kali diminta dan selesai dikirim
+const bootT = {};
+const markBoot = (k, res) => { if (bootT[k + 'Req']) return; bootT[k + 'Req'] = Date.now(); res.once('finish', () => { bootT[k + 'Sent'] = Date.now(); }); };
 async function handleHttp(req, res, ports) {
   const u = new URL(req.url, 'http://x');
   let p = decodeURIComponent(u.pathname);
+  if (!bootT.firstReq) { bootT.firstReq = Date.now(); bootT.firstPath = p; }
+  if (p === '/' || p === '/index.html') markBoot('index', res); else if (p === '/app.bundle.js') markBoot('bundle', res);
   if (p === '/klm/whep' || p.startsWith('/klm/whep/')) return handleTvWhep(req, res, p);
   // fitur premium tanpa lisensi: UTC Acara (+ overlay), KLMCAM, Mirroring HP
   if (!license.licensed()) {
@@ -492,7 +497,7 @@ async function start(opts) {
   return { ports, ips: localIPs() };
 }
 
-module.exports = { start, localIPs, loadConfig, saveConfig, configDir, hub, mirror, license, utc: () => utc, score: () => score };
+module.exports = { start, localIPs, loadConfig, saveConfig, configDir, hub, mirror, license, utc: () => utc, score: () => score, bootT };
 
 function cleanup() { try { hub.shutdown(); } catch (e) {} try { if (utc) utc.shutdown(); } catch (e) {} try { if (score) score.shutdown(); } catch (e) {} }
 process.on('exit', cleanup);

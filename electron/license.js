@@ -105,10 +105,11 @@ function machineRaw() {
   for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (!a.internal && a.mac && a.mac !== '00:00:00:00:00:00') macs.push(a.mac);
   return 'fb:' + os.hostname() + '|' + [...new Set(macs)].sort().join(',');
 }
-let cachedId = '';
+let cachedId = '', idMs = -1;
 function deviceId() {
   if (cachedId) return cachedId;
-  const h = crypto.createHash('sha256').update('klm-device-v2|' + machineRaw()).digest();
+  const t0 = Date.now(), raw = machineRaw(); idMs = Date.now() - t0; // lama membaca ID perangkat (laporan Kesehatan)
+  const h = crypto.createHash('sha256').update('klm-device-v2|' + raw).digest();
   const s = b32(h, 16);
   return (cachedId = 'KLM-' + s.match(/.{4}/g).join('-'));
 }
@@ -203,4 +204,4 @@ function lockedHtml(feature) {
 /** sumber Device ID (hw = perangkat keras, hws = serial board, win = instalasi Windows, fb = cadangan) — untuk diagnosa */
 const deviceSource = () => String(machineRaw()).split(':')[0];
 
-module.exports = { ONLINE_URL, BUY_URL, smbiosIds, deviceSource, lockedHtml, create, deviceId, parse, PUBLIC_KEY, normId, parseSmbios };
+module.exports = { ONLINE_URL, BUY_URL, smbiosIds, deviceSource, lockedHtml, create, deviceId, deviceIdMs: () => idMs, parse, PUBLIC_KEY, normId, parseSmbios };
