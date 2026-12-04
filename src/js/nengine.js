@@ -341,7 +341,11 @@
   let flAt = -1, flC = [];
   function floats() {
     const t = performance.now(); if (t - flAt < 12) return flC; // dipakai berkali-kali dalam satu frame
-    const out = []; flAt = t; flC = out;
+    flAt = t;
+    // tanpa menu / menu klik kanan / dialog terbuka → tidak membaca ukuran apa pun. Dulu getBoundingClientRect tiap 80 ms
+    // memaksa tata letak ulang di luar jadwal frame (tercatat ±50–130 ms saat tampilan sedang berubah)
+    if (!document.querySelector('.modal-bg, .ctx, .dd.open, .dd:hover')) { flC = []; return flC; }
+    const out = []; flC = out;
     for (const el of document.querySelectorAll(FLOAT_SEL)) { const r = el.getBoundingClientRect(); if (r.width >= 2 && r.height >= 2) out.push(r); } // display:none → 0×0
     return out;
   }
