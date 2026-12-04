@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('klm', {
   send: (ch, ...a) => { if (SEND.includes(ch)) ipcRenderer.send(ch, ...a); },
   on: (ch, cb) => { if (ON.includes(ch)) ipcRenderer.on(ch, (e, d) => cb(d)); },
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return ''; } },
+  // memori halaman ini (KB): heap JS & heap Blink (DOM, kanvas, gambar) — laporan Kesehatan mendeteksi jeda GC besar
+  mem: () => { try { const b = process.getBlinkMemoryInfo(), h = process.getHeapStatistics(); return { blink: b.allocated, blinkTot: b.total, js: h.usedHeapSize, jsTot: h.totalHeapSize }; } catch (e) { return null; } },
   // zero-copy grafis UTC: tekstur GPU dari proses utama diterima di sini → callback halaman mendapat objek impor
   // (getVideoFrame / release). Mengembalikan false bila Electron ini belum punya sharedTexture.
   zcReceiver: (cb) => {

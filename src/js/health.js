@@ -25,7 +25,9 @@
   document.addEventListener('pointerdown', (e) => { lastAct = { t: performance.now(), what: actOf(e.target) || e.target.tagName }; }, true);
   document.addEventListener('keydown', (e) => { lastAct = { t: performance.now(), what: 'tombol ' + e.key }; }, true);
   // memori JS halaman (butuh --enable-precise-memory-info, dipasang proses utama) → deteksi jeda pembersihan memori (GC)
-  const heapNow = () => (performance.memory ? performance.memory.usedJSHeapSize : 0);
+  // PC: heap JS + heap Blink (DOM/kanvas/gambar) dari proses tampilan — GC besar membersihkan keduanya sekaligus
+  const memKB = () => { try { return window.klm && window.klm.mem ? window.klm.mem() : null; } catch (e) { return null; } };
+  const heapNow = () => { const m = memKB(); if (m) return (m.js + m.blink) * 1024; return performance.memory ? performance.memory.usedJSHeapSize : 0; };
   H.heap = [];
   setInterval(() => { const u = heapNow(); if (!u) return; H.heap.push({ t: performance.now(), u }); if (H.heap.length > 20) H.heap.shift(); }, 1000);
   // jendela diperkecil / disembunyikan (dari proses utama) — frame pada rentang ini bukan tersendat yang terlihat
@@ -246,7 +248,9 @@
       if (s.disk) L.push('Disk rekaman ' + s.disk.path + ': bebas ' + fmtGB(s.disk.free) + ' dari ' + fmtGB(s.disk.total));
     }
     L.push('Input: ' + S.inputs.length + ' (' + S.inputs.map((i) => i.type).join(',') + '), rekam=' + S.recording + ' stream=' + S.streaming + ' mc=' + S.multicorder);
-    if (performance.memory) { const m = performance.memory, mb = (x) => Math.round(x / 1048576); const h0 = H.heap[0], h1 = H.heap[H.heap.length - 1]; L.push('Memori JS tampilan: ' + mb(m.usedJSHeapSize) + '/' + mb(m.totalJSHeapSize) + ' MB (batas ' + mb(m.jsHeapSizeLimit) + ' MB)' + (h0 && h1 && h1.t > h0.t ? ', perubahan ' + (h1.u >= h0.u ? '+' : '') + mb(h1.u - h0.u) + ' MB/' + Math.round((h1.t - h0.t) / 1000) + ' dtk' : '')); }
+    { const m = memKB(); if (m) L.push('Memori tampilan: JS ' + Math.round(m.js / 1024) + '/' + Math.round(m.jsTot / 1024) + ' MB, Blink (DOM, kanvas, gambar) ' + Math.round(m.blink / 1024) + '/' + Math.round(m.blinkTot / 1024) + ' MB'); }
+    if (!memKB() && performance.memory) { const m = performance.memory, mb = (x) => Math.round(x / 1048576); const h0 = H.heap[0], h1 = H.heap[H.heap.length - 1]; L.push('Memori JS tampilan: ' + mb(m.usedJSHeapSize) + '/' + mb(m.totalJSHeapSize) + ' MB (batas ' + mb(m.jsHeapSizeLimit) + ' MB)' + (h0 && h1 && h1.t > h0.t ? ', perubahan ' + (h1.u >= h0.u ? '+' : '') + mb(h1.u - h0.u) + ' MB/' + Math.round((h1.t - h0.t) / 1000) + ' dtk' : '')); }
+    if (N.state && N.utcState) { const u = N.utcState(); if (u.want || u.err) { const lay = String(u.ulay || '').split(/[ ,]/).filter((x) => x && x !== '-'); L.push('Grafis UTC native: ' + (u.err ? 'galat ' + u.err : 'aktif') + ', tampil: ' + (lay.join(',') || '-') + ', siap: ' + (u.ready.join(',') || '-') + (lay.some((x) => !u.ready.includes(x)) ? ', BELUM siap: ' + lay.filter((x) => !u.ready.includes(x)).join(',') : '')); } }
     { // KLMCAM → mesin native: per kamera, agar terlihat kenapa Program tidak digambar native
       const cams = S.inputs.filter((i) => i.type === 'klmcam');
       if (cams.length && N.state) {

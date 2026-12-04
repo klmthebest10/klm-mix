@@ -142,6 +142,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.1-beta.2
+Versi uji (beta, PC): laporan Kesehatan lebih lengkap untuk dua hal yang masih tersisa di v1.20.0 —
+- **Grafis UTC di mesin native**: lapisan mana yang tampil, mana yang sudah/belum diterima mesin GPU (laporan v1.20.0: Program 30% tidak native karena "menunggu grafis UTC").
+- **Memori tampilan JS + Blink (DOM, kanvas, gambar)** dan tanda jeda pembersihan memori (GC) di frame panjang — beku ±1,8 detik yang tercatat 3× selalu terjadi di penanganan pesan yang isinya sangat ringan, sehingga dugaan terkuat adalah jeda GC.
+- Berisi semua perbaikan v1.20.1-beta.1.
+
 ### Baru di v1.20.1-beta.1
 Versi uji (beta, PC) — lanjutan dari laporan Kesehatan v1.20.0:
 - Laporan Kesehatan tidak lagi mencatat "tersendat ±1 detik" saat jendela KLM diperkecil, disembunyikan, atau tertutup jendela lain (frame tampilan memang dijeda saat itu; output & monitor native tetap jalan). Jumlahnya ditampilkan terpisah.
