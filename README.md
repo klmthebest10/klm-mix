@@ -142,6 +142,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.1-beta.3
+Versi uji (beta, PC):
+- **Resolusi & fps output tidak pernah berubah sendiri lagi.** Laporan pengguna: output 1080p 50 tiba-tiba menjadi 960×540 30p. Penyebabnya fitur *performa otomatis* yang menurunkan output bertahap (720p → 30 fps → 540p) bila fps tampilan sempat turun — termasuk saat Program sebenarnya digambar mesin native GPU dan output tetap mulus. Kini performa otomatis hanya meringankan thumbnail & efek tampilan, lalu (bila tetap berat) memberi saran sekali tanpa mengubah apa pun. Memilih mode performa (Hemat/Seimbang/Kualitas, juga lewat chip di bilah bawah) juga tidak lagi mengubah resolusi/fps output. Pengguna yang outputnya sudah terlanjur turun cukup menyetel ulang sekali di Pengaturan → Output.
+- **Running text kadang hanya tampil bingkainya (teks hilang):** saat lapisan grafis dijeda lalu dilanjutkan, teks running text yang digulir mixer ikut terhapus padahal halaman grafis tetap menyembunyikan teksnya. Kini teks disimpan selama jeda dan halaman grafis diminta mengirim ulang teksnya setiap lapisan dilanjutkan.
+- Laporan Kesehatan: beku tampilan kini dicocokkan dengan langkah KLM yang lama di dalamnya (pesan KLMCAM lewat internet, buka/tutup koneksi HP) untuk melacak beku ±1,8 detik yang masih tercatat sekali per sesi.
+
 ### Baru di v1.20.1-beta.2
 Versi uji (beta, PC): laporan Kesehatan lebih lengkap untuk dua hal yang masih tersisa di v1.20.0 —
 - **Grafis UTC di mesin native**: lapisan mana yang tampil, mana yang sudah/belum diterima mesin GPU (laporan v1.20.0: Program 30% tidak native karena "menunggu grafis UTC").
