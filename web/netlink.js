@@ -13,36 +13,44 @@
 
   /** satu sambungan MQTT minimal (QoS 0) dengan sambung-ulang otomatis */
   function mqtt(url, topics, onMsg, onState) {
-    const C = { ws: null, open: false, dead: false, buf: new Uint8Array(0), ping: 0, retry: 1500 };
+    const C = { ws: null, open: false, dead: false, buf: new Uint8Array(0), ping: 0, retry: 1500, st: { msg: 0, pk: 0, bytes: 0, maxPk: 0 } };
     function connect() {
       if (C.dead) return;
       let ws;
       try { ws = new WebSocket(url, ['mqtt']); } catch (e) { return setTimeout(connect, 5000); }
       ws.binaryType = 'arraybuffer'; C.ws = ws; C.buf = new Uint8Array(0);
       ws.onopen = () => ws.send(packet(0x10, cat(str('MQTT'), new Uint8Array([4, 2, 0, 30]), str('klm' + Math.random().toString(36).slice(2, 12)))));
-      ws.onmessage = (e) => { if (typeof e.data === 'string') return; C.buf = cat(C.buf, new Uint8Array(e.data)); parse(); };
-      ws.onclose = () => { const was = C.open; C.open = false; clearInterval(C.ping); if (was) onState(); if (!C.dead) { setTimeout(connect, C.retry); C.retry = Math.min(C.retry * 1.6, 20000); } };
+      ws.onmessage = (e) => { if (typeof e.data === 'string') return; const d = new Uint8Array(e.data); C.st.msg++; C.st.bytes += d.length; C.buf = C.buf.length ? cat(C.buf, d) : d; parse(); };
+      ws.onclose = () => { const was = C.open; C.open = false; clearInterval(C.ping); if (was) setTimeout(onState, 0); if (!C.dead) { setTimeout(connect, C.retry); C.retry = Math.min(C.retry * 1.6, 20000); } };
       ws.onerror = () => {};
     }
+    // satu pesan WebSocket bisa berisi banyak paket MQTT (mis. setelah jaringan tersendat). Dibaca dengan penunjuk posisi —
+    // dulu sisa buffer disalin ulang untuk SETIAP paket (makin banyak paket makin lambat kuadratik → tampilan KLM bisa beku).
+    // Pemberitahuan status dijalankan setelah pesan selesai dibaca agar penanganan pesan tetap singkat.
+    let more = 0;
     function parse() {
+      const b = C.buf; let p = 0, n = 0;
       for (;;) {
-        const b = C.buf; if (b.length < 2) return;
-        let mult = 1, len = 0, i = 1, d;
-        do { if (i >= b.length) return; d = b[i++]; len += (d & 127) * mult; mult *= 128; } while (d & 128 && i < 5);
-        if (b.length < i + len) return;
-        const type = b[0] >> 4, body = b.subarray(i, i + len);
-        C.buf = b.slice(i + len);
+        if (b.length - p < 2) break;
+        if (n >= 300) { if (!more) more = setTimeout(() => { more = 0; parse(); }, 0); break; } // banjir paket: lanjutkan di tugas berikutnya
+        let mult = 1, len = 0, i = p + 1, d, whole = true;
+        do { if (i >= b.length) { whole = false; break; } d = b[i++]; len += (d & 127) * mult; mult *= 128; } while (d & 128 && i < p + 5);
+        if (!whole || b.length < i + len) break;
+        const head = b[p], type = head >> 4, body = b.subarray(i, i + len);
+        p = i + len; n++; C.st.pk++;
         if (type === 2) { // CONNACK
-          if (body[1] !== 0) { try { C.ws.close(); } catch (e) {} return; }
+          if (body[1] !== 0) { C.buf = new Uint8Array(0); try { C.ws.close(); } catch (e) {} return; }
           C.open = true; C.retry = 1500;
           let id = 1; topics.forEach((t) => C.ws.send(packet(0x82, cat(new Uint8Array([0, id++]), str(t), new Uint8Array([0])))));
           clearInterval(C.ping); C.ping = setInterval(() => { try { C.ws.readyState === 1 && C.ws.send(new Uint8Array([0xC0, 0])); } catch (e) {} }, 20000);
-          onState();
+          setTimeout(onState, 0);
         } else if (type === 3) { // PUBLISH
-          const tl = (body[0] << 8) | body[1], topic = td.decode(body.subarray(2, 2 + tl)), qos = (b[0] >> 1) & 3;
+          const tl = (body[0] << 8) | body[1], topic = td.decode(body.subarray(2, 2 + tl)), qos = (head >> 1) & 3;
           onMsg(topic, body.slice(2 + tl + (qos ? 2 : 0)));
         }
       }
+      if (n > C.st.maxPk) C.st.maxPk = n;
+      C.buf = p >= b.length ? new Uint8Array(0) : p ? b.slice(p) : b;
     }
     C.publish = (topic, payload) => { if (C.open && C.ws.readyState === 1) { try { C.ws.send(packet(0x30, cat(str(topic), payload))); return true; } catch (e) {} } return false; };
     C.close = () => { C.dead = true; clearInterval(C.ping); try { C.ws && C.ws.close(); } catch (e) {} };
@@ -82,6 +90,8 @@
         return n;
       },
       online: () => conns.filter((c) => c.open).length,
+      /** statistik untuk laporan Kesehatan: pesan, paket, byte, paket terbanyak dalam satu pesan (sejak bergabung) */
+      stats: () => conns.reduce((a, c) => ({ msg: a.msg + c.st.msg, pk: a.pk + c.st.pk, bytes: a.bytes + c.st.bytes, maxPk: Math.max(a.maxPk, c.st.maxPk) }), { msg: 0, pk: 0, bytes: 0, maxPk: 0 }),
       close() { conns.forEach((c) => c.close()); }
     };
   }

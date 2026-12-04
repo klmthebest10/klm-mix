@@ -140,6 +140,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.20.0-beta.27
+Versi uji (beta, PC): **perbaikan beku ±2 detik dari koneksi KLMCAM internet, dan tambah input UTC lebih halus**.
+- Laporan Kesehatan menunjuk tampilan beku 1,9 detik di penanganan pesan KLMCAM internet (NetLink). Penyebab yang ditemukan: bila satu pesan dari broker berisi banyak paket (mis. setelah jaringan tersendat), sisa data disalin ulang untuk setiap paket — makin banyak makin lambat (12.000 paket: 2,7 detik). Sekarang dibaca sekali jalan (5 ms untuk tugas pertama) dan banjir paket dicicil ke tugas berikutnya. Karena Program dari KLMCAM digambar oleh tampilan KLM, beku ini dulu juga membekukan output.
+- Menambah input UTC Acara/Score: lapisan grafis dinyalakan satu per satu saat senggang (dulu beberapa lapisan sekaligus → tersendat ±0,2 detik).
+- Laporan Kesehatan: status KLMCAM → mesin native per kamera (kenapa Program tidak digambar GPU), statistik KLMCAM internet, memori JS tampilan, dan tanda bila tersendat disebabkan jeda pembersihan memori (GC).
+
 ### Baru di v1.20.0-beta.26
 Versi uji (beta, PC): **KLM tidak lagi tertahan ±20 detik saat dibuka di PC yang memakai "deteksi proxy otomatis"**.
 - Penyebab yang ditemukan dari laporan Kesehatan: halaman KLM sendiri (127.0.0.1) ikut menunggu pencarian proxy otomatis Windows (WPAD / skrip proxy). Bila server proxy itu tidak menjawab, semua permintaan tertahan sampai habis waktu (±21 detik di Windows) — layar pembuka lama dan grafis UTC ikut terlambat.

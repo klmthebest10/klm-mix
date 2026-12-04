@@ -24,6 +24,10 @@
   };
   document.addEventListener('pointerdown', (e) => { lastAct = { t: performance.now(), what: actOf(e.target) || e.target.tagName }; }, true);
   document.addEventListener('keydown', (e) => { lastAct = { t: performance.now(), what: 'tombol ' + e.key }; }, true);
+  // memori JS halaman (butuh --enable-precise-memory-info, dipasang proses utama) → deteksi jeda pembersihan memori (GC)
+  const heapNow = () => (performance.memory ? performance.memory.usedJSHeapSize : 0);
+  H.heap = [];
+  setInterval(() => { const u = heapNow(); if (!u) return; H.heap.push({ t: performance.now(), u }); if (H.heap.length > 20) H.heap.shift(); }, 1000);
   H.lf = []; // semua frame >50 ms (5 menit terakhir) — tersendat kecil yang terasa sebagai fps turun
   H.bootLf = { n: 0, max: 0 };
   try {
@@ -40,9 +44,11 @@
           .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0] + (x.sourceCharPosition > 0 ? '@' + x.sourceCharPosition : '')).trim());
         const lay = (e.scripts || []).reduce((a, x) => a + (x.forcedStyleAndLayoutDuration || 0), 0);
         const act = lastAct.t > e.startTime - 1000 && lastAct.t < e.startTime + e.duration ? lastAct.what : '';
-        const j = { t, d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc };
+        // memori JS turun banyak di sekitar frame ini → kemungkinan besar jeda GC (bukan kode KLM yang lambat)
+        let gc = 0; { const before = H.heap.filter((x) => x.t <= e.startTime).pop(), u = heapNow(); if (before && u && before.u - u > 30e6) gc = Math.round((before.u - u) / 1e6); }
+        const j = { t, d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc, gc };
         H.jank.push(j); if (H.jank.length > 60) H.jank.shift();
-        if (e.duration >= 250) addLog('warn', 'Tampilan tersendat ' + j.d + ' ms' + (act ? ' saat "' + act + '"' : '') + (sc[0] ? ' — ' + sc[0] : ''));
+        if (e.duration >= 250) addLog('warn', 'Tampilan tersendat ' + j.d + ' ms' + (act ? ' saat "' + act + '"' : '') + (sc[0] ? ' — ' + sc[0] : '') + (gc ? ' (memori JS turun ' + gc + ' MB: jeda GC)' : ''));
       }
     }).observe({ type: 'long-animation-frame', buffered: false });
   } catch (e) { /* API belum didukung */ }
@@ -220,10 +226,20 @@
       if (s.disk) L.push('Disk rekaman ' + s.disk.path + ': bebas ' + fmtGB(s.disk.free) + ' dari ' + fmtGB(s.disk.total));
     }
     L.push('Input: ' + S.inputs.length + ' (' + S.inputs.map((i) => i.type).join(',') + '), rekam=' + S.recording + ' stream=' + S.streaming + ' mc=' + S.multicorder);
+    if (performance.memory) { const m = performance.memory, mb = (x) => Math.round(x / 1048576); const h0 = H.heap[0], h1 = H.heap[H.heap.length - 1]; L.push('Memori JS tampilan: ' + mb(m.usedJSHeapSize) + '/' + mb(m.totalJSHeapSize) + ' MB (batas ' + mb(m.jsHeapSizeLimit) + ' MB)' + (h0 && h1 && h1.t > h0.t ? ', perubahan ' + (h1.u >= h0.u ? '+' : '') + mb(h1.u - h0.u) + ' MB/' + Math.round((h1.t - h0.t) / 1000) + ' dtk' : '')); }
+    { // KLMCAM → mesin native: per kamera, agar terlihat kenapa Program tidak digambar native
+      const cams = S.inputs.filter((i) => i.type === 'klmcam');
+      if (cams.length && N.state) {
+        const kid = (i) => 'k' + String(i.id).replace(/[^\w]/g, '').slice(0, 30), now = Date.now();
+        L.push('KLMCAM native: ' + (N.kWant && N.kWant() ? 'aktif' : 'tidak aktif (mesin native ' + (KM.settings.nativeEngine === true ? 'on' : 'off') + ', KLMCAM native ' + (KM.settings.nativeKlmcam === false ? 'off' : 'on') + ', MediaStreamTrackProcessor ' + (window.MediaStreamTrackProcessor ? 'ada' : 'tidak ada') + ')') + ' — ' +
+          cams.map((i) => { const k = N.kcams && N.kcams.get(kid(i)); const peer = i.rt.camId && KM.link.peers.get(i.rt.camId); return KM.inputNum(i) + '. ' + (peer ? '' : '(HP belum tersambung) ') + (!k ? 'belum diteruskan' : k.err ? 'galat: ' + k.err : k.ok ? 'ok ' + k.w + 'x' + k.h + (k.dxva ? ' GPU' : '') + (now - k.last > 30000 ? ' (frame terakhir ' + Math.round((now - k.last) / 1000) + ' dtk lalu)' : '') : 'menunggu frame dari mesin') + (k && k.raw ? ' [' + Object.entries(k.raw).slice(0, 5).map(([a, b]) => a + '=' + b).join(' ') + ']' : ''); }).join('; '));
+      }
+    }
+    { const NL = KM.link && KM.link.net; if (NL && NL.room) { const st = NL.room.stats ? NL.room.stats() : null; L.push('KLMCAM internet (NetLink): broker tersambung ' + (NL.online || 0) + (st ? ', diterima ' + st.msg + ' pesan / ' + st.pk + ' paket / ' + Math.round(st.bytes / 1024) + ' KB sejak aktif, paling banyak ' + st.maxPk + ' paket dalam satu pesan' : '')); } }
     if (S.streaming && KM.rec.stats) L.push('Streaming: ' + KM.rec.stats.bitrate + ' speed ' + KM.rec.stats.speed);
     L.push('Masalah aktif: ' + (H.issues.length ? H.issues.map((x) => x.title).join(' | ') : 'tidak ada'));
     { const lf = H.lf.filter((x) => x.t > Date.now() - 300000); L.push('Kelancaran tampilan 5 menit terakhir: ' + (lf.length ? lf.length + ' frame >50 ms (' + lf.filter((x) => x.d >= 120).length + ' di atas 120 ms, terpanjang ' + Math.max(...lf.map((x) => x.d)) + ' ms)' : 'mulus, tidak ada frame >50 ms')); }
-    if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : ''))); }
+    if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.gc ? ' GC? memori JS turun ' + j.gc + ' MB' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : ''))); }
     L.push('Catatan:'); H.log.slice(-40).forEach((x) => L.push('  ' + new Date(x.t).toLocaleTimeString('id-ID') + ' [' + x.lvl + '] ' + x.msg));
     return L.join('\n');
   }

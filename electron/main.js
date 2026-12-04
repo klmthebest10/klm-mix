@@ -29,6 +29,8 @@ app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-accelerated-video-decode');
+// performance.memory yang akurat (laporan Kesehatan: deteksi jeda pembersihan memori/GC di balik tampilan tersendat)
+app.commandLine.appendSwitch('enable-precise-memory-info');
 
 // proxy: alamat lokal (127.0.0.1, *.localhost) & jaringan lokal langsung, tanpa menunggu "deteksi proxy otomatis" Windows.
 // Dulu bila WPAD/skrip proxy tidak menjawab, halaman KLM sendiri ikut tertahan ±21 detik saat dibuka (lihat proxy.js).

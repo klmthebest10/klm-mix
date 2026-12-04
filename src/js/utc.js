@@ -257,7 +257,21 @@
     window.klm.send('utc:start', { L: id, w: KM.settings.width, h: KM.settings.height, fps: fpsOsr() });
   }
   function pauseLayer(id) { const L = LY[id]; if (L.started && !L.paused) { L.paused = true; L.native = L.nextNative = null; window.klm.send('utc:pause', { L: id }); } }
-  function resumeLayer(id) { const L = LY[id]; L.usedAt = KM.now(); if (!L.started) startLayer(id); else if (L.paused) { L.paused = false; window.klm.send('utc:resume', { L: id }); } }
+  function resumeLayer(id) { const L = LY[id]; L.usedAt = KM.now(); if (!L.started) queueStart(id); else if (L.paused) { L.paused = false; window.klm.send('utc:resume', { L: id }); } }
+  // lapisan baru dinyalakan satu per satu saat senggang: tiap lapisan membuat konteks WebGL sendiri (±50–100 ms di Windows).
+  // Dulu menambah input UTC bisa menyalakan beberapa lapisan sekaligus dalam satu tugas → tampilan & output tersendat ±0,2 dtk.
+  const startQ = []; let startT = 0;
+  const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 0);
+  function queueStart(id) {
+    if (LY[id].started || startQ.includes(id)) return;
+    startQ.push(id); if (!startT) startT = setTimeout(() => idle(runStartQ), 0);
+  }
+  function runStartQ() {
+    startT = 0;
+    const id = startQ.shift();
+    if (id && !LY[id].started && (id === 'score' ? SC.has() : U.has())) startLayer(id); // input sudah dihapus → batal
+    if (startQ.length) startT = setTimeout(() => idle(runStartQ), 150);
+  }
   U.started = false; U.paused = false;
   // lapisan dinyalakan satu per satu & hanya yang menampilkan sesuatu (tidak membebani saat aplikasi dibuka)
   const BOOT_AT = performance.now();
