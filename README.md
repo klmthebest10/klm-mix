@@ -143,7 +143,7 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
 ### Baru di v1.20.0
-Versi stabil (PC + APK) — gabungan semua perbaikan & fitur v1.20.0-beta.2 s.d. beta.28:
+Versi stabil (PC + APK, 4 Desember 2026) — gabungan semua perbaikan & fitur v1.20.0-beta.2 s.d. beta.28:
 - **Tata letak "Program besar"** (menu Tata letak, kanan/kiri): Program besar dengan bilah transisi di bawahnya, kolom samping berisi Preview + tab panel; panel lengkap UTC Acara/Score terbuka di kolom samping; jendela diperkecil = tampilan ikut mengecil dengan susunan sama. Tampilan kartu, tab, menu & dialog dirapikan; menu tidak lagi tertutup monitor; tally merah/hijau jelas.
 - **Fitur siaran baru:** Monitor Kesehatan, Undo/Redo, meter LUFS + limiter true-peak, Output Vertikal 9:16, komentar live YouTube/Facebook di layar, talkback ke operator KLMCAM, Rundown, kontroler MIDI, rekam audio multitrack WAV, subtitle otomatis (+ .srt).
 - **UTC Acara:** preset menyimpan set grafis lengkap termasuk logo utama (tiap preset bisa berlogo berbeda, ikut saat diunduh/impor); grafis UTC tidak lagi sesekali hilang dari Program; tombol panel lengkap dirapikan.
