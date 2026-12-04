@@ -2,7 +2,7 @@
 'use strict';
 (function (KM) {
   const S = KM.state;
-  const L = KM.link = { ws: null, id: null, peers: new Map(), connected: false, ips: [], ports: {} };
+  const L = KM.link = { ws: null, id: null, peers: new Map(), connected: false, ips: [], ports: {}, slow: [], lastMsg: null };
 
   function send(o) {
     if (o && typeof o.to === 'string' && o.to.startsWith('net:')) { if (L.net.room) L.net.room.publish('c/' + o.to.slice(4), o); return; } // HP di jaringan lain
@@ -62,7 +62,13 @@
     ws.onopen = () => { L.connected = true; send({ t: 'hello', role: 'mixer', name: 'KLM' }); setTimeout(() => pushState(true), 300); KM.changed('link'); };
     ws.onclose = () => { L.connected = false; KM.changed('link'); setTimeout(L.connect, 1500); };
     ws.onerror = () => {};
-    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (_) { return; } onMsg(m); };
+    ws.onmessage = (e) => {
+      const t0 = performance.now(); let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+      const t1 = performance.now(); onMsg(m); const t2 = performance.now();
+      // pesan yang lama ditangani (laporan Kesehatan mencocokkannya dengan frame panjang): jenis, ukuran, waktu baca & tangani
+      if (t2 - t0 > 40 || (e.data && e.data.length > 300000)) { L.slow.push({ at: t0, t: m && m.t, role: m && m.role, size: e.data ? e.data.length : 0, parse: Math.round(t1 - t0), run: Math.round(t2 - t1) }); if (L.slow.length > 30) L.slow.shift(); }
+      else { L.lastMsg = { at: t0, t: m && m.t, size: e.data ? e.data.length : 0, run: Math.round(t2 - t1) }; }
+    };
     fetch('/info').then((r) => r.json()).then((j) => { L.ips = j.ips || []; L.ports = j.ports || {}; KM.changed('link'); }).catch(() => {});
   };
 

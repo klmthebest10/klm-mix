@@ -44,11 +44,19 @@
           .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0] + (x.sourceCharPosition > 0 ? '@' + x.sourceCharPosition : '')).trim());
         const lay = (e.scripts || []).reduce((a, x) => a + (x.forcedStyleAndLayoutDuration || 0), 0);
         const act = lastAct.t > e.startTime - 1000 && lastAct.t < e.startTime + e.duration ? lastAct.what : '';
+        // frame panjang di penanganan pesan WebSocket LAN → pesan mana (jenis, ukuran, waktu baca/tangani)
+        let msg = '';
+        for (const x of e.scripts || []) {
+          if (!/onmessage/i.test(x.invoker || '') || !KM.link) continue;
+          const st = x.startTime || e.startTime, en = st + x.duration;
+          const hit = (KM.link.slow || []).filter((q) => q.at >= st - 5 && q.at <= en).pop() || (KM.link.lastMsg && KM.link.lastMsg.at >= st - 5 && KM.link.lastMsg.at <= en ? KM.link.lastMsg : null);
+          if (hit) msg = 'pesan "' + hit.t + '"' + (hit.role ? '/' + hit.role : '') + ' ' + Math.round(hit.size / 1024) + ' KB, baca ' + (hit.parse != null ? hit.parse : '?') + ' ms, tangani ' + hit.run + ' ms' + (hit.run + (hit.parse || 0) < x.duration / 2 ? ' (sisanya di lanjutan async/microtask)' : '');
+        }
         // memori JS turun banyak di sekitar frame ini → kemungkinan besar jeda GC (bukan kode KLM yang lambat)
         let gc = 0; { const before = H.heap.filter((x) => x.t <= e.startTime).pop(), u = heapNow(); if (before && u && before.u - u > 30e6) gc = Math.round((before.u - u) / 1e6); }
-        const j = { t, d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc, gc };
+        const j = { t, d: Math.round(e.duration), blk: Math.round(e.blockingDuration || 0), lay: Math.round(lay), act, sc, gc, msg };
         H.jank.push(j); if (H.jank.length > 60) H.jank.shift();
-        if (e.duration >= 250) addLog('warn', 'Tampilan tersendat ' + j.d + ' ms' + (act ? ' saat "' + act + '"' : '') + (sc[0] ? ' — ' + sc[0] : '') + (gc ? ' (memori JS turun ' + gc + ' MB: jeda GC)' : ''));
+        if (e.duration >= 250) addLog('warn', 'Tampilan tersendat ' + j.d + ' ms' + (act ? ' saat "' + act + '"' : '') + (sc[0] ? ' — ' + sc[0] : '') + (msg ? ' — ' + msg : '') + (gc ? ' (memori JS turun ' + gc + ' MB: jeda GC)' : ''));
       }
     }).observe({ type: 'long-animation-frame', buffered: false });
   } catch (e) { /* API belum didukung */ }
@@ -239,7 +247,7 @@
     if (S.streaming && KM.rec.stats) L.push('Streaming: ' + KM.rec.stats.bitrate + ' speed ' + KM.rec.stats.speed);
     L.push('Masalah aktif: ' + (H.issues.length ? H.issues.map((x) => x.title).join(' | ') : 'tidak ada'));
     { const lf = H.lf.filter((x) => x.t > Date.now() - 300000); L.push('Kelancaran tampilan 5 menit terakhir: ' + (lf.length ? lf.length + ' frame >50 ms (' + lf.filter((x) => x.d >= 120).length + ' di atas 120 ms, terpanjang ' + Math.max(...lf.map((x) => x.d)) + ' ms)' : 'mulus, tidak ada frame >50 ms')); }
-    if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.gc ? ' GC? memori JS turun ' + j.gc + ' MB' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : ''))); }
+    if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.gc ? ' GC? memori JS turun ' + j.gc + ' MB' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : '') + (j.msg ? ' | ' + j.msg : ''))); }
     L.push('Catatan:'); H.log.slice(-40).forEach((x) => L.push('  ' + new Date(x.t).toLocaleTimeString('id-ID') + ' [' + x.lvl + '] ' + x.msg));
     return L.join('\n');
   }

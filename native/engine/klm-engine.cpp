@@ -214,7 +214,7 @@ static ComPtr<ID3D11SamplerState> g_samp;
 static ComPtr<ID3D11BlendState> g_blend, g_blendPM;
 static ComPtr<ID3D11RasterizerState> g_rast, g_rastSc;
 static ComPtr<ID3D11Query> g_query;
-static ComPtr<ID3D11PixelShader> g_psOpaque, g_psLayer, g_psFill, g_psFx, g_psBlur;
+static ComPtr<ID3D11PixelShader> g_psOpaque, g_psLayer, g_psFill, g_psFx, g_psBlur, g_psNV12;
 static ComPtr<ID3D11Buffer> g_cb, g_cbFx;
 static std::string g_adapterName;
 static bool g_warp = false;
@@ -246,6 +246,14 @@ O vs(uint id : SV_VertexID) {
 Texture2D tx : register(t0); Texture2D mk : register(t1); SamplerState sm : register(s0);
 float4 ps(O i) : SV_Target { float4 c = tx.Sample(sm, i.t); return float4(c.rgb, c.a * col.a); }
 float4 psSolid(O i) : SV_Target { return col; }
+// KLMCAM mentah NV12 (bidang Y = tx R8, bidang UV = mk R8G8) → RGB. p2 = (skala Y, ofset Y, skala chroma), p3 = (Kr, Kb)
+// rumus sama dengan jalur CPU (kRaw) agar warna identik; tanpa D3D11 Video Processor (tidak semua driver mau, mis. sebagian NVIDIA)
+float4 psNV12(O i) : SV_Target {
+  float y = (tx.Sample(sm, i.t).r - p2.y) * p2.x; float2 c = (mk.Sample(sm, i.t).rg - 0.50196) * p2.z;
+  float kr = p3.x, kb = p3.y, kg = 1 - kr - kb;
+  float r = y + 2 * (1 - kr) * c.y, b = y + 2 * (1 - kb) * c.x, g = (y - kr * r - kb * b) / kg;
+  return float4(saturate(float3(r, g, b)), 1);
+}
 // alpha premultiplied (tekstur lapisan UTC dari Chromium): warna sudah dikali alpha
 float4 psPM(O i) : SV_Target { return tx.Sample(sm, i.t) * col.a; }
 // kamera (RGB32 / X8): kanal alpha dari dekoder tidak berarti → selalu buram
@@ -319,7 +327,12 @@ static bool initD3D(bool forceWarp) {
   UINT fl = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
   HRESULT hr = E_FAIL;
   if (!forceWarp) {
-    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, fl, fls, 4, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx);
+    // D3D11_CREATE_DEVICE_VIDEO_SUPPORT: antarmuka video (Video Processor, DXVA) resmi aktif — tanpa ini sebagian driver menolak
+    // membuat tampilan input Video Processor. Driver yang menolak bendera ini → dibuat ulang tanpa (seperti dulu).
+    const UINT flv = fl | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flv, fls, 4, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx);
+    if (hr == E_INVALIDARG) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flv, fls + 1, 3, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx);
+    if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, fl, fls, 4, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx);
     if (hr == E_INVALIDARG) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, fl, fls + 1, 3, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx);
   }
   if (FAILED(hr)) {
@@ -355,6 +368,7 @@ static bool initD3D(bool forceWarp) {
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psFx);
   if (!compile("psBlur", "ps_4_0", b)) return false;
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psBlur);
+  if (compile("psNV12", "ps_4_0", b)) g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psNV12); // gagal → jalur lama
   // Media Foundation (kamera) memakai device ini dari utasnya sendiri → konteks wajib dilindungi multithread
   { ComPtr<ID3D11Multithread> mt; if (SUCCEEDED(g_ctx.As(&mt))) mt->SetMultithreadProtected(TRUE); }
 
@@ -1526,7 +1540,9 @@ struct KDec {
   // urutan frame H.264 (frame_num) — frame hilang / terlambat → tunggu frame kunci, tidak pernah mendekode di atas referensi yang hilang (= bercak)
   int log2MaxFn = 0; bool sepColour = false; int prevRefFn = -1; int gaps = 0, drops = 0;
   // jadwal tayang (jitter buffer kecil): frame terdekode masuk cincin, ditayangkan menurut cap waktu RTP → gerakan rata
-  struct Slot { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11VideoProcessorOutputView> ov; double due = 0; LONGLONG ts = 0; int st = 0; }; // st: 0 kosong, 1 siap
+  struct Slot { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11VideoProcessorOutputView> ov; ComPtr<ID3D11RenderTargetView> rtv; double due = 0; LONGLONG ts = 0; int st = 0; }; // st: 0 kosong, 1 siap
+  // jalur shader NV12 (frame mentah): bidang Y (R8) & UV (R8G8) terpisah
+  ComPtr<ID3D11Texture2D> ty, tuv; ComPtr<ID3D11ShaderResourceView> ySrv, uvSrv; UINT pw = 0, ph = 0; bool shaderBad = false; int ivErrs = 0;
   static const int NS = 10; // 60 fps × jeda 120 ms = ±8 frame menunggu tayang
   std::mutex smx; Slot slot[NS]; UINT slotW = 0, slotH = 0; std::map<LONGLONG, double> arr;
   double base = 1e18, jit = 8, lastArr = 0; LONGLONG lastTs = -1; double lastDue = 0, shownDue = 0; int late = 0;
@@ -1570,7 +1586,7 @@ static bool kInit(KDec& k) {
 // cincin frame terdekode (BGRA, ukuran tampilan) — ditulis thread dekoder, ditayangkan thread gambar (kPresent)
 static bool kSlots(KDec& k) { // dipanggil dengan k.smx terkunci
   if (k.slotW == k.dw && k.slotH == k.dh && k.slot[0].t) return true;
-  for (auto& s : k.slot) { s.t.Reset(); s.ov.Reset(); s.st = 0; }
+  for (auto& s : k.slot) { s.t.Reset(); s.ov.Reset(); s.rtv.Reset(); s.st = 0; }
   D3D11_TEXTURE2D_DESC d{}; d.Width = k.dw; d.Height = k.dh; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1;
   d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
   for (auto& s : k.slot) if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &s.t))) return false;
@@ -1624,11 +1640,47 @@ static bool kBlit(KDec& k, ID3D11Texture2D* src, UINT sub, LONGLONG ts, double d
     if (k.iv.size() > 64) k.iv.clear();
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC idd{}; idd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; idd.Texture2D.ArraySlice = sub;
     ComPtr<ID3D11VideoProcessorInputView> v;
-    if (FAILED(k.vdev->CreateVideoProcessorInputView(src, k.ven.Get(), &idd, &v))) { emit("kerr %s input view", k.id.c_str()); return false; }
+    const HRESULT hv = k.vdev->CreateVideoProcessorInputView(src, k.ven.Get(), &idd, &v);
+    if (FAILED(hv)) { if (k.ivErrs++ < 2) emit("kerr %s input view 0x%08lx (fmt %d bind 0x%x misc 0x%x)", k.id.c_str(), (unsigned long)hv, (int)sd.Format, sd.BindFlags, sd.MiscFlags); return false; }
     it = k.iv.emplace(key, v).first;
   }
   D3D11_VIDEO_PROCESSOR_STREAM st{}; st.Enable = TRUE; st.pInputSurface = it->second.Get();
   if (FAILED(k.vctx->VideoProcessorBlt(k.vp.Get(), S.ov.Get(), 0, 1, &st))) return false;
+  S.st = 1; S.ts = ts; S.due = due;
+  return true;
+}
+// frame mentah NV12 → BGRA slot cincin dengan shader (GPU apa pun, termasuk WARP). false = tidak bisa (pakai jalur lama)
+static bool kShaderNV12(KDec& k, const uint8_t* nv, UINT w, UINT h, LONGLONG ts, double due) {
+  if (!g_psNV12 || k.shaderBad) return false;
+  std::lock_guard<std::mutex> l(k.smx);
+  if (!kSlots(k)) return false;
+  if (!k.ty || k.pw != w || k.ph != h) {
+    k.ty.Reset(); k.tuv.Reset(); k.ySrv.Reset(); k.uvSrv.Reset();
+    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8_UNORM; d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_TEXTURE2D_DESC d2 = d; d2.Width = w / 2; d2.Height = h / 2; d2.Format = DXGI_FORMAT_R8G8_UNORM;
+    if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &k.ty)) || FAILED(g_dev->CreateTexture2D(&d2, nullptr, &k.tuv)) ||
+        FAILED(g_dev->CreateShaderResourceView(k.ty.Get(), nullptr, &k.ySrv)) || FAILED(g_dev->CreateShaderResourceView(k.tuv.Get(), nullptr, &k.uvSrv))) {
+      k.shaderBad = true; emit("kinfo %s tekstur bidang NV12 tidak bisa dibuat — memakai jalur lama", k.id.c_str()); return false;
+    }
+    k.pw = w; k.ph = h;
+  }
+  g_ctx->UpdateSubresource(k.ty.Get(), 0, nullptr, nv, w, 0);
+  g_ctx->UpdateSubresource(k.tuv.Get(), 0, nullptr, nv + (size_t)w * h, w, 0); // baris UV: w/2 pasang × 2 byte = w byte
+  const int si = kSlotFree(k); KDec::Slot& S = k.slot[si];
+  if (!S.rtv && FAILED(g_dev->CreateRenderTargetView(S.t.Get(), nullptr, &S.rtv))) { k.shaderBad = true; emit("kinfo %s target render slot gagal — memakai jalur lama", k.id.c_str()); return false; }
+  pipeline(); viewport(k.slotW, k.slotH);
+  float bf[4] = { 0, 0, 0, 0 }; g_ctx->OMSetBlendState(nullptr, bf, 0xffffffff); // timpa (buram)
+  g_ctx->OMSetRenderTargets(1, S.rtv.GetAddressOf(), nullptr);
+  const float kr = k.hd ? 0.2126f : 0.299f, kb = k.hd ? 0.0722f : 0.114f;
+  const float dst[4] = { -1, 1, 1, -1 }, uv[4] = { 0, 0, 1, 1 }, col[4] = { 1, 1, 1, 1 };
+  const float p2[4] = { k.full ? 1.f : 255.f / 219, k.full ? 0.f : 16.f / 255, k.full ? 1.f : 255.f / 224, 0 }, p3[4] = { kr, kb, 0, 0 }, p4[4] = { 0, 0, 0, 0 };
+  setCB6(dst, uv, col, p2, p3, p4);
+  ID3D11ShaderResourceView* sv[2] = { k.ySrv.Get(), k.uvSrv.Get() }; g_ctx->PSSetShaderResources(0, 2, sv);
+  g_ctx->PSSetShader(g_psNV12.Get(), nullptr, 0);
+  g_ctx->Draw(4, 0);
+  ID3D11ShaderResourceView* nul[2] = { nullptr, nullptr }; g_ctx->PSSetShaderResources(0, 2, nul);
+  g_ctx->OMSetRenderTargets(0, nullptr, nullptr);
   S.st = 1; S.ts = ts; S.due = due;
   return true;
 }
@@ -1854,6 +1906,7 @@ static void kRaw(const std::string& id, int fmt, UINT w, UINT h, bool hd, bool f
   const double due = kSchedule(k, ts, at);
   bool ok = false;
   if (fmt == 2) ok = kPut(k, data.data(), w * 4, ts, due);
+  else if (kShaderNV12(k, data.data(), w, h, ts, due)) ok = true; // jalur utama: shader (tanpa Video Processor)
   else if (k.vdev) {
     if (!k.nv12) {
       D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_NV12; d.SampleDesc.Count = 1;
@@ -2803,6 +2856,16 @@ static int selftest(bool warp) {
     for (int i = 12; i < 20; i++) { char b[128]; snprintf(b, sizeof b, "kraw kr 2 %u %u 1 0 %lld %zu", W, H, (long long)i * 33333, bg.size()); g_cmdAt = nowMs(); command(b, bg); g_cmdAt = 0; run(1); Sleep(33); }
     for (int r = 0; r < 10; r++) { run(1); Sleep(20); }
     chk(g_pgm, 960, 540, 32, 128, 192, 8, "KLMCAM mentah BGRA di Program (32,128,192)");
+    { // warna (chroma ≠ netral): hasil konversi = rumus BT.709 rentang terbatas (sama dengan jalur CPU)
+      std::vector<uint8_t> cn((size_t)W * H * 3 / 2); memset(cn.data(), 120, (size_t)W * H);
+      for (size_t i = (size_t)W * H; i < cn.size(); i += 2) { cn[i] = 100; cn[i + 1] = 170; }
+      for (int i = 0; i < 6; i++) { char b[128]; snprintf(b, sizeof b, "kraw kr 0 %u %u 1 0 %lld %zu", W, H, (long long)(20 + i) * 33333, cn.size()); g_cmdAt = nowMs(); command(b, cn); g_cmdAt = 0; run(1); Sleep(33); }
+      for (int r = 0; r < 10; r++) { run(1); Sleep(20); }
+      const double Y = (120 - 16) * 255.0 / 219, U = (100 - 128) * 255.0 / 224, V = (170 - 128) * 255.0 / 224, kr = 0.2126, kb = 0.0722;
+      const double R = Y + 2 * (1 - kr) * V, B = Y + 2 * (1 - kb) * U, G = (Y - kr * R - kb * B) / (1 - kr - kb);
+      chk(g_pgm, 960, 540, (int)std::lround(R), (int)std::lround(G), (int)std::lround(B), 6, "KLMCAM mentah NV12 berwarna di Program (konversi YUV→RGB)");
+      emit("  (info) jalur konversi KLMCAM mentah: %s", g_kdec.count("kr") && g_kdec["kr"]->ty ? "shader" : g_kdec.count("kr") && g_kdec["kr"]->vdev ? "Video Processor" : "CPU");
+    }
     // lompatan cap waktu besar (HP menyambung ulang) tidak membekukan gambar
     for (int i = 0; i < 8; i++) { char b[128]; snprintf(b, sizeof b, "kraw kr 0 %u %u 1 0 %lld %zu", W, H, 900000000000LL + (long long)i * 33333, nv.size()); g_cmdAt = nowMs(); command(b, nv); g_cmdAt = 0; run(1); Sleep(33); }
     for (int r = 0; r < 10; r++) { run(1); Sleep(20); }

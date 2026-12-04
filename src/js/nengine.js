@@ -1002,7 +1002,7 @@ onmessage = (e) => { const m = e.data || {};
   N.kSync = kSync;
   function kEv(t, rest) {
     const a = rest.split(' '), k = kcams.get(a[0]); if (!k) return;
-    if (t === 'kok') { k.ok = true; k.w = +a[1]; k.h = +a[2]; k.dxva = a[3] === '1'; k.last = Date.now(); }
+    if (t === 'kok') { k.ok = true; k.err = ''; k.w = +a[1]; k.h = +a[2]; k.dxva = a[3] === '1'; k.last = Date.now(); } // frame tayang → galat lama tidak berlaku lagi
     else if (t === 'kerr') { k.err = rest.slice(a[0].length + 1); }
   }
   /** berapa kali gambar KLMCAM ini tersendat > 0,3 dtk (tidak ada frame dari WebRTC) dalam 60 detik terakhir */
