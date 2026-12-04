@@ -129,6 +129,10 @@ function createMain() {
   };
   const fitSoon = () => { clearTimeout(zT); zT = setTimeout(fitZoom, 40); };
   ['resize', 'move', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore'].forEach((ev) => mainWin.on(ev, fitSoon));
+  // keadaan jendela untuk laporan Kesehatan: saat diperkecil / disembunyikan, halaman tetap "terlihat" (backgroundThrottling mati)
+  // tetapi frame tampilan dijeda → jangan dicatat sebagai tersendat
+  const winState = () => { try { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('win:state', { min: mainWin.isMinimized(), vis: mainWin.isVisible(), focus: mainWin.isFocused() }); } catch (e) {} };
+  ['minimize', 'restore', 'hide', 'show', 'focus', 'blur'].forEach((ev) => mainWin.on(ev, winState));
   mainWin.webContents.on('dom-ready', fitZoom); mainWin.webContents.on('did-finish-load', fitZoom);
   mainWin.webContents.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3) { splashStep(null, 'Gagal memuat antarmuka (' + desc + ') — mencoba lagi…'); setTimeout(() => { if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/`).catch(() => {}); }, 800); } });
   // stabilitas: bila proses tampilan mati/macet, muat ulang sendiri dan pulihkan sesi terakhir (autosave tiap 10 detik)

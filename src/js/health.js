@@ -28,6 +28,16 @@
   const heapNow = () => (performance.memory ? performance.memory.usedJSHeapSize : 0);
   H.heap = [];
   setInterval(() => { const u = heapNow(); if (!u) return; H.heap.push({ t: performance.now(), u }); if (H.heap.length > 20) H.heap.shift(); }, 1000);
+  // jendela diperkecil / disembunyikan (dari proses utama) — frame pada rentang ini bukan tersendat yang terlihat
+  H.win = { min: false, vis: true }; H.invis = []; H.hiddenLf = 0;
+  const winOff = () => H.win.min || H.win.vis === false;
+  if (KM.isElectron && window.klm && window.klm.on) window.klm.on('win:state', (w) => {
+    const was = winOff(); H.win = w || H.win; const now = performance.now();
+    if (!was && winOff()) H.invis.push({ from: now, to: Infinity });
+    else if (was && !winOff() && H.invis.length) H.invis[H.invis.length - 1].to = now + 1500; // sesaat sesudah tampil lagi juga diabaikan
+    if (H.invis.length > 40) H.invis.shift();
+  });
+  const inInvis = (a, b) => H.invis.some((x) => a < x.to && b > x.from);
   H.lf = []; // semua frame >50 ms (5 menit terakhir) — tersendat kecil yang terasa sebagai fps turun
   H.bootLf = { n: 0, max: 0 };
   try {
@@ -36,7 +46,9 @@
         // saat KLM dibuka (jendela belum tampil / modul dinyalakan) dan saat jendela tersembunyi/diminimize, frame panjang
         // bukan tersendat yang terlihat → dihitung terpisah, tidak dicatat sebagai masalah
         if (!KM.bootT || !KM.bootT.ready || e.startTime < KM.bootT.ready + 1500) { H.bootLf.n++; H.bootLf.max = Math.max(H.bootLf.max, Math.round(e.duration)); continue; }
-        if (document.visibilityState === 'hidden') continue;
+        if (document.visibilityState === 'hidden' || winOff() || inInvis(e.startTime, e.startTime + e.duration)) { H.hiddenLf++; continue; }
+        // frame ±1 detik tanpa kode yang berjalan = tampilan sedang tidak digambar (jendela tertutup jendela lain / layar mati), bukan beban KLM
+        if (e.duration > 950 && e.duration < 1060 && !(e.blockingDuration > 0) && !(e.scripts || []).some((x) => x.duration > 5)) { H.hiddenLf++; continue; }
         const t = performance.timeOrigin + e.startTime;
         H.lf.push({ t, d: Math.round(e.duration) }); while (H.lf.length && H.lf[0].t < Date.now() - 300000) H.lf.shift();
         if (e.duration < 120) continue;
@@ -94,7 +106,7 @@
 
     // 1) frame mixer turun (bukan mode diam yang memang sengaja hemat)
     const f = outFps(); st.lastFps = f;
-    if (!E.quiet && !document.hidden && f > 0 && f < fpsT * 0.88) st.fpsLow++; else st.fpsLow = 0; // jendela diminimize: render memang dijeda
+    if (!E.quiet && !document.hidden && !winOff() && f > 0 && f < fpsT * 0.88) st.fpsLow++; else st.fpsLow = 0; // jendela diminimize: render memang dijeda
     if (st.fpsLow >= 5) add('fps', f < fpsT * 0.6 ? 'bad' : 'warn', 'Frame mixer turun: ' + f + ' dari ' + fpsT + ' fps', 'Gerakan di siaran bisa patah-patah. Pilih mode performa Hemat/Seimbang, kurangi input video yang tampil bersamaan, atau turunkan resolusi/fps output.');
     // 2) mesin native kehabisan waktu per frame (GPU berat)
     if (N.state === 'ready' && N.ms > 0 && N.ms > (1000 / fpsT) * 0.85) st.natHeavy++; else st.natHeavy = 0;
@@ -246,6 +258,7 @@
     { const NL = KM.link && KM.link.net; if (NL && NL.room) { const st = NL.room.stats ? NL.room.stats() : null; L.push('KLMCAM internet (NetLink): broker tersambung ' + (NL.online || 0) + (st ? ', diterima ' + st.msg + ' pesan / ' + st.pk + ' paket / ' + Math.round(st.bytes / 1024) + ' KB sejak aktif, paling banyak ' + st.maxPk + ' paket dalam satu pesan' : '')); } }
     if (S.streaming && KM.rec.stats) L.push('Streaming: ' + KM.rec.stats.bitrate + ' speed ' + KM.rec.stats.speed);
     L.push('Masalah aktif: ' + (H.issues.length ? H.issues.map((x) => x.title).join(' | ') : 'tidak ada'));
+    if (H.hiddenLf) L.push('Frame saat jendela diperkecil / tidak digambar (bukan tersendat, tidak dihitung): ' + H.hiddenLf);
     { const lf = H.lf.filter((x) => x.t > Date.now() - 300000); L.push('Kelancaran tampilan 5 menit terakhir: ' + (lf.length ? lf.length + ' frame >50 ms (' + lf.filter((x) => x.d >= 120).length + ' di atas 120 ms, terpanjang ' + Math.max(...lf.map((x) => x.d)) + ' ms)' : 'mulus, tidak ada frame >50 ms')); }
     if (H.jank.length) { L.push('Frame panjang (>120 ms) terakhir:'); H.jank.slice(-25).forEach((j) => L.push('  ' + new Date(j.t).toLocaleTimeString('id-ID') + ' ' + j.d + 'ms (blok ' + j.blk + ', layout paksa ' + j.lay + ')' + (j.act ? ' aksi="' + j.act + '"' : '') + (j.gc ? ' GC? memori JS turun ' + j.gc + ' MB' : '') + (j.sc.length ? ' | ' + j.sc.join(' ; ') : '') + (j.msg ? ' | ' + j.msg : ''))); }
     L.push('Catatan:'); H.log.slice(-40).forEach((x) => L.push('  ' + new Date(x.t).toLocaleTimeString('id-ID') + ' [' + x.lvl + '] ' + x.msg));
