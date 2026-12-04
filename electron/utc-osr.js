@@ -288,7 +288,7 @@ module.exports = function setupUtcOsr(o) {
   // jeda saat lapisan tidak menampilkan apa-apa (hemat CPU/GPU); halaman tetap dimuat sehingga lanjut seketika
   ipcMain.on('utc:pause', (e, a) => { for (const L of layers.values()) if ((!L_of(a) || L.id === L_of(a)) && L.wc && !L.wc.isDestroyed() && !L.paused) { L.paused = true; try { L.wc.stopPainting(); } catch (er) {} } });
   // lanjut: selalu minta gambar baru (juga bila proses utama tidak sedang menjeda, mis. setelah pindah jalur)
-  ipcMain.on('utc:resume', (e, a) => { for (const L of layers.values()) if ((!L_of(a) || L.id === L_of(a)) && L.wc && !L.wc.isDestroyed() && L.t) { if (L.paused) { L.paused = false; L.zSince = Date.now(); L.zNull = 0; try { L.wc.startPainting(); } catch (er) {} } L.sentFull = false; try { L.wc.invalidate(); } catch (er) {} } });
+  ipcMain.on('utc:resume', (e, a) => { for (const L of layers.values()) if ((!L_of(a) || L.id === L_of(a)) && L.wc && !L.wc.isDestroyed() && L.t) { if (L.paused) { L.paused = false; L.zSince = Date.now(); L.zNull = 0; try { L.wc.startPainting(); } catch (er) {} } L.sentFull = false; try { L.wc.invalidate(); } catch (er) {} if (L.id === 'tk') L.wc.executeJavaScript('window.__klmTkResend && window.__klmTkResend()', true).catch(() => {}); } });
   // pesan dari halaman overlay (running text native): teruskan ke mixer
   ipcMain.on('osr:msg', (e, msg) => {
     for (const L of layers.values()) if (L.wc && !L.wc.isDestroyed() && L.wc.id === e.sender.id) { if (L.t && msg && typeof msg === 'object') tell(L, msg); return; }

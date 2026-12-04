@@ -637,9 +637,10 @@
         const cur = st.perf || 'seimbang';
         const card = (k, title, desc) => h('button.tile' + (cur === k ? '.on' : ''), { style: { alignItems: 'flex-start', textAlign: 'left' }, onclick: () => { KM.perf.apply(k); show('perf'); } }, h('b', { style: { fontSize: '15px', fontWeight: 700 } }, title), h('span', desc));
         return h('div', h('div.sec', h('h4', 'Mode performa'), h('div.tiles', { style: { gridTemplateColumns: 'repeat(3, 1fr)' } },
-          card('hemat', '🍃 Hemat (PC kentang)', '720p 30fps, thumbnail lambat, replay ringan. Paling ringan. Preview tetap setajam Program.'),
-          card('seimbang', '⚖ Seimbang', '1080p, frame rate tetap (30/50/60 fps), preview penuh. Cocok untuk kebanyakan PC/laptop.'),
-          card('kualitas', '💎 Kualitas', 'Resolusi & fps tetap (sampai 4K / 120 fps), preview penuh. Untuk PC dengan GPU kuat.'))),
+          card('hemat', '🍃 Hemat (PC kentang)', 'Pratinjau ringan, thumbnail lambat, replay ringan, efek tampilan dimatikan. Paling ringan.'),
+          card('seimbang', '⚖ Seimbang', 'Pratinjau & thumbnail lancar. Cocok untuk kebanyakan PC/laptop.'),
+          card('kualitas', '💎 Kualitas', 'Pratinjau resolusi penuh, thumbnail tercepat. Untuk PC dengan GPU kuat.')),
+          h('p.muted', 'Mode performa hanya mengatur beban tampilan KLM. Resolusi & fps output (' + st.width + '×' + st.height + ' ' + st.fps + 'fps) diatur di Output dan tidak pernah diubah otomatis.')),
           KM.isElectron ? h('div.sec', h('h4', 'Grafis UTC (GPU)'),
             chk('Zero-copy GPU: grafis UTC dikirim sebagai tekstur GPU langsung ke mixer, tanpa salinan CPU (Windows)', st.utcZeroCopy !== false, (v) => { KM.utc.setZeroCopy(v); setTimeout(() => show('perf'), 600); }),
             h('p.muted', (() => { const z = KM.utc.zc || {}; return z.on ? '✓ Aktif — ' + (z.frames || 0) + ' frame GPU diterima.' : 'Tidak aktif' + (z.why ? ' — ' + z.why : '') + '. Grafis memakai jalur salinan CPU (tetap tampil normal).'; })())) : null,

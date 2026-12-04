@@ -1021,17 +1021,20 @@ function tkNative(n, vp, tr, runs, anim){
     const st = TKN = { id, node: n, tr, anim, w: wF, speed, snap, px0, E0, on: true, oldPx: tr._px };
     const vpOf = () => { const b = vp.getBoundingClientRect(); return { x: b.left * P, y: b.top * P, w: b.width * P, h: b.height * P }; };
     let vpNow = vpOf();
-    window.klmOsr.post({ k: 'strip', id, at, vp: vpNow, w: wF, speed, snap, px0, E0, tiles });
+    st.msg = { k: 'strip', id, at, vp: vpNow, w: wF, speed, snap, px0, E0, tiles };
+    window.klmOsr.post(st.msg);
     tr._px = () => { let p = tkOff(st, EPOCH()) % st.w; if (p < 0) p += st.w; return p / k; };
     st.goT = setTimeout(() => { if (st.on) { anim.pause(); tr.style.visibility = 'hidden'; } }, Math.max(0, at - EPOCH()));
     st.geoT = setInterval(() => { // posisi running text digeser (mis. tarik di pratinjau) → kabari mixer
       if (!st.on || !vp.isConnected) return clearInterval(st.geoT);
-      const v = vpOf(); if (Math.abs(v.x - vpNow.x) + Math.abs(v.y - vpNow.y) + Math.abs(v.w - vpNow.w) + Math.abs(v.h - vpNow.h) > 0.5) { vpNow = v; window.klmOsr.post({ k: 'geo', id, vp: v }); }
+      const v = vpOf(); if (Math.abs(v.x - vpNow.x) + Math.abs(v.y - vpNow.y) + Math.abs(v.w - vpNow.w) + Math.abs(v.h - vpNow.h) > 0.5) { vpNow = v; st.msg.vp = v; window.klmOsr.post({ k: 'geo', id, vp: v }); }
     }, 400);
   };
   setTimeout(go, 0);
   n._klmOut = () => tkLive(n) ? 70 : 0;
 }
+// KLM meminta ubin running text dikirim ulang (lapisan dilanjutkan sesudah jeda / mixer dimuat ulang) — teks tetap tampil
+window.__klmTkResend = () => { const st = TKN; if (NATIVE && st && st.on && st.msg && st.tr.isConnected) window.klmOsr.post(st.msg); };
 setInterval(()=>{ const t = nowStr(); document.querySelectorAll('.tk-clock').forEach(e=>{ if (e.textContent !== t) e.textContent = t; }); }, 1000);
 
 // ===== Logo bug =====

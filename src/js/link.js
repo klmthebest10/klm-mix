@@ -3,6 +3,10 @@
 (function (KM) {
   const S = KM.state;
   const L = KM.link = { ws: null, id: null, peers: new Map(), connected: false, ips: [], ports: {}, slow: [], lastMsg: null };
+  // langkah yang lama (>40 ms) dicatat untuk laporan Kesehatan → dicocokkan dengan frame panjang (beku tampilan)
+  const slowNote = (t, ms, extra) => { if (ms > 40) { L.slow.push(Object.assign({ at: performance.now() - ms, t, run: Math.round(ms) }, extra || {})); if (L.slow.length > 30) L.slow.shift(); } };
+  L.slowNote = slowNote;
+  const pcClose = (pc, why) => { if (!pc) return; const t0 = performance.now(); try { pc.close(); } catch (e) {} slowNote('tutup koneksi HP (' + why + ')', performance.now() - t0); };
 
   function send(o) {
     if (o && typeof o.to === 'string' && o.to.startsWith('net:')) { if (L.net.room) L.net.room.publish('c/' + o.to.slice(4), o); return; } // HP di jaringan lain
@@ -31,7 +35,9 @@
       if (!c.room) { c.room = KLMNet.newRoom(); KM.saveSettings(); }
       L.net.room = await KLMNet.join(c.room, ['m'], {
         status: (n) => { L.net.online = n; KM.changed('peers'); },
-        message: (m) => {
+        message: (m) => { const t0 = performance.now(); try { netMsg(m); } finally { slowNote('internet "' + (m && m.t) + '"', performance.now() - t0); } }
+      });
+      function netMsg(m) {
           if (!m || !m.id) return;
           const id = 'net:' + String(m.id).slice(0, 40);
           let p = L.peers.get(id);
@@ -45,8 +51,7 @@
           }
           p.seen = KM.now();
           if (m.t !== 'hello') onMsg(Object.assign({}, m, { from: id }));
-        }
-      });
+      }
       // HP yang tidak lagi memberi kabar & videonya tidak tersambung dianggap pergi
       L.net.timer = setInterval(() => { const now = KM.now(); for (const p of [...L.peers.values()]) if (p.net && now - (p.seen || 0) > 15000 && !(p.pc && p.pc.connectionState === 'connected')) onMsg({ t: 'peer-leave', id: p.id }); }, 5000);
       return true;
@@ -101,7 +106,7 @@
       case 'peer-leave': {
         const p = L.peers.get(m.id); L.peers.delete(m.id);
         if (p && (p.role === 'camera' || p.role === 'guest')) {
-          if (p.pc) { try { p.pc.close(); } catch (e) {} }
+          if (p.pc) pcClose(p.pc, 'HP keluar');
           const inp = S.inputs.find((i) => i.rt.camId === m.id);
           if (inp) { inp.rt.camId = null; KM.inputTypes[inp.type].setStream(inp, null); }
           KM.toast((p.role === 'guest' ? '📞 Tamu keluar: ' : '📱 KLMCAM terputus: ') + (p.name || ''), 'warn');
@@ -183,11 +188,13 @@
   }
   function startCam(inp, peer) {
     inp.rt.camId = peer.id;
-    if (peer.pc) { try { peer.pc.close(); } catch (e) {} }
+    if (peer.pc) pcClose(peer.pc, 'sambung ulang');
     const ice = peer.net && window.KLMNet ? KLMNet.ice(netCfg().turn) : []; // LAN: langsung; internet: STUN (+TURN bila diisi)
     // kualitas yang baru dipilih di HP (dikirim saat HP menyambung ulang) dipakai, bukan ditimpa
     if (peer.meta && QUALITIES.includes(peer.meta.quality)) { inp.opts.quality = peer.meta.quality; peer.meta.quality = ''; KM.changed('input'); }
+    const tPc = performance.now();
     const pc = new RTCPeerConnection({ iceServers: ice, bundlePolicy: 'max-bundle' });
+    slowNote('buat koneksi HP', performance.now() - tPc);
     peer.pc = pc; peer.inputId = inp.id; clearTimeout(peer.discT);
     pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'signal', to: peer.id, data: { ice: e.candidate } }); };
     const ms = new MediaStream();

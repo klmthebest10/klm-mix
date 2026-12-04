@@ -58,13 +58,12 @@
           .map((x) => Math.round(x.duration) + 'ms ' + ((x.sourceFunctionName || x.invoker || '?') + ' ' + String(x.sourceURL || '').split('/').pop().split('?')[0] + (x.sourceCharPosition > 0 ? '@' + x.sourceCharPosition : '')).trim());
         const lay = (e.scripts || []).reduce((a, x) => a + (x.forcedStyleAndLayoutDuration || 0), 0);
         const act = lastAct.t > e.startTime - 1000 && lastAct.t < e.startTime + e.duration ? lastAct.what : '';
-        // frame panjang di penanganan pesan WebSocket LAN → pesan mana (jenis, ukuran, waktu baca/tangani)
+        // langkah KLM yang tercatat lama di dalam rentang frame ini (pesan HP/KLMCAM LAN & internet, buka/tutup koneksi HP)
         let msg = '';
-        for (const x of e.scripts || []) {
-          if (!/onmessage/i.test(x.invoker || '') || !KM.link) continue;
-          const st = x.startTime || e.startTime, en = st + x.duration;
-          const hit = (KM.link.slow || []).filter((q) => q.at >= st - 5 && q.at <= en).pop() || (KM.link.lastMsg && KM.link.lastMsg.at >= st - 5 && KM.link.lastMsg.at <= en ? KM.link.lastMsg : null);
-          if (hit) msg = 'pesan "' + hit.t + '"' + (hit.role ? '/' + hit.role : '') + ' ' + Math.round(hit.size / 1024) + ' KB, baca ' + (hit.parse != null ? hit.parse : '?') + ' ms, tangani ' + hit.run + ' ms' + (hit.run + (hit.parse || 0) < x.duration / 2 ? ' (sisanya di lanjutan async/microtask)' : '');
+        if (KM.link) {
+          const hits = (KM.link.slow || []).filter((q) => q.at >= e.startTime - 5 && q.at <= e.startTime + e.duration);
+          if (hits.length) msg = hits.slice(-3).map((h) => (h.size != null ? 'pesan "' + h.t + '"' + (h.role ? '/' + h.role : '') + ' ' + Math.round(h.size / 1024) + ' KB baca ' + h.parse + ' ms tangani ' + h.run + ' ms' : h.t + ' ' + h.run + ' ms')).join(' + ');
+          else if ((e.scripts || []).some((x) => /onmessage/i.test(x.invoker || '') && x.duration > 200)) msg = 'tidak ada langkah KLM yang lama di dalamnya (jeda di luar kode KLM)';
         }
         // memori JS turun banyak di sekitar frame ini → kemungkinan besar jeda GC (bukan kode KLM yang lambat)
         let gc = 0; { const before = H.heap.filter((x) => x.t <= e.startTime).pop(), u = heapNow(); if (before && u && before.u - u > 30e6) gc = Math.round((before.u - u) / 1e6); }
