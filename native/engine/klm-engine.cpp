@@ -1563,6 +1563,7 @@ struct KDec {
   ComPtr<ID3D11Texture2D> nv12; // jalur CPU
   int errs = 0; bool waitKey = false;
   bool raw = false, full = false; // raw: frame sudah didekode Chromium (kraw), tanpa dekoder H.264 sendiri
+  std::atomic<LONGLONG> shownTs{ -1 }; int ooo = 0; // cap waktu frame terakhir yang tayang: frame yang lebih tua tidak pernah ditayangkan sesudahnya
   // urutan frame H.264 (frame_num) — frame hilang / terlambat → tunggu frame kunci, tidak pernah mendekode di atas referensi yang hilang (= bercak)
   int log2MaxFn = 0; bool sepColour = false; int prevRefFn = -1; int gaps = 0, drops = 0;
   // jadwal tayang (jitter buffer kecil): frame terdekode masuk cincin, ditayangkan menurut cap waktu RTP → gerakan rata
@@ -1780,6 +1781,7 @@ static void kPresentAll(double now) {
     if (pick < 0 && ready >= KDec::NS - 2 && now - oldest > -150) for (int i = 0; i < KDec::NS; i++) if (k.slot[i].st == 1 && (pick < 0 || k.slot[i].ts < k.slot[pick].ts)) pick = i;
     if (pick < 0) continue;
     const LONGLONG pts = k.slot[pick].ts;
+    if (k.raw) k.shownTs = pts;
     { Cam& c = *k.cam; std::lock_guard<std::mutex> lc(c.mx);
       if (camTex(c, k.slotW, k.slotH, DXGI_FORMAT_B8G8R8A8_UNORM, true)) { g_ctx->CopyResource(c.tex.Get(), k.slot[pick].t.Get()); c.got = true; } }
     for (int i = 0; i < KDec::NS; i++) if (k.slot[i].st == 1 && k.slot[i].ts <= pts) k.slot[i].st = 0;
@@ -1929,6 +1931,9 @@ static void kRaw(const std::string& id, int fmt, UINT w, UINT h, bool hd, bool f
     k.cw = w; k.ch = h; k.dw = w; k.dh = h; k.hd = hd; k.full = full; k.vp.Reset(); k.ven.Reset(); k.iv.clear(); for (auto& sl : k.slot) sl.ov.Reset();
   }
   const LONGLONG ts = tsUs * 10; // → 100 ns
+  // frame yang lebih tua dari yang sudah tayang (tiba terlambat / tertukar urutan) → dibuang. Dulu tetap ditayangkan sesudah frame
+  // yang lebih baru: gambar sesaat mundur — tak terlihat saat diam, tapi saat kamera digerakkan tampak seperti kedip/kilatan
+  if (k.shownTs >= 0 && ts <= k.shownTs && k.shownTs - ts < 20000000LL) { k.ooo++; return; }
   const double due = kSchedule(k, ts, at);
   bool ok = false;
   if (fmt == 2) ok = kPut(k, data.data(), w * 4, ts, due);
@@ -2927,6 +2932,13 @@ static int selftest(bool warp) {
     for (int i = 0; i < 8; i++) { char b[128]; snprintf(b, sizeof b, "kraw kr 0 %u %u 1 0 %lld %zu", W, H, 900000000000LL + (long long)i * 33333, nv.size()); g_cmdAt = nowMs(); command(b, nv); g_cmdAt = 0; run(1); Sleep(33); }
     for (int r = 0; r < 10; r++) { run(1); Sleep(20); }
     chk(g_pgm, 960, 540, 156, 156, 156, 8, "KLMCAM mentah sesudah lompatan cap waktu");
+    { // frame terlambat (urutan tertukar, cap waktu lebih tua dari yang sudah tayang) tidak boleh tayang → gambar tidak mundur/berkedip
+      std::vector<uint8_t> dk((size_t)W * H * 3 / 2); memset(dk.data(), 40, (size_t)W * H); memset(dk.data() + (size_t)W * H, 128, (size_t)W * H / 2);
+      char b[128]; snprintf(b, sizeof b, "kraw kr 0 %u %u 1 0 %lld %zu", W, H, 900000000000LL + 3LL * 33333, dk.size()); g_cmdAt = nowMs(); command(b, dk); g_cmdAt = 0;
+      for (int r = 0; r < 8; r++) { run(1); Sleep(20); }
+      chk(g_pgm, 960, 540, 156, 156, 156, 8, "KLMCAM frame terlambat (urutan tertukar) tidak ditayangkan");
+      emit("  (info) frame tertukar urutan dibuang: %d", g_kdec.count("kr") ? g_kdec["kr"]->ooo : -1);
+    }
     command("kdecoff kr"); command("pgm a"); run(2);
     emit("  %s KLMCAM mentah dihentikan", !g_kdec.count("kr") ? "OK " : "GAGAL"); if (g_kdec.count("kr")) ok = 0;
   }

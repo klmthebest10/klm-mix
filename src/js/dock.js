@@ -263,7 +263,8 @@
       const pz = KM.nengine && KM.nengine.kPauses ? KM.nengine.kPauses(inp) : 0;
       const ex = peer && peer.info ? [peer.info.shutter ? peer.info.shutter + (peer.info.iso ? ' ISO ' + peer.info.iso : '') : '',
         wf && wf.rssi ? '📶 ' + wf.rssi + ' dBm' + (wf.freq ? ' ' + (wf.freq >= 4900 ? '5 GHz' : '2,4 GHz') : '') + (wf.lock ? ' ⚡' : '') : wf && wf.lock ? '⚡ penguat Wi-Fi' : '',
-        peer.info.hitch ? 'HP tersendat ' + peer.info.hitch + '×/mnt' : '', pz ? '⏸ ' + pz + '× tersendat/mnt (jaringan)' : '', fpsHint(peer.info)].filter(Boolean).join(' • ') : '';
+        peer.info.hitch ? 'HP tersendat ' + peer.info.hitch + '×/mnt' : '', pz ? '⏸ ' + pz + '× tersendat/mnt (jaringan)' : '', fpsHint(peer.info),
+        !peer.info.app ? '⚠ halaman kamera HP versi lama — perbarui aplikasi KLM di HP (perbaikan kedip/kecerahan)' : ''].filter(Boolean).join(' • ') : '';
       return fold('cam-' + inp.id, KM.inputNum(inp) + '. ' + inp.title, {
         cls: 'camq' + (tl === 'program' ? '.pgm' : tl === 'preview' ? '.pvw' : ''),
         badge: h('span.pill' + (peer ? '.ok' : '.warn'), peer ? 'Terhubung' : 'Slot ' + o.slot + ' menunggu'),

@@ -143,6 +143,16 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.3
+Versi uji (beta, PC + APK HP) — kedip/kilatan KLMCAM saat kamera digerakkan:
+- **Gambar tidak pernah tayang mundur.** Frame KLMCAM diproses berdua secara paralel; kadang frame yang lebih lama selesai belakangan lalu tetap ditayangkan sesudah frame yang lebih baru. Saat kamera diam tidak terlihat, tapi saat kamera digerakkan tampak seperti kedip/kilatan. Kini frame yang tertukar urutan dibuang di dua tempat (pengirim ke mesin native & mesin native).
+- **Tafsiran warna dikunci per kamera.** Saat kamera digerakkan, WebRTC mengganti resolusi/dekoder dan info warnanya bisa ikut berganti (rentang penuh ↔ terbatas) → gambar sesaat lebih kontras/pucat. Kini dikunci; rentang penuh juga dideteksi dari isi gambar. HP tegak (1080×1920) tidak lagi berpindah jalur konversi.
+- **AE KLMCAM tidak mengejar saat kamera digerakkan:** selama gambar berubah cepat (lampu/jendela lewat di bingkai), kecerahan ditahan sampai gambar tenang ±1,5 detik.
+- **Kunci orientasi di HP:** saat kamera dinyalakan orientasi layar dikunci pada posisi HP saat itu (APK), jadi gambar tidak berputar tegak ↔ mendatar ketika HP dimiringkan. Tombol 🔒/🔓 baru untuk membuka/mengunci.
+- **Tidak macet 1,6 detik saat HP menyambung:** pustaka WebRTC kini disiapkan saat KLM dibuka (layar pembuka) dan sertifikat koneksi dipakai ulang — sebelumnya disiapkan saat HP pertama menyambung di tengah acara.
+- KLMCAM yang sempat mengalami galat sesaat kembali ke mesin native otomatis begitu frame mengalir lagi (dulu tetap di jalur biasa sampai HP menyambung ulang).
+- Panel KLMCAM di PC memberi tanda bila halaman kamera di HP masih versi lama. Laporan Kesehatan: versi aplikasi HP, orientasi, frame tertukar urutan, tafsiran warna, lama penyiapan WebRTC.
+
 ### Baru di v1.21.0-beta.2
 Versi uji (beta, PC + APK HP):
 - **KLMCAM: gambar tidak lagi berkedip & redup-terang naik-turun.** Pengatur kecerahan otomatis KLMCAM (mode shutter *Otomatis tepat*) dulu mengukur kecerahan tiap 0,7 detik dan langsung mengubah ISO bila selisihnya ±12% — orang lewat, baju putih, atau lampu sorot sesaat membuat gambar terus naik-turun, dan di sebagian HP tiap perubahan memunculkan kedip sesaat. Kini kecerahan diukur rata-rata ±2,5 detik, baru disesuaikan bila selisihnya berarti (±0,35 EV) dan bertahan, lalu berhenti begitu pas — perubahan ISO turun dari ±16×/menit menjadi hanya saat cahaya ruangan benar-benar berubah.

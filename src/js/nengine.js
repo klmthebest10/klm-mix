@@ -576,7 +576,7 @@
     else if (t === 'srcerr') { const id = rest.split(' ')[0]; const m = media.get(id); if (m) { m.ok = false; m.err = rest.slice(id.length + 1); } else { srcErr.add(id); srcSent.delete(id); } KM.log && KM.log('mesin native: ' + rest); }
     else if (t === 'stats') { const m = /fps=(\d+) ms=([\d.]+) mem=(\d+)/.exec(rest); if (m) { N.fps = +m[1]; N.ms = +m[2]; N.mem = +m[3]; } const u = /utex=(\d+)/.exec(rest); if (u) N.utex = +u[1]; const cm = /cams=(\S+)/.exec(rest); N.camStat = cm ? cm[1] : '-';
       // dekoder KLMCAM masih menghasilkan frame? (jumlah frame per id dari statistik mesin)
-      if (cm) for (const part of cm[1].split(',')) { const [id, f] = part.split(':'); const k = kcams.get(id); if (k) { if (+f !== k.n) k.last = Date.now(); k.n = +f; } } }
+      if (cm) for (const part of cm[1].split(',')) { const [id, f] = part.split(':'); const k = kcams.get(id); if (k) { if (+f !== k.n) { k.last = Date.now(); if (k.err && ++k.okRun >= 3) k.err = ''; } else k.okRun = 0; k.n = +f; } } } // frame terus mengalir → galat sesaat tidak membuat KLMCAM keluar dari native selamanya
     else if (t === 'probe') { const f = probeWait.shift(); if (f) f(rest.split(' ').map(Number)); }
     else if (t === 'click') clickFwd(rest.split(' '));
     else if (t === 'uready') { uready.add(rest); if (rest[0] === 'w') wready.add(rest); }
@@ -940,14 +940,16 @@ async function pump(id, readable) {
     if (c.lastAt && now - c.lastAt > 300) c.gaps.push(now); c.lastAt = now; c.n++;
     if (f.displayWidth !== c.lsw || f.displayHeight !== c.lsh) { if (c.lsw) c.rch.push(now); c.lsw = f.displayWidth; c.lsh = f.displayHeight; } // HP mengubah resolusi (WebRTC menyesuaikan jaringan)
     if (!c.on || !port || c.busy >= 2) { f.close(); if (c.on) c.drop++; continue; } // salinan sebelumnya belum selesai → lewati (frame mandiri, aman)
-    c.busy++;
+    c.busy++; const seq = ++c.seq;
     (async () => { try {
       const vr = f.visibleRect || { x: 0, y: 0, width: f.displayWidth, height: f.displayHeight };
       let W = vr.width & ~1, H = vr.height & ~1, rect = { x: vr.x, y: vr.y, width: W, height: H };
       let buf = null, fmt = 0, gpu = false; const fm = f.format || '';
       // lebih besar dari output (HP 2K/4K) atau tekstur GPU → diperkecil & dikonversi di GPU
-      const sc = Math.min(1, OUT[0] / f.displayWidth, OUT[1] / f.displayHeight);
-      if (sc < 0.999 || !(fm === 'NV12' || fm === 'I420' || fm === 'I420A')) {
+      // perkecil di GPU hanya untuk frame yang memang lebih besar dari output (2K/4K). HP tegak (1080×1920) jumlah pikselnya sama
+      // dengan output → tetap jalur salin langsung; dulu ikut jalur GPU sehingga tafsiran warnanya berganti saat HP diputar
+      const sc = Math.min(1, OUT[0] / f.displayWidth, OUT[1] / f.displayHeight), big = f.displayWidth * f.displayHeight > OUT[0] * OUT[1] * 1.1;
+      if ((big && sc < 0.999) || !(fm === 'NV12' || fm === 'I420' || fm === 'I420A')) {
         const tw = Math.max(4, Math.floor(f.displayWidth * sc / 4) * 4), th = Math.max(2, Math.floor(f.displayHeight * sc / 2) * 2);
         const b = glNV12(f, tw, th); if (b) { buf = b; W = tw; H = th; gpu = true; }
       }
@@ -964,10 +966,23 @@ async function pump(id, readable) {
         cx.drawImage(f, vr.x, vr.y, W, H, 0, 0, W, H); const d = cx.getImageData(0, 0, W, H).data;
         for (let i = 0; i < d.length; i += 4) { const t2 = d[i]; d[i] = d[i + 2]; d[i + 2] = t2; } buf = d.buffer; fmt = 2;
       }
-      // matriks & rentang warna dikunci per kamera: frame yang kadang tanpa info warna tidak membuat tafsiran warna (kecerahan/
-      // kontras) berganti-ganti — tiap pergantian juga membuat mesin native menyiapkan ulang konversinya (kedip sesaat)
-      let mh = gpu ? 1 : hd(f, H), mf = gpu ? 0 : (f.colorSpace && f.colorSpace.fullRange ? 1 : 0);
-      if (!gpu) { const cs = f.colorSpace || {}; if (cs.matrix || cs.fullRange != null) { c.cs = [mh, mf]; } else if (c.cs) { mh = c.cs[0]; mf = c.cs[1]; } }
+      // tafsiran warna DIKUNCI per kamera. Dulu diikuti per frame: saat HP digerakkan WebRTC mengganti resolusi / dekoder, info
+      // warnanya ikut berganti (rentang penuh ↔ terbatas, BT.601 ↔ BT.709) → gambar berkedip lebih kontras/pucat sesaat.
+      // Rentang penuh juga dideteksi dari isi gambar (ada luma < 7 / > 251, mustahil di rentang terbatas); sekali penuh tetap penuh.
+      let mh = 1, mf = 0;
+      if (!gpu) {
+        const cs = f.colorSpace || {};
+        if (c.mx == null) c.mx = cs.matrix ? (cs.matrix === 'bt709' ? 1 : 0) : (H >= 720 ? 1 : 0);
+        if (cs.fullRange === true) c.fullSeen = true;
+        if (!c.fullSeen && fmt === 0 && buf && (c.n & 7) === 0) { // tiap 8 frame: ±8 ribu titik luma
+          const y = new Uint8Array(buf, 0, W * H), st = Math.max(1, Math.floor(W * H / 8000)); let o = 0, n = 0;
+          for (let i = (st >> 1); i < y.length; i += st) { const v = y[i]; if (v < 7 || v > 251) o++; n++; }
+          if (n && o / n > 0.01) { if (++c.fullEv >= 3) c.fullSeen = true; } else if (c.fullEv > 0 && o === 0) c.fullEv--;
+        }
+        mh = c.mx; mf = c.fullSeen ? 1 : 0;
+      }
+      if (seq < c.posted) { c.ooo++; return; } // frame lebih lama selesai belakangan → dibuang (tidak pernah tayang mundur)
+      c.posted = seq;
       const ck = (gpu ? 'g' : 'c') + mh + mf; if (ck !== c.ck) { if (c.ck) c.cch.push(performance.now()); c.ck = ck; }
       const m = { id: c.eid, raw: 1, fmt, w: W, h: H, hd: mh, full: mf, ts: Math.max(0, Math.round(f.timestamp || 0)), buf };
       try { port.postMessage(m); c.sent++; c.fmt = (fm || 'gpu') + (gpu ? '→gl' : ''); c.w = W; c.h = H; c.sw = f.displayWidth; c.sh = f.displayHeight; } catch (e) { port = null; }
@@ -975,12 +990,12 @@ async function pump(id, readable) {
   }
   c.reader = null;
 }
-setInterval(() => { const now = performance.now(); postMessage({ st: [...cams].map(([id, c]) => { c.gaps = c.gaps.filter((t) => now - t < 60000); c.rch = c.rch.filter((t) => now - t < 60000); c.cch = c.cch.filter((t) => now - t < 60000); return [id, { n: c.n, sent: c.sent, drop: c.drop, gaps: c.gaps.length, fmt: c.fmt, w: c.w, h: c.h, sw: c.sw, sh: c.sh, rch: c.rch.length, cch: c.cch.length, cs: c.ck || '', err: c.err || G.err || '', live: now - (c.lastAt || 0) < 1500 }]; }) }); }, 1000);
+setInterval(() => { const now = performance.now(); postMessage({ st: [...cams].map(([id, c]) => { c.gaps = c.gaps.filter((t) => now - t < 60000); c.rch = c.rch.filter((t) => now - t < 60000); c.cch = c.cch.filter((t) => now - t < 60000); return [id, { n: c.n, sent: c.sent, drop: c.drop, gaps: c.gaps.length, fmt: c.fmt, w: c.w, h: c.h, sw: c.sw, sh: c.sh, rch: c.rch.length, cch: c.cch.length, cs: c.ck || '', ooo: c.ooo, err: c.err || G.err || '', live: now - (c.lastAt || 0) < 1500 }]; }) }); }, 1000);
 onmessage = (e) => { const m = e.data || {};
   if (m.port) port = m.port;
   if (m.out && m.out[0] > 0 && m.out[1] > 0) OUT = [m.out[0], m.out[1]];
   if (m.add) { const old = cams.get(m.add); if (old && old.reader) try { old.reader.cancel(); } catch (er) {} if (old && old.track) try { old.track.stop(); } catch (er) {}
-    const c = { eid: m.add, on: !!m.on, busy: 0, n: 0, sent: 0, drop: 0, gaps: [], rch: [], cch: [], lsw: 0, lsh: 0, cs: null, ck: '', lastAt: 0, fmt: '', w: 0, h: 0, err: '', track: m.track || null }; cams.set(m.add, c);
+    const c = { eid: m.add, on: !!m.on, busy: 0, n: 0, sent: 0, drop: 0, gaps: [], rch: [], cch: [], lsw: 0, lsh: 0, ck: '', mx: null, fullSeen: false, fullEv: 0, seq: 0, posted: 0, ooo: 0, lastAt: 0, fmt: '', w: 0, h: 0, err: '', track: m.track || null }; cams.set(m.add, c);
     let rd = m.readable; if (!rd && m.track) { try { rd = new MediaStreamTrackProcessor({ track: m.track, maxBufferSize: 2 }).readable; } catch (er) { c.err = 'MediaStreamTrackProcessor: ' + er.message; } }
     if (rd) pump(m.add, rd); }
   if (m.on) { const c = cams.get(m.on); if (c) c.on = true; }

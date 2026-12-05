@@ -7,7 +7,7 @@
     slot: KMP.get('slot', 1), name: KMP.get('camname', KMP.deviceName()), facing: KMP.get('facing', 'environment'),
     quality: KMP.get('quality', '1080p30'), ns: KMP.get('ns', false), mirror: KMP.get('mirror', true), mic: true, fpsLock: KMP.get('fpsLock', true),
     shutter: String(KMP.get('shutter', 'auto')), hz: String(KMP.get('hz', hzDefault())), bright: +KMP.get('bright', 0) || 0,
-    auto: KMP.get('autoLite', true) !== false, boost: KMP.get('wifiBoost', true) !== false
+    auto: KMP.get('autoLite', true) !== false, boost: KMP.get('wifiBoost', true) !== false, olock: KMP.get('olock', true) !== false
   };
   const QUALS = ['720p30', '720p60', '1080p30', '1080p60', '1440p30', '2160p30'];
   if (!QUALS.includes(cfg.quality)) cfg.quality = '1080p30';
@@ -303,7 +303,7 @@
   // tidak membuat gambar redup-terang naik-turun. Tempat terlalu terang (ISO sudah minimum) → AE kamera HP sendiri yang mengatur
   // (punya anti-kedip lampu 50/60 Hz bawaan), bukan memperpendek shutter di bawah periode kedip lampu (itu yang memunculkan kedip).
   const EX = { manual: false, kind: '', u: 0, uT: 0, iso: 0, t: 0, dark: 0, busy: false, unsup: false, told: false, cv: null, img: null, gen: 0, lastApply: 0, hiccup: 0, slow: false, noManual: false,
-    lh: [], ls: 0, out: 0, conv: false, bright: false, brightAt: 0, brightU: 0, backT: 0, backN: 0, hold: 0, chg: [] };
+    lh: [], ls: 0, lr: 0, moveAt: 0, out: 0, conv: false, bright: false, brightAt: 0, brightU: 0, backT: 0, backN: 0, hold: 0, chg: [] };
   function camCaps() { try { return (vTrack && vTrack.getCapabilities) ? vTrack.getCapabilities() || {} : {}; } catch (e) { return {}; } }
   function expCaps() { const c = camCaps(); return (c.exposureMode || []).includes('manual') && c.exposureTime && c.iso ? c : null; }
   function evCaps() { const c = camCaps(); return c.exposureCompensation && c.exposureCompensation.min < 0 ? c.exposureCompensation : null; }
@@ -317,7 +317,7 @@
   const shutterTxt = (u) => (u ? '1/' + Math.round(10000 / u) : '');
   function exStop() { clearInterval(EX.t); EX.t = 0; EX.img = null; }
   function exReset() { exStop(); EX.gen++; EX.manual = false; EX.kind = ''; EX.u = EX.uT = EX.iso = 0; EX.dark = 0; EX.unsup = false; EX.bright = false; meterReset(); }
-  function meterReset() { EX.lh = []; EX.ls = 0; EX.out = 0; EX.conv = false; }
+  function meterReset() { EX.lh = []; EX.ls = 0; EX.lr = 0; EX.out = 0; EX.conv = false; }
   async function exManual(kind) {
     const c = EX.noManual ? null : expCaps(); if (!c) return false;
     const u = Math.round(Math.max(c.exposureTime.min, Math.min(c.exposureTime.max, shutterSec(kind) * 10000))); // satuan 100 µs
@@ -375,7 +375,12 @@
       const now = performance.now();
       if (now - EX.lastApply < 900) return; // kamera masih menerapkan ISO/shutter sebelumnya → frame ini belum mewakili
       // kecerahan terukur: median 5 sampel terakhir (±2,5 dtk) lalu diratakan → gerakan/objek sesaat tidak dihitung
+      // kamera sedang digerakkan (kecerahan antar-sampel melompat > 20%) → tunggu sampai gambar tenang ±1,5 dtk; AE tidak mengejar
+      // tiap lampu/jendela yang lewat di bingkai (itu yang terlihat sebagai kilatan saat kamera digerakkan)
+      const jump = EX.lr > 0 && Math.abs(Math.log(Math.max(0.01, luma) / EX.lr)) > 0.18; EX.lr = luma;
+      if (jump) { EX.moveAt = now; EX.out = 0; }
       EX.lh.push(luma); if (EX.lh.length > 5) EX.lh.shift();
+      if (now - (EX.moveAt || 0) < 1500) return;
       const med = EX.lh.slice().sort((a, b) => a - b)[EX.lh.length >> 1];
       EX.ls = EX.ls ? EX.ls + (med - EX.ls) * 0.4 : med;
       const T = 0.42 * Math.pow(2, (+cfg.bright || 0) / 2.2); // sasaran kecerahan rata-rata (sRGB)
@@ -684,6 +689,7 @@
     lastInfo = { w: s.width, h: s.height, fps, capFps: capFps || 0, want: settings.fps, limit, fpsLock: FG.on || EX.manual, kbps, battery, rtt, loss: Math.round(loss * 100), net: !!cfg.room,
       shutter: EX.manual ? shutterTxt(EX.u) : '', iso: EX.manual ? EX.iso : 0, hitch, avail,
       ae: { mode: EX.manual ? 'klm' : EX.bright ? 'terang' : 'hp', chg: EX.chg.length, luma: EX.ls ? Math.round(EX.ls * 100) : 0 },
+      app: { rev: CAM_REV, apk: APP_VER, orient: OR.locked ? 'kunci' : 'bebas' },
       wifi: wf ? { rssi: wf.rssi || 0, freq: wf.freq || 0, link: wf.link || 0, lock: !!WF.lock } : (WF.lock ? { lock: true } : null),
       opt: { shutter: cfg.shutter, hz: cfg.hz, bright: cfg.bright, shutterOk: !EX.unsup && !!expCaps(), auto: cfg.auto, boost: cfg.boost, boostNative: !!WF.P } };
     sendInfo();
@@ -695,6 +701,28 @@
   }
   if (navigator.getBattery) navigator.getBattery().then((b) => { const u = () => { battery = Math.round(b.level * 100); }; u(); b.addEventListener('levelchange', u); }).catch(() => {});
 
+  // ---------- KUNCI ORIENTASI ----------
+  // Tanpa kunci, HP yang dimiringkan saat kamera digerakkan bisa berputar tegak ↔ mendatar: gambar di KLM ikut berputar/berganti
+  // ukuran sesaat. Saat kamera dinyalakan orientasi layar dikunci pada posisi HP saat itu (APK: kunci native; browser: layar penuh).
+  // Tombol 🔒 membuka kunci (putar HP) lalu mengunci lagi.
+  const OR = { locked: false };
+  async function orientLock(on) {
+    let ok = false;
+    if (WF.P && WF.P.orient) { try { const r = await WF.P.orient({ mode: on ? 'lock' : 'free' }); ok = !!(r && r.ok); } catch (e) {} }
+    if (!ok && screen.orientation) {
+      try {
+        if (on) { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); ok = true; } // browser: mendatar (seperti sebelumnya)
+        else { screen.orientation.unlock(); ok = true; }
+      } catch (e) {}
+    }
+    OR.locked = on && ok;
+    const b = $('rot'); if (b) { b.textContent = OR.locked ? '🔒' : '🔓'; b.title = OR.locked ? 'Orientasi terkunci — ketuk untuk membuka (putar HP)' : 'Orientasi bebas — ketuk untuk mengunci posisi sekarang'; }
+    return OR.locked;
+  }
+  const CAM_REV = 3; let APP_VER = '';
+  window.addEventListener('pagehide', () => { if (OR.locked && WF.P && WF.P.orient) { try { WF.P.orient({ mode: 'free' }); } catch (e) {} } }); // keluar dari kamera → orientasi kembali bebas
+  try { const U = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.KlmUpdater; if (U && U.info) U.info().then((i) => { APP_VER = (i && i.version) || ''; }).catch(() => {}); } catch (e) {}
+
   // ---------- tombol ----------
   $('home').onclick = () => { location.href = KMP.page('hp'); };
   $('flip').onclick = () => flip();
@@ -702,7 +730,11 @@
   $('mic').onclick = () => { cfg.mic = !cfg.mic; if (aTrack) aTrack.enabled = cfg.mic; $('mic').textContent = cfg.mic ? '🎤' : '🔇'; KMP.toast(cfg.mic ? 'Mic aktif' : 'Mic dimatikan'); };
   $('focus').onclick = focusAuto;
   $('zoom').oninput = (e) => applyZoom(+e.target.value);
-  $('full').onclick = async () => { try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (e) {} };
+  $('full').onclick = async () => { try { await document.documentElement.requestFullscreen(); } catch (e) {} if (cfg.olock !== false) orientLock(true); };
+  if ($('rot')) $('rot').onclick = async () => {
+    if (OR.locked) { await orientLock(false); cfg.olock = false; KMP.set('olock', false); KMP.toast('Orientasi bebas — putar HP ke posisi yang diinginkan, lalu ketuk 🔓 untuk mengunci', 4000); }
+    else { const ok = await orientLock(true); cfg.olock = true; KMP.set('olock', true); KMP.toast(ok ? 'Orientasi dikunci — gambar tidak berputar walau HP dimiringkan' : 'HP/browser ini tidak mengizinkan kunci orientasi — matikan "Putar otomatis" di HP', 4000); }
+  };
   $('hideUi').onclick = (e) => { e.stopPropagation(); document.body.classList.add('hide'); KMP.toast('Ketuk layar untuk menampilkan tombol'); };
   video.addEventListener('click', () => document.body.classList.remove('hide'));
   // hemat baterai: berhenti menggambar preview lokal (encoder tetap jalan)
@@ -765,7 +797,8 @@
     KMP.wakeLock(); wifiBoost();
     if ((settings.height || 0) >= 1440 && ((navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4))) KMP.toast('HP ini mungkin berat untuk ' + cfg.quality + ' — bila tersendat, kualitas diturunkan otomatis', 5000);
     connect();
-    try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch (e) {}
+    if (cfg.olock !== false) { const ok = await orientLock(true); if (ok && WF.P) KMP.toast('Orientasi dikunci ' + ((screen.orientation && screen.orientation.type || '').startsWith('portrait') ? 'TEGAK' : 'MENDATAR') + ' — gambar tidak berputar saat HP digerakkan. Ketuk 🔒 untuk mengubah', 4500); }
+    else { try { await document.documentElement.requestFullscreen(); } catch (e) {} }
   };
   labels();
   if (KMP.get('autostart', false)) $('startBtn').click();

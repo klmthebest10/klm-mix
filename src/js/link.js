@@ -60,6 +60,22 @@
   };
   L.netToggle = async (on) => { netCfg().on = !!on; KM.saveSettings(); if (on) await L.netStart(); else L.netStop(); };
 
+  // WebRTC disiapkan saat KLM dibuka (layar pembuka): pembuatan koneksi WebRTC PERTAMA di Chromium menyiapkan pustaka WebRTC,
+  // dekoder/encoder & jaringan secara sinkron — tercatat 1,6 dtk tampilan macet saat HP pertama menyambung di tengah acara.
+  // Sertifikat DTLS dibuat sekali lalu dipakai ulang tiap koneksi HP (tidak dibuat ulang tiap sambung).
+  L.rtcWarm = async function () {
+    if (!window.RTCPeerConnection || L.warmed) return; L.warmed = true;
+    try { L.cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' }); } catch (e) {}
+    const t0 = performance.now(); let pc = null;
+    try { pc = new RTCPeerConnection(L.cert ? { certificates: [L.cert] } : {}); } catch (e) {}
+    KM.bootT.rtc = Math.round(performance.now() - t0);
+    if (pc) {
+      try { pc.addTransceiver('video', { direction: 'recvonly' }); pc.addTransceiver('audio', { direction: 'recvonly' }); await pc.createOffer(); } catch (e) {}
+      try { pc.close(); } catch (e) {}
+    }
+    KM.bootT.rtcAll = Math.round(performance.now() - t0);
+  };
+  const pcCfg = (ice) => { const c = { iceServers: ice, bundlePolicy: 'max-bundle' }; if (L.cert && (!L.cert.expires || L.cert.expires > Date.now() + 3600e3)) c.certificates = [L.cert]; return c; };
   L.connect = function () {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(proto + '//' + location.host + '/ws');
@@ -193,7 +209,7 @@
     // kualitas yang baru dipilih di HP (dikirim saat HP menyambung ulang) dipakai, bukan ditimpa
     if (peer.meta && QUALITIES.includes(peer.meta.quality)) { inp.opts.quality = peer.meta.quality; peer.meta.quality = ''; KM.changed('input'); }
     const tPc = performance.now();
-    const pc = new RTCPeerConnection({ iceServers: ice, bundlePolicy: 'max-bundle' });
+    const pc = new RTCPeerConnection(pcCfg(ice));
     slowNote('buat koneksi HP', performance.now() - tPc);
     peer.pc = pc; peer.inputId = inp.id; clearTimeout(peer.discT);
     pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'signal', to: peer.id, data: { ice: e.candidate } }); };

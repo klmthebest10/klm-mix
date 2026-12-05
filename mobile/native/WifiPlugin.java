@@ -1,6 +1,8 @@
 package com.klm.mix.hp;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -41,6 +43,27 @@ public class WifiPlugin extends Plugin {
     public void stop(PluginCall call) {
         try { if (lock != null && lock.isHeld()) lock.release(); } catch (Exception e) {}
         JSObject o = new JSObject(); o.put("locked", false); call.resolve(o);
+    }
+
+    /** Kunci orientasi layar selama kamera menyala (mode "lock" = posisi sekarang, "free" = ikut sensor) → gambar KLMCAM tidak
+     *  berputar tegak ↔ mendatar saat HP dimiringkan ketika kamera digerakkan. */
+    @PluginMethod
+    public void orient(PluginCall call) {
+        final String mode = call.getString("mode", "lock");
+        final Activity a = getActivity();
+        JSObject o = new JSObject();
+        if (a == null) { o.put("ok", false); call.resolve(o); return; }
+        a.runOnUiThread(() -> {
+            JSObject r = new JSObject();
+            try {
+                int v = "free".equals(mode) ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    : "landscape".equals(mode) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_LOCKED;
+                a.setRequestedOrientation(v);
+                r.put("ok", true); r.put("mode", mode);
+            } catch (Exception e) { r.put("ok", false); r.put("error", e.getMessage()); }
+            call.resolve(r);
+        });
     }
 
     @PluginMethod

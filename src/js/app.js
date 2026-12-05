@@ -37,7 +37,7 @@
     await stage(46, 'Menghubungkan grafis UTC…', 'utc', () => KM.utc.boot());
     if (KM.isElectron && KM.settings.srt && KM.settings.srt.autoStart) setTimeout(() => KM.rec.startSrt(), 2500);
     await stage(62, 'Menyusun ruang kendali…', 'ui', () => { KM.ui.init(); KM.ui.dockTab('audio'); fitCanvases(); KM.on('resized', fitCanvases); });
-    await stage(78, 'Menghubungkan jaringan & perangkat…', 'link', async () => { KM.link.connect(); if (KM.settings.net && KM.settings.net.on) setTimeout(() => KM.link.netStart(), 2000); if (KM.isElectron) { try { KM._appInfo = await Promise.race([window.klm.invoke('app:info'), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {} } });
+    await stage(78, 'Menghubungkan jaringan & perangkat…', 'link', async () => { try { await Promise.race([KM.link.rtcWarm(), new Promise((r) => setTimeout(r, 4000))]); } catch (e) {} KM.link.connect(); if (KM.settings.net && KM.settings.net.on) setTimeout(() => KM.link.netStart(), 2000); if (KM.isElectron) { try { KM._appInfo = await Promise.race([window.klm.invoke('app:info'), new Promise((r) => setTimeout(r, 1500))]); } catch (e) {} } });
     await stage(92, 'Merapikan tampilan…', 'font', async () => { try { await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 700))]); } catch (e) {} await frame(); await frame(); });
     await stage(100, 'Siap', 'siap');
     hideSplash(KM.isElectron);
