@@ -7,7 +7,7 @@ window.KM = window.KM || {};
     const orig = Element.prototype[fn];
     Element.prototype[fn] = function (...kids) { return orig.apply(this, kids.filter((x) => x != null && x !== false)); };
   }
-  KM.version = '1.20.1-beta.3';
+  KM.version = '1.21.0-beta.1';
   KM.isElectron = !!(window.klm && window.klm.isElectron);
 
   // ---------- event bus ----------
@@ -64,7 +64,7 @@ window.KM = window.KM || {};
     recFormat: 'mp4', recVideoKbps: 12000, recAudioKbps: 192, recFolder: '', recSource: 'master',
     snapFolder: '',
     stream: {
-      encoder: 'auto', preset: 'veryfast', videoBitrate: 4500, audioBitrate: 160,
+      encoder: 'auto', preset: 'veryfast', videoBitrate: 4500, audioBitrate: 160, abr: false, abrMin: 0, abrMax: 0,
       destinations: [
         { enabled: true, name: 'YouTube', url: 'rtmp://a.rtmp.youtube.com/live2/', key: '' },
         { enabled: false, name: 'Facebook', url: 'rtmps://live-api-s.facebook.com:443/rtmp/', key: '' },

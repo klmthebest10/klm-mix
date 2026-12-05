@@ -251,15 +251,39 @@
         tools: [D.tool([KI.el('plus'), 'Akun'], 'Tambah akun ' + PLAT[k].name, () => L.editAccount(null, k))] },
         list.length ? h('div.laccs', list.map(card)) : h('p.muted.note', 'Belum ada akun ' + PLAT[k].name + '.'));
     });
+    const brf = brFold(D, live);
     render.sc = KM.chat && KM.chat.listEl ? KM.chat.listEl.scrollTop : null;
     const chat = KM.chat ? D.fold('lv-chat', 'Komentar live', { wide: true, badge: KM.chat.on ? h('span.pill.ok', 'aktif') : null }, KM.chat.panel()) : null;
     const sub = KM.sub ? D.fold('lv-sub', 'Subtitle otomatis', { wide: true, badge: KM.sub.on ? h('span.pill.ok', 'tayang') : null }, KM.sub.panel()) : null;
     box.replaceChildren(h('div.sidep.liveq', head,
       !KM.isElectron ? h('div.sec.wide', h('p.muted', '⚠ Live streaming memakai ffmpeg bawaan versi PC (.exe). Di versi ini akun tetap bisa disiapkan.')) : null,
-      chat, sub, info, ...groups,
+      brf, chat, sub, info, ...groups,
       h('div.sec.wide', h('div.row', h('button.btn', { onclick: () => L.editAccount(null, 'custom') }, KI.el('plus'), 'Akun RTMP / SRT lain'), h('span.grow'),
         h('button.btn', { onclick: () => KM.ui.openSettings('stream') }, KI.el('settings'), 'Encoder & bitrate')),
         h('p.muted.note', 'Centang beberapa akun untuk live bersamaan (satu encode, dikirim ke semua). Bila satu tujuan gagal, tujuan lain tetap jalan. Internet upload minimal ≈ bitrate × jumlah akun.'))));
+  }
+  // bitrate video: bisa diubah saat live (mesin native: di tempat, tanpa berhenti) + bitrate dinamis mengikuti internet
+  const mbps = (k) => (k / 1000).toFixed(k % 1000 ? 1 : 0) + ' Mbps';
+  function brSlider(label, min, max, get, set, cls) {
+    const out = h('output', mbps(get()));
+    const r = h('input', { type: 'range', min, max, step: 100, value: get(), oninput: () => { out.textContent = mbps(+r.value); }, onchange: () => { r.blur(); set(+r.value); } });
+    return h('div.lbr' + (cls || ''), h('label', label), r, out);
+  }
+  function brFold(D, live) {
+    const R = KM.rec, sc = KM.settings.stream, B = R.br, Lm = R.brLimits(), nat = live && !!R.streamNative;
+    const cur = live ? B.cur || sc.videoBitrate : sc.videoBitrate;
+    const stPill = live ? h('span.pill' + (B.state === 'padat' ? '.red' : B.state === 'tersendat' ? '.warn' : '.ok'), B.state === 'padat' ? 'internet padat' : B.state === 'tersendat' ? 'tersendat' : 'lancar') : null;
+    const badge = live ? h('span.pill' + (B.auto ? '.ok' : ''), mbps(cur) + (B.auto ? ' • dinamis' : '')) : sc.abr ? h('span.pill.ok', 'dinamis') : null;
+    return D.fold('lv-br', 'Bitrate & internet', { wide: true, badge },
+      brSlider(live && B.auto ? 'Bitrate dasar' : 'Bitrate video', 500, 20000, () => sc.videoBitrate, (v) => R.setBitrate(v)),
+      live ? h('div.row.lbrst', stPill, h('span.muted', 'encoder ' + mbps(cur) + (B.out ? ' • terkirim ' + mbps(Math.round(B.out / 100) * 100) : '') + ' • antrean ' + (B.qs || 0).toFixed(1) + ' dtk')) : null,
+      h('label.row.lbrchk', h('input', { type: 'checkbox', checked: !!sc.abr, onchange: (e) => { R.setAbr(e.target.checked); render(); } }), h('span', h('b', 'Bitrate dinamis'), ' — ikuti kecepatan upload internet secara otomatis')),
+      sc.abr ? brSlider('Minimum', 300, Math.max(300, Lm.base), () => Lm.min, (v) => { sc.abrMin = v; KM.saveSettings(); render(); }) : null,
+      sc.abr ? brSlider('Maksimum', Lm.base, 20000, () => Lm.max, (v) => { sc.abrMax = v; KM.saveSettings(); render(); }) : null,
+      h('p.muted.note', nat || (!live && KM.settings.nativeEngine === true)
+        ? 'Mesin native: bitrate berubah langsung tanpa menghentikan live. ' + (sc.abr ? 'Dinamis: turun cepat saat internet tersendat (antrean naik), naik bertahap sampai Maksimum saat lancar.' : 'Centang Bitrate dinamis agar bitrate mengikuti internet otomatis.')
+        : live ? 'Jalur biasa (bukan mesin native): bitrate baru diterapkan dengan sambung ulang singkat ±2 detik. Bitrate dinamis otomatis hanya untuk mesin native.'
+          : 'Bitrate bisa diubah saat live. Dengan mesin native perubahan berlaku tanpa berhenti dan bitrate dinamis aktif.'));
   }
   L.render = render;
   KM.on('change', (w) => { if ((w === 'live' || w === 'stream') && KM.dock && KM.dock.cur === 'live') { clearTimeout(render.t); render.t = setTimeout(render, 60); } });

@@ -40,7 +40,8 @@ klm-mix/
 │   └── js/
 │       ├── core.js           # state, pengaturan, utilitas
 │       ├── engine.js         # render Preview/Program, transisi, overlay 1-4, FTB, layer, multiview
-│       ├── effects.js        # GPU: koreksi warna, chroma key, luma key
+│       ├── effects.js        # GPU: koreksi warna, LUT 3D, ketajaman, eksposur/WB, chroma key, luma key
+│       ├── lut.js            # LUT profesional: 20 preset prosedural + impor .cube
 │       ├── inputs.js         # semua jenis input
 │       ├── audiofx.js        # rak efek & plugin audio (18 efek, preset, plugin eksternal)
 │       ├── layout.js         # penyusun tata letak visual (layer/multiview) & Virtual Set multi kamera + template
@@ -141,6 +142,15 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Skrip JavaScript** (pengganti VB.NET): `API.Function("Cut")`, `Sleep()`, `Input()`, jalankan dari tombol/shortcut/trigger/Stream Deck
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
+
+### Baru di v1.21.0-beta.1
+Versi uji (beta, PC):
+- **Bitrate bisa diubah saat sedang live, tanpa menghentikan stream.** Panel Live → *Bitrate & internet* (atau Pengaturan → Streaming). Dengan mesin native, bitrate encoder H.264 diganti di tempat — siaran tidak putus dan tidak menyambung ulang. Tanpa mesin native, bitrate baru diterapkan dengan sambung ulang singkat ±2 detik.
+- **Bitrate dinamis (otomatis mengikuti kecepatan internet).** KLM memantau data yang belum terkirim ke server live: begitu upload tersendat, bitrate langsung diturunkan mendekati kecepatan upload yang terukur; saat internet lega, bitrate dinaikkan bertahap sampai batas *Maksimum* agar kualitas setinggi yang bisa ditampung internet. Atur *Minimum* & *Maksimum* di panel Live. Status (lancar/tersendat/padat, laju terkirim, antrean) tampil di panel Live dan laporan Kesehatan. Berlaku untuk streaming lewat mesin native.
+- **LUT profesional untuk semua input** (kamera, KLMCAM, video, capture, gambar, dll.) di Pengaturan Input → *Koreksi Warna*: 20 tampilan siap pakai dengan pratinjau dari gambar input — Natural (Natural Bersih, Kulit Natural, Hidup/Acara, Aman Siaran Rec.709), Sinematik (Teal & Orange, Film Hangat/Dingin, Matte, Moody, Bleach Bypass, Golden Hour), Kondisi cahaya (lampu kuning/tungsten, lampu neon/LED kehijauan, cahaya redup, luar ruangan terik, panggung/masjid lampu LED, HP Log/datar → normal), Kreatif (hitam putih, sepia). Kekuatan LUT bisa diatur 0–100%.
+- **Impor file .cube** (DaVinci Resolve, Premiere, LUT kamera S-Log/V-Log/C-Log/HLG, dll.; 3D maupun 1D). Salinan ringkas ikut tersimpan di sesi, jadi warna tetap sama walau file aslinya dipindah.
+- **Detail & cahaya:** ketajaman (unsharp mask pada luminansi, tanpa halo/pinggiran warna), eksposur ±2 EV, suhu warna & tint — dihitung di ruang cahaya linear seperti di kamera.
+- Mesin native (GPU) dan mesin biasa memakai rumus yang sama: hasil warna di monitor, Program, rekaman, dan streaming identik.
 
 ### Baru di v1.20.1-beta.3
 Versi uji (beta, PC):

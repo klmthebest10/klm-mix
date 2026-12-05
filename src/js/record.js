@@ -146,7 +146,8 @@
       let rN = null, xN = null;
       try {
         rN = await openHubOut('stream', { cfg: cfgN, native: true }, (m) => {
-          if (m.t === 'stats') { R.stats = m; KM.emit('stream-stats', m); }
+          if (m.t === 'net') brNet(m);
+          else if (m.t === 'stats') { m.bitrate = (BR.out || BR.cur + (sc.audioBitrate || 160)) + 'kbits/s'; R.stats = m; KM.emit('stream-stats', m); }
           else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
           else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && R.streamNative) { KM.toast('Streaming terputus. Cek internet / stream key (lihat log di Pengaturan > Streaming).', 'err', 7000); R.stopStreaming(true); }
         });
@@ -155,6 +156,7 @@
         xN.onEnd = (y) => { if (R.streamNative === y.id && S.streaming) { KM.toast('Output native berhenti' + (y.err ? ': ' + y.err : ''), 'err', 7000); R.stopStreaming(true); } };
         S.streaming = true; R.streamWs = rN.ws; R.streamNative = xN.id; R.streamer = null;
         R.streamT0 = Date.now(); R.streamEncoder = 'native';
+        brReset(sc.videoBitrate);
         KM.toast('● LIVE — streaming dimulai (mesin native, ' + (xN.hw ? 'GPU ' : '') + (xN.enc || 'H.264') + ')', 'rec', 4000);
         KM.changed('stream');
         return true;
@@ -171,23 +173,136 @@
     const copy = encoder === 'copy';
     const vbps = copy ? sc.videoBitrate * 1000 : Math.round(Math.max(sc.videoBitrate * 2500, 8000000) * R.fpsScale());
     const cfg = { encoder, preset: sc.preset, videoBitrate: sc.videoBitrate, audioBitrate: sc.audioBitrate, fps: KM.settings.fps, destinations: dests };
-    const r = await openHubOut('stream', { cfg }, (m) => {
-      if (m.t === 'stats') { R.stats = m; KM.emit('stream-stats', m); }
-      else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
-      else if ((m.t === 'ended' || m.t === 'closed') && S.streaming) {
-        KM.toast('Streaming terputus. Cek internet / stream key (lihat log di Pengaturan > Streaming).', 'err', 7000);
-        R.stopStreaming(true);
-      }
-    });
+    const gen = ++plainGen;
+    const r = await openHubOut('stream', { cfg }, plainMsg(gen));
     if (!r.ok) { KM.toast('Gagal streaming: ' + r.msg, 'err', 6000); if (KM.live) KM.live.finish(); return false; }
     S.streaming = true;
     R.streamWs = r.ws;
     R.streamer = pipeRecorder(r.ws, mixStream('M'), mime, vbps, 100);
     R.streamT0 = Date.now(); R.streamEncoder = encoder;
+    R.plain = { cfg, mime, copy };
+    brReset(sc.videoBitrate);
     KM.toast('● LIVE — streaming dimulai (encoder: ' + ({ copy: 'H.264 langsung / ringan', nvenc: 'NVIDIA', qsv: 'Intel QuickSync', amf: 'AMD', x264: 'x264 CPU' }[encoder] || encoder) + ')', 'rec', 4000);
     KM.changed('stream');
     return true;
   };
+  let plainGen = 0;
+  const plainMsg = (gen) => (m) => {
+    if (m.t === 'net') { if (gen === plainGen) brNet(m); }
+    else if (m.t === 'stats') { if (gen === plainGen) { R.stats = m; KM.emit('stream-stats', m); } }
+    else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
+    else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && gen === plainGen && !R.swapping) {
+      KM.toast('Streaming terputus. Cek internet / stream key (lihat log di Pengaturan > Streaming).', 'err', 7000);
+      R.stopStreaming(true);
+    }
+  };
+
+  // ---------- BITRATE LANGSUNG & BITRATE DINAMIS ----------
+  // Mesin native: bitrate encoder H.264 diubah di tempat (perintah obr) — siaran tidak berhenti, tidak menyambung ulang.
+  // Bitrate dinamis membaca antrean data yang belum terkirim (hub → ffmpeg tertahan saat upload internet lebih lambat dari
+  // bitrate): antrean naik → bitrate segera turun; jaringan lega cukup lama → bitrate naik bertahap sampai batas maksimum.
+  // Kenaikan yang langsung membuat antrean naik lagi membuat percobaan berikutnya menunggu lebih lama (tidak naik-turun terus).
+  const BR = R.br = { cur: 0, out: 0, q: 0, qs: 0, state: '', auto: false, busy: false, unsupported: false, hist: [] };
+  R.brLimits = function () {
+    const sc = KM.settings.stream, base = Math.max(300, +sc.videoBitrate || 4500);
+    const max = Math.max(base, +sc.abrMax || base);
+    const min = Math.min(base, Math.max(300, +sc.abrMin || Math.max(800, Math.round(base * 0.3 / 100) * 100)));
+    return { base, max, min };
+  };
+  function brReset(kbps) {
+    Object.assign(BR, { cur: Math.round(kbps), out: 0, q: 0, qs: 0, qB: 0, capEst: 0, capAt: 0, state: 'lancar', at: Date.now(), okSince: Date.now(), upAt: 0, upWait: 10000, lastDown: 0, drop: 0, busy: false, unsupported: false, hist: [[Date.now(), Math.round(kbps), 'mulai']], stableAt: Date.now() });
+    BR.auto = !!KM.settings.stream.abr && !!R.streamNative;
+  }
+  async function brApply(kbps, why) {
+    kbps = Math.max(300, Math.round(kbps / 100) * 100);
+    if (!S.streaming || BR.busy || kbps === BR.cur) return false;
+    BR.busy = true;
+    try {
+      let ok = false;
+      if (R.streamNative) ok = await KM.nengine.outBitrate(R.streamNative, kbps);
+      else if (R.plain) ok = await restartPlain(kbps);
+      if (!ok) {
+        if (R.streamNative && !BR.unsupported) { BR.unsupported = true; KM.toast('Encoder video menolak perubahan bitrate saat live — bitrate baru berlaku saat live berikutnya', 'warn', 8000); }
+        return false;
+      }
+      BR.cur = kbps; BR.at = Date.now(); BR.hist.push([Date.now(), kbps, why]); if (BR.hist.length > 60) BR.hist.shift();
+      KM.changed('stream');
+      return true;
+    } finally { BR.busy = false; }
+  }
+  /** atur bitrate video (kbps): tersimpan sebagai bitrate streaming dan langsung berlaku bila sedang live */
+  R.setBitrate = async function (kbps) {
+    const sc = KM.settings.stream; kbps = Math.max(300, Math.min(50000, Math.round(kbps / 100) * 100));
+    sc.videoBitrate = kbps; if (sc.abrMax && sc.abrMax < kbps) sc.abrMax = kbps; KM.saveSettings && KM.saveSettings();
+    if (!S.streaming) { KM.changed('stream'); return true; }
+    const ok = await brApply(kbps, 'manual');
+    if (ok) { BR.okSince = Date.now(); BR.upWait = 10000; KM.toast('Bitrate live: ' + (kbps / 1000).toFixed(1) + ' Mbps' + (R.streamNative ? ' (tanpa berhenti)' : ''), 'ok', 2500); }
+    return ok;
+  };
+  R.setAbr = function (on) {
+    const sc = KM.settings.stream; sc.abr = !!on; KM.saveSettings && KM.saveSettings();
+    BR.auto = !!on && !!R.streamNative && S.streaming;
+    if (!on && S.streaming && R.streamNative && BR.cur !== R.brLimits().base) brApply(R.brLimits().base, 'manual'); // kembali ke bitrate pilihan
+    KM.changed('stream');
+  };
+  function brNet(m) {
+    const now = Date.now(), aud = KM.settings.stream.audioBitrate || 160;
+    const q = m.q || 0, bps = (BR.cur + aud) * 125, qs = q / bps, dropped = (m.drop || 0) > BR.drop;
+    const qPrev = BR.qB || 0; BR.qB = q;
+    BR.q = q; BR.qs = qs; BR.drop = m.drop || 0; if (m.kbps > 0) BR.out = m.kbps;
+    BR.state = dropped || qs > 2 ? 'padat' : qs > 0.6 ? 'tersendat' : 'lancar';
+    const congested = dropped || qs > 1;
+    // saat antrean ada, laju yang diterima ffmpeg ≈ kecepatan upload sebenarnya → perkiraan kapasitas internet
+    if (qs > 0.4 && m.kbps > 0) { BR.capEst = BR.capEst && now - BR.capAt < 60000 ? Math.round(BR.capEst * 0.6 + m.kbps * 0.4) : m.kbps; BR.capAt = now; }
+    if (BR.capEst && now - BR.capAt > 300000) BR.capEst = 0; // perkiraan lama (5 menit) tidak dipakai lagi
+    if (qs < 0.25 && !dropped) { if (!BR.okSince) BR.okSince = now; } else BR.okSince = 0;
+    if (!BR.auto || BR.unsupported || BR.busy || !R.streamNative) return;
+    const L = R.brLimits();
+    if (BR.cur > L.max) { brApply(L.max, 'batas'); return; }
+    if (congested && BR.cur > L.min) {
+      if (now - BR.lastDown < 2500) return;
+      // sesudah turun, antrean sedang terkuras dan akan habis < 15 detik → tunggu, jangan turun lagi
+      const drain = qPrev - q;
+      if (!dropped && BR.lastDown && now - BR.lastDown < 20000 && drain > 0 && q / drain < 15) return;
+      let nx = BR.capEst ? Math.min(BR.cur * 0.9, BR.capEst * 0.85 - aud) : BR.cur * 0.75;
+      if (dropped || qs > 5) nx = Math.min(nx, BR.cur * 0.6);
+      if (BR.upAt && now - BR.upAt < 30000 && now - BR.lastDown > 30000) BR.upWait = Math.min(120000, BR.upWait * 2); // kenaikan tadi kebablasan → coba naik lagi lebih lama
+      BR.lastDown = now; BR.stableAt = now;
+      brApply(Math.max(L.min, nx), 'turun');
+      return;
+    }
+    if (now - BR.stableAt > 180000 && BR.upWait > 10000) { BR.upWait = Math.max(10000, BR.upWait / 2); BR.stableAt = now; } // stabil lama → berani mencoba lagi
+    if (!BR.okSince || BR.cur >= L.max) return;
+    // di bawah kapasitas yang sudah diketahui → naik cepat; di atasnya → menjajal pelan (internet mungkin sudah lebih lega)
+    const room = BR.capEst ? BR.capEst * 0.85 - aud : 0, fast = room > BR.cur * 1.05;
+    const wait = fast ? 5000 : BR.upWait;
+    if (now - BR.okSince < wait || now - BR.at < wait) return;
+    const nx = fast ? Math.min(room, BR.cur * 1.25) : Math.max(BR.cur + 300, BR.cur * 1.15);
+    BR.upAt = now; BR.okSince = now;
+    brApply(Math.min(L.max, nx), 'naik');
+  }
+  R._brNet = brNet; R._brReset = brReset; // uji
+  // jalur biasa (tanpa mesin native): encoder Chromium/ffmpeg tidak bisa diubah di tempat → sambung ulang singkat (±2 detik)
+  async function restartPlain(kbps) {
+    if (!S.streaming || R.streamNative || !R.plain || R.swapping) return false;
+    R.swapping = true;
+    try {
+      const P = R.plain, cfg = Object.assign({}, P.cfg, { videoBitrate: kbps });
+      const vbps = P.copy ? kbps * 1000 : Math.round(Math.max(kbps * 2500, 8000000) * R.fpsScale());
+      try { R.streamer && R.streamer.stop(); } catch (e) {}
+      try { R.streamWs && R.streamWs.close(); } catch (e) {}
+      R.streamer = null;
+      await new Promise((r) => setTimeout(r, 900)); // ffmpeg lama menutup koneksi RTMP dulu
+      if (!S.streaming) return false;
+      const gen = ++plainGen;
+      const r = await openHubOut('stream', { cfg }, plainMsg(gen));
+      if (!r.ok) { KM.toast('Sambung ulang gagal: ' + r.msg, 'err', 6000); R.swapping = false; R.stopStreaming(true); return false; }
+      R.streamWs = r.ws; R.plain.cfg = cfg;
+      R.streamer = pipeRecorder(r.ws, mixStream('M'), P.mime, vbps, 100);
+      return true;
+    } finally { R.swapping = false; }
+  }
+
   function joinKey(url, key) {
     if (!key) return url;
     if (/^srt:/i.test(url)) return url + (url.includes('?') ? '&' : '?') + 'streamid=' + encodeURIComponent(key);
@@ -199,7 +314,7 @@
     if (R.streamNative) { const id = R.streamNative; R.streamNative = null; KM.nengine.outStop(id); }
     try { R.streamer && R.streamer.stop(); } catch (e) {}
     setTimeout(() => { try { R.streamWs && R.streamWs.close(); } catch (e) {} R.streamWs = null; }, 400);
-    R.streamer = null; R.stats = null;
+    R.streamer = null; R.stats = null; R.plain = null; BR.auto = false; BR.out = 0; BR.q = 0; BR.qs = 0;
     if (KM.live) R.liveEnd = KM.live.finish(); // akhiri siaran YouTube/Facebook yang dibuat lewat API
     if (silent !== true) KM.toast('Streaming dihentikan');
     KM.changed('stream');

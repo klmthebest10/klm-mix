@@ -420,20 +420,82 @@
       return wrap;
     },
     warna(inp) {
-      const c = inp.cc, ch = () => KM.changed('input');
+      const c = inp.cc, ch = () => KM.changed('input'), LU = KM.lut;
+      const DEF = { lut: '', lutAmt: 1, sharp: 0, exp: 0, temp: 0, tint: 0 };
+      for (const k in DEF) if (c[k] == null) c[k] = DEF[k];
       const wrap = h('div');
-      const build = () => wrap.replaceChildren(h('div.sec', chk('Aktifkan koreksi warna', c.on, (v) => { c.on = v; ch(); }),
-        h('div.kv', { style: { marginTop: '8px' } },
-          ...slider('Kecerahan', -0.5, 0.5, 0.01, () => c.bri, (v) => { c.bri = v; c.on = true; ch(); }, (v) => v.toFixed(2)),
-          ...slider('Kontras', 0.3, 2, 0.01, () => c.con, (v) => { c.con = v; c.on = true; ch(); }, pct),
-          ...slider('Saturasi', 0, 2.5, 0.01, () => c.sat, (v) => { c.sat = v; c.on = true; ch(); }, pct),
-          ...slider('Hue', -180, 180, 1, () => c.hue, (v) => { c.hue = v; c.on = true; ch(); }, (v) => v + '°'),
-          ...slider('Gamma', 0.4, 2.5, 0.01, () => c.gam, (v) => { c.gam = v; c.on = true; ch(); }, (v) => v.toFixed(2))),
-        h('div.row', { style: { marginTop: '8px' } }, h('button.btn', { onclick: () => { Object.assign(c, { on: false, bri: 0, con: 1, sat: 1, hue: 0, gam: 1 }); ch(); build(); } }, 'Reset'),
-          h('button.btn', { onclick: () => { Object.assign(c, { on: true, bri: 0.03, con: 1.12, sat: 1.25, hue: 0, gam: 1 }); ch(); build(); } }, 'Preset: Cerah & Hidup'),
-          h('button.btn', { onclick: () => { Object.assign(c, { on: true, bri: 0, con: 1.05, sat: 0, hue: 0, gam: 1 }); ch(); build(); } }, 'Hitam Putih'),
-          h('button.btn', { onclick: () => { Object.assign(c, { on: true, bri: 0.02, con: 1.05, sat: 1.1, hue: -8, gam: 1.05 }); ch(); build(); } }, 'Hangat'))));
-      build();
+      // pratinjau LUT: gambar input saat ini (atau adegan contoh) diproses tiap preset, bertahap agar dialog tetap ringan
+      const TW = 112, TH = 63, thumbs = new Map();
+      let base = null, baseReal = false, grp = c.lut && !/^file:/.test(c.lut) ? ((LU.PRESETS.find((p) => p.id === c.lut) || {}).group || 'semua') : 'semua', job = 0;
+      const grabBase = () => {
+        const s = KM.inputs.source(inp);
+        if (s && s.w && s.src && s.src !== inp.rt.ph) { try { const cv = document.createElement('canvas'); cv.width = TW; cv.height = TH; cv.getContext('2d').drawImage(s.src, 0, 0, TW, TH); base = cv; baseReal = true; return; } catch (e) {} }
+        base = LU.scene(TW, TH); baseReal = false;
+      };
+      const fillThumbs = () => {
+        const my = ++job, keys = [''].concat(LU.PRESETS.map((p) => p.id)); if (/^file:/.test(c.lut)) keys.push(c.lut);
+        let i = 0;
+        const step = () => {
+          if (my !== job || !wrap.isConnected && i > 0) return;
+          const t0 = performance.now();
+          while (i < keys.length && performance.now() - t0 < 12) {
+            const k = keys[i++], el = thumbs.get(k), pv = LU.preview(base, k, TW, TH);
+            if (el) { const x = el.getContext('2d'); x.clearRect(0, 0, TW, TH); x.drawImage(pv, 0, 0); }
+          }
+          if (i < keys.length) setTimeout(step, 0);
+        };
+        step();
+      };
+      const thumbEl = (k) => { let el = thumbs.get(k); if (!el) { el = h('canvas', { width: TW, height: TH }); thumbs.set(k, el); } return el; };
+      const card = (k, name, desc) => h('button.lutc' + ((c.lut || '') === k ? '.on' : ''), { title: desc || name, 'data-k': k, onclick: () => {
+        c.lut = k; if (k) { c.on = true; if (!(c.lutAmt > 0.001)) c.lutAmt = 1; } ch(); build();
+      } }, thumbEl(k), h('span', name));
+      const sel_ = () => LU.PRESETS.find((p) => p.id === c.lut);
+      const fmtEv = (v) => (v > 0 ? '+' : '') + (+v).toFixed(2) + ' EV';
+      const fmtT = (lo, hi) => (v) => (Math.abs(v) < 0.5 ? '0' : (v > 0 ? '+' : '') + Math.round(v) + ' ' + (v > 0 ? hi : lo));
+      const build = () => {
+        const cur = sel_(), imp = /^file:/.test(c.lut || '');
+        const groups = [['semua', 'Semua']].concat(LU.GROUPS);
+        const list = LU.PRESETS.filter((p) => grp === 'semua' || p.group === grp);
+        wrap.replaceChildren(
+          h('div.sec', chk('Aktifkan koreksi warna', c.on, (v) => { c.on = v; ch(); build(); }),
+            h('p.muted', { style: { margin: '6px 0 0' } }, 'Berlaku di monitor, Program, rekaman & streaming (mesin native maupun biasa). Urutan proses: ketajaman → eksposur & white balance → penyesuaian dasar → LUT.')),
+          h('div.sec', h('h4', 'LUT profesional', c.lut ? h('span.pill' + (c.on ? '.ok' : ''), (c.on ? '' : 'mati · ') + (imp ? c.lutName || 'LUT impor' : cur ? cur.name : '')) : null),
+            h('div.lutgrp', groups.map(([k, l]) => h('button.btn' + (grp === k ? '.on' : ''), { onclick: () => { grp = k; build(); } }, l)),
+              h('button.btn', { title: 'File .cube dari DaVinci Resolve, Premiere, LUT kamera (S-Log, V-Log, C-Log, HLG), dll.', onclick: async () => {
+                const f = (await KM.pickFiles('.cube,.CUBE'))[0]; if (!f) return;
+                try { await LU.importCube(inp, { path: f.path, name: f.name, text: () => f.file.text() }); thumbs.delete(c.lut); build(); fillThumbs(); KM.toast('LUT "' + c.lutName + '" dipakai', 'ok'); }
+                catch (e) { KM.toast('File LUT tidak bisa dipakai: ' + e.message, 'warn', 6000); }
+              } }, KI.el('upload'), 'Impor .cube…')),
+            h('div.lutgrid', card('', 'Tanpa LUT', 'Warna asli tanpa LUT'), imp ? card(c.lut, c.lutName || 'LUT impor', 'LUT dari file: ' + (c.lutPath || c.lutName || '')) : null,
+              list.map((p) => card(p.id, p.name, p.desc))),
+            h('p.muted', { style: { minHeight: '18px', margin: '8px 0' } }, cur ? cur.desc : imp ? 'LUT dari file ' + (c.lutPath ? c.lutPath : c.lutName || '') + (c.lutPath ? '' : ' (salinan tersimpan di sesi)') : 'Pilih tampilan warna. Pratinjau memakai ' + (baseReal ? 'gambar input ini saat ini.' : 'gambar contoh (input belum menampilkan gambar).')),
+            h('div.kv', ...slider('Kekuatan LUT', 0, 1, 0.01, () => c.lutAmt, (v) => { c.lutAmt = v; if (c.lut) c.on = true; ch(); }, pct)),
+            h('div.row', { style: { marginTop: '6px' } }, h('button.btn', { onclick: () => { grabBase(); fillThumbs(); build(); } }, KI.el('refresh'), 'Perbarui pratinjau dari gambar input'))),
+          h('div.sec', h('h4', 'Detail & cahaya'),
+            h('div.kv',
+              ...slider('Ketajaman', 0, 1, 0.01, () => c.sharp, (v) => { c.sharp = v; c.on = true; ch(); }, pct),
+              ...slider('Eksposur', -2, 2, 0.05, () => c.exp, (v) => { c.exp = v; c.on = true; ch(); }, fmtEv),
+              ...slider('Suhu warna', -100, 100, 1, () => c.temp, (v) => { c.temp = v; c.on = true; ch(); }, fmtT('dingin', 'hangat')),
+              ...slider('Tint', -100, 100, 1, () => c.tint, (v) => { c.tint = v; c.on = true; ch(); }, fmtT('hijau', 'magenta'))),
+            h('p.muted', { style: { margin: '6px 0 0' } }, 'Ketajaman menajamkan detail tanpa pinggiran warna (25–45% cocok untuk kamera HP / webcam). Eksposur & suhu warna dihitung di ruang cahaya linear seperti di kamera — klik ganda slider untuk kembali ke nol.')),
+          h('div.sec', h('h4', 'Penyesuaian dasar'),
+            h('div.kv',
+              ...slider('Kecerahan', -0.5, 0.5, 0.01, () => c.bri, (v) => { c.bri = v; c.on = true; ch(); }, (v) => v.toFixed(2)),
+              ...slider('Kontras', 0.3, 2, 0.01, () => c.con, (v) => { c.con = v; c.on = true; ch(); }, pct),
+              ...slider('Saturasi', 0, 2.5, 0.01, () => c.sat, (v) => { c.sat = v; c.on = true; ch(); }, pct),
+              ...slider('Hue', -180, 180, 1, () => c.hue, (v) => { c.hue = v; c.on = true; ch(); }, (v) => v + '°'),
+              ...slider('Gamma', 0.4, 2.5, 0.01, () => c.gam, (v) => { c.gam = v; c.on = true; ch(); }, (v) => v.toFixed(2))),
+            h('div.row', { style: { marginTop: '8px', flexWrap: 'wrap' } }, h('button.btn', { onclick: () => { Object.assign(c, { on: false, bri: 0, con: 1, sat: 1, hue: 0, gam: 1 }, DEF); ch(); build(); } }, 'Reset semua'),
+              h('button.btn', { onclick: () => { Object.assign(c, { on: true, bri: 0.03, con: 1.12, sat: 1.25, hue: 0, gam: 1 }); ch(); build(); } }, 'Preset: Cerah & Hidup'),
+              h('button.btn', { onclick: () => { Object.assign(c, { on: true, bri: 0, con: 1.05, sat: 0, hue: 0, gam: 1 }); ch(); build(); } }, 'Hitam Putih'),
+              h('button.btn', { onclick: () => { Object.assign(c, { on: true, bri: 0.02, con: 1.05, sat: 1.1, hue: -8, gam: 1.05 }); ch(); build(); } }, 'Hangat'))));
+        // nilai bawaan untuk klik ganda slider (kembali ke netral)
+        const defs = { Ketajaman: 0, Eksposur: 0, 'Suhu warna': 0, Tint: 0, 'Kekuatan LUT': 1, Kecerahan: 0, Kontras: 1, Saturasi: 1, Hue: 0, Gamma: 1 };
+        KM.$$('.kv', wrap).forEach((kv) => { let lab = ''; for (const el of kv.children) { if (el.tagName === 'LABEL') lab = el.textContent; else if (el.type === 'range' && defs[lab] != null) el.dataset.def = defs[lab]; } });
+      };
+      grabBase(); build(); fillThumbs();
+      [1200, 3500, 8000].forEach((ms) => setTimeout(() => { if (wrap.isConnected && !baseReal) { grabBase(); if (baseReal) { fillThumbs(); build(); } } }, ms)); // gambar/kamera baru menyala
       return wrap;
     },
     latar(inp) {
@@ -772,8 +834,10 @@
             (() => { const info = h('span.muted', 'mendeteksi GPU…'); KM.rec.detectEncoders().then((e) => { info.textContent = 'Terdeteksi: ' + ['nvenc', 'qsv', 'amf'].filter((k) => e[k]).map((k) => ({ nvenc: 'NVIDIA', qsv: 'Intel', amf: 'AMD' }[k])).join(', ') || 'Terdeteksi: tidak ada GPU encoder (pakai Auto/x264)'; }); return info; })(),
             row('Encoder video', sel([['auto', 'Auto — paling ringan (disarankan)'], ['x264', 'x264 (CPU, paling kompatibel)'], ['nvenc', 'NVIDIA NVENC (GPU)'], ['qsv', 'Intel QuickSync (GPU)'], ['amf', 'AMD AMF (GPU)'], ['copy', 'Copy H.264 (paling ringan, eksperimental)']], sc.encoder, (v) => { sc.encoder = v; save(); })),
             row('Preset x264', sel(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'], sc.preset, (v) => { sc.preset = v; save(); })),
-            row('Bitrate video', sel([[1500, '1.5 Mbps (480p)'], [2500, '2.5 Mbps (720p)'], [3500, '3.5 Mbps'], [4500, '4.5 Mbps (1080p30)'], [6000, '6 Mbps (1080p60)'], [9000, '9 Mbps'], [12000, '12 Mbps']], sc.videoBitrate, (v) => { sc.videoBitrate = +v; save(); }),
-              h('label', 'Audio'), sel([[128, '128k'], [160, '160k'], [192, '192k'], [256, '256k']], sc.audioBitrate, (v) => { sc.audioBitrate = +v; save(); }))),
+            row('Bitrate video', sel([[1500, '1.5 Mbps (480p)'], [2500, '2.5 Mbps (720p)'], [3500, '3.5 Mbps'], [4500, '4.5 Mbps (1080p30)'], [6000, '6 Mbps (1080p60)'], [9000, '9 Mbps'], [12000, '12 Mbps'], [15000, '15 Mbps'], [20000, '20 Mbps']].concat([1500, 2500, 3500, 4500, 6000, 9000, 12000, 15000, 20000].includes(+sc.videoBitrate) ? [] : [[sc.videoBitrate, (sc.videoBitrate / 1000).toFixed(1) + ' Mbps']]), sc.videoBitrate, (v) => { KM.rec.setBitrate(+v); save(); }),
+              h('label', 'Audio'), sel([[128, '128k'], [160, '160k'], [192, '192k'], [256, '256k']], sc.audioBitrate, (v) => { sc.audioBitrate = +v; save(); })),
+            chk('Bitrate dinamis — ikuti kecepatan upload internet (mesin native)', sc.abr, (v) => { KM.rec.setAbr(v); save(); }),
+            h('p.muted', 'Bitrate bisa diubah saat sedang live (di sini atau di panel Live → Bitrate & internet). Mesin native: berlaku langsung tanpa berhenti. Bitrate dinamis menurunkan bitrate begitu upload tersendat lalu menaikkannya bertahap sampai batas maksimum (atur batas di panel Live).')),
           (() => { // tujuan live = akun di panel Live (bisa banyak akun per platform)
             const L = KM.live, acc = L ? L.cfg().accounts : [];
             return h('div.sec', h('h4', 'Akun tujuan live'),

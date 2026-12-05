@@ -234,7 +234,11 @@ function srtSession(cfg, tell) {
 // ====================== OUTPUT via WebSocket ======================
 const wssOut = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
 wssOut.on('connection', (ws) => {
-  let proc = null, kind = null, srt = null, untap = null;
+  let proc = null, kind = null, srt = null, untap = null, netT = null;
+  // telemetri jaringan streaming (tiap detik): antrean data yang belum diterima ffmpeg (ffmpeg tertahan = upload internet
+  // lebih lambat dari bitrate), data yang terpaksa dibuang, dan laju yang benar-benar terkirim → bitrate dinamis di KLM
+  const net = { wr: 0, drop: 0, lastC: 0, lastT: 0 };
+  const feed = (b) => { if (proc && proc.stdin.writable && proc.stdin.writableLength < 32e6) { net.wr += b.length; proc.stdin.write(b); } else net.drop += b.length; };
   const tell = (o) => { try { ws.send(JSON.stringify(o)); } catch (e) {} };
   ws.on('message', async (data, isBinary) => {
     if (!isBinary) {
@@ -252,9 +256,16 @@ wssOut.on('connection', (ws) => {
           if (x) tell({ t: 'stats', frame: +x[1] || 0, fps: +x[2] || +m.cfg.fps || 0, time: x[3], bitrate: x[4] === 'N/A' ? ((m.cfg.videoBitrate || 0) + (m.cfg.audioBitrate || 0)) + 'kbits/s' : x[4], speed: x[5] === 'N/A' ? '' : x[5] });
           if (!x || /failed|error|refused|denied|Slave/i.test(s)) tell({ t: 'log', msg: s.slice(0, 600) });
         });
-        proc.on('close', (code) => { tell({ t: 'ended', code }); proc = null; if (untap) { untap(); untap = null; } });
+        proc.on('close', (code) => { tell({ t: 'ended', code }); proc = null; if (untap) { untap(); untap = null; } if (netT) { clearInterval(netT); netT = null; } });
         // output native (mesin video native): MPEG-TS H.264+AAC dari klm-engine langsung ke ffmpeg, bukan dari WebSocket
-        if (m.native && nativeTap) untap = nativeTap((b) => { if (proc && proc.stdin.writable && proc.stdin.writableLength < 32e6) proc.stdin.write(b); });
+        if (m.native && nativeTap) untap = nativeTap(feed);
+        net.lastT = Date.now();
+        netT = setInterval(() => {
+          if (!proc) return;
+          const q = proc.stdin.writableLength, c = net.wr - q, now = Date.now(), dt = Math.max(0.2, (now - net.lastT) / 1000);
+          tell({ t: 'net', q, drop: net.drop, kbps: Math.round((c - net.lastC) * 8 / 1000 / dt) });
+          net.lastC = c; net.lastT = now;
+        }, 1000);
         proc.on('error', (e) => tell({ t: 'error', msg: 'ffmpeg: ' + e.message }));
         tell({ t: 'started', args: args.join(' ').replace(/(rtmps?:\/\/[^\s|]*\/)[^\s|]+/g, '$1••••') });
       } else if (kind === 'srt') {
@@ -265,12 +276,13 @@ wssOut.on('connection', (ws) => {
       }
       return;
     }
-    if (kind === 'stream' && proc && proc.stdin.writable) proc.stdin.write(data);
+    if (kind === 'stream' && proc && proc.stdin.writable) { net.wr += data.length; proc.stdin.write(data); }
     else if (kind === 'srt' && srt) srt.data(data);
     else if (kind === 'ndi') ndi.data(data);
   });
   ws.on('close', () => {
     if (untap) { untap(); untap = null; }
+    if (netT) { clearInterval(netT); netT = null; }
     if (proc) { try { proc.stdin.end(); } catch (e) {} const p = proc; setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 4000); }
     if (kind === 'ndi') ndi.call({ cmd: 'send-stop' });
     if (srt) srt.stop();

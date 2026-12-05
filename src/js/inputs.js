@@ -583,7 +583,7 @@
     return {
       id: KM.uid(), type, title: '', opts: {},
       pos: { x: 0, y: 0, zoom: 1, cropL: 0, cropR: 0, cropT: 0, cropB: 0, rot: 0, fit: 'fit' },
-      cc: { on: false, bri: 0, con: 1, sat: 1, hue: 0, gam: 1 },
+      cc: { on: false, bri: 0, con: 1, sat: 1, hue: 0, gam: 1, lut: '', lutAmt: 1, sharp: 0, exp: 0, temp: 0, tint: 0 },
       key: { on: false, color: '#00ff00', sim: 0.4, smooth: 0.08, spill: 0.1, lumaOn: false, lumaLo: 0.05, lumaHi: 0.15 },
       layers: [],
       audio: { vol: 100, gain: 0, mute: false, pan: 0, M: true, A: false, B: false, auto: false, solo: false, delay: 0,
@@ -605,6 +605,7 @@
       const inp = Object.assign(d, KM.deepClone(data || {}), { rt: {} });
       inp.pos = Object.assign(defaults(type).pos, (data && data.pos) || {});
       inp.audio = Object.assign(defaults(type).audio, (data && data.audio) || {});
+      inp.cc = Object.assign(defaults(type).cc, (data && data.cc) || {}); // sesi lama: kolom LUT / ketajaman / eksposur ditambahkan
       if (!inp.title) inp.title = t.label;
       KM.state.inputs.push(inp);
       try { const r = t.create(inp); if (r && r.catch) r.catch((e) => console.error(e)); } catch (e) { console.error(e); inp.rt.err = e.message; }

@@ -94,7 +94,12 @@
       const c = inp.cc || {}, y = inp.key || {}, on = !!c.on, d = (v, def) => (v == null ? def : v);
       fx = [on ? 1 : 0, num(on ? d(c.bri, 0) : 0), num(on ? d(c.con, 1) : 1), num(on ? d(c.sat, 1) : 1), num(on ? (c.hue || 0) * Math.PI / 180 : 0), num(on ? c.gam || 1 : 1),
         y.on ? 1 : 0, hex6(y.color || '#00ff00') === '-' ? '00ff00' : hex6(y.color || '#00ff00'), num(d(y.sim, 0.4)), num(d(y.smooth, 0.08)), num(d(y.spill, 0.1)), y.lumaOn ? 1 : 0, num(d(y.lumaLo, 0.05)), num(d(y.lumaHi, 0.15))].join(' ');
-    }
+      // LUT 3D, eksposur, white balance, ketajaman (effects.js & psFx memakai rumus yang sama)
+      const A = KM.fx.adv(inp), L = A.key ? KM.lut.get(A.key) : null;
+      fx += ' ' + [num(A.ev, 3), num(A.wb[0], 4), num(A.wb[1], 4), num(A.wb[2], 4), num(A.sharp, 3), num(L ? A.amt : 0, 3)].join(' ');
+      const lk = L ? A.key + '#' + L.ver : '';
+      if (lk !== (a.lut || '')) { a.lut = lk; window.klm.send('nengine:lut', k, L ? L.n : 0, L ? KM.lut.pack16(L).buffer : null); }
+    } else if (a.lut) { a.lut = ''; window.klm.send('nengine:lut', k, 0, null); }
     if (fx !== a.fx) { a.fx = fx; cmd('fx ' + k + ' ' + fx); }
     let sg = '-';
     if (KM.seg && KM.seg.on(inp) && (N.segNative || inp.rt.segA)) {
@@ -578,6 +583,7 @@
     else if (t === 'camok' || t === 'camerr') camEv(t, rest);
     else if (t === 'kok' || t === 'kerr') kEv(t, rest);
     else if (t === 'ostarted' || t === 'oerr' || t === 'ostopped') oEv(t, rest);
+    else if (t === 'obr') { const a = rest.split(' '), x = outs.get(a[0]); if (x) { if (+a[1]) x.vk = +a[1]; const f = x.brWait; x.brWait = null; if (f) f(a[2] === '1'); } }
     else if (t === 'vok' || t === 'srcok') { const a = rest.split(' '), m = media.get(a[0]); if (m) { m.ok = true; m.w = +a[1]; m.h = +a[2]; m.err = ''; if (m.onok) m.onok(); } }
     else if (t === 'naok' || t === 'naerr') naEv(t, rest);
     else if (t === 'uerr') { utcErr = rest.replace(/^\S+ /, '').slice(0, 80); KM.log && KM.log('mesin native UTC: ' + rest); }
@@ -807,13 +813,20 @@
     const id = 'o' + (++oSeq);
     const st = KM.settings, W = st.width, H = st.height, F = st.fps;
     const hx = o.path ? hexStr(o.path) : '-';
-    const x = { id, kind, err: '', frames: 0, bus: o.bus || 'M' };
+    const x = { id, kind, err: '', frames: 0, bus: o.bus || 'M', vk: Math.round(o.vk || 6000) };
     outs.set(id, x);
     cmd(['ostart', id, kind, W, H, F, Math.round(o.vk || 6000), Math.round(o.ak || 160), o.cbr ? 1 : 0, hx].join(' '));
     return new Promise((res, rej) => {
       const t = setTimeout(() => { outs.delete(id); rej(new Error('mesin native tidak menjawab')); }, 10000);
       x.wait = { res: () => { clearTimeout(t); audStart(); res(x); }, rej: (e) => { clearTimeout(t); outs.delete(id); rej(e); } };
     });
+  };
+  /** ubah bitrate video output yang sedang berjalan (tanpa berhenti) → true bila encoder menerima */
+  N.outBitrate = function (id, kbps) {
+    const x = outs.get(id); if (!x || !ready) return Promise.resolve(false);
+    if (x.brWait) x.brWait(false);
+    cmd('obr ' + id + ' ' + Math.round(kbps));
+    return new Promise((res) => { const t = setTimeout(() => { x.brWait = null; res(false); }, 4000); x.brWait = (ok) => { clearTimeout(t); res(ok); }; });
   };
   N.outStop = function (id) {
     const x = outs.get(id); if (!x) return Promise.resolve(null);

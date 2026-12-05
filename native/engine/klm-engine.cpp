@@ -191,7 +191,7 @@ static void stdinThread() {
       char c = buf[i];
       if (c == '\n') {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.compare(0, 6, "ublob ") == 0 || line.compare(0, 5, "kenc ") == 0 || line.compare(0, 5, "kraw ") == 0 || line.compare(0, 4, "aud ") == 0 || line.compare(0, 7, "srcimg ") == 0 || line.compare(0, 5, "segm ") == 0) {
+        if (line.compare(0, 6, "ublob ") == 0 || line.compare(0, 5, "kenc ") == 0 || line.compare(0, 5, "kraw ") == 0 || line.compare(0, 4, "aud ") == 0 || line.compare(0, 7, "srcimg ") == 0 || line.compare(0, 5, "segm ") == 0 || (line.compare(0, 5, "lut3 ") == 0 && line.back() != '-')) {
           size_t sp = line.find_last_of(' ');
           unsigned long long nb = strtoull(line.c_str() + sp + 1, nullptr, 10);
           if (nb > 0 && nb <= 64ull * 1024 * 1024) { blob.line = line; blob.data.clear(); blob.data.reserve((size_t)nb); need = (size_t)nb; }
@@ -221,13 +221,14 @@ static bool g_warp = false;
 
 struct CB { float dst[4]; float uv[4]; float col[4]; float p2[4]; float p3[4]; float p4[4]; float p5[4]; float p6[4]; float p7[4]; float p8[4]; };
 // efek per sumber (Fase 8): koreksi warna, chroma key, luma key, mask latar AI, buram
-struct FxCB { float f0[4]; float f1[4]; float f2[4]; float f3[4]; float f4[4]; float f5[4]; };
+struct FxCB { float f0[4]; float f1[4]; float f2[4]; float f3[4]; float f4[4]; float f5[4]; float f6[4]; float f7[4]; float f8[4]; };
 
 static const char* kHlsl = R"(
 cbuffer C : register(b0) { float4 dst; float4 uv; float4 col; float4 p2; float4 p3; float4 p4; float4 p5; float4 p6; float4 p7; float4 p8; };
 // p4.w = rotasi kotak (radian, di sekitar pusatnya); p5/p6 = transformasi affine global (transisi, overlay zoom) dalam piksel;
 // p7/p8.x = klip global layar (1 = persegi x0,y0,x1,y1; 2 = lingkaran cx,cy,r); p8.yz = ukuran target (0 = jalur lama tanpa transformasi)
-cbuffer F : register(b1) { float4 f0; float4 f1; float4 f2; float4 f3; float4 f4; float4 f5; };
+cbuffer F : register(b1) { float4 f0; float4 f1; float4 f2; float4 f3; float4 f4; float4 f5; float4 f6; float4 f7; float4 f8; };
+// f6 = (ketajaman, kekuatan LUT, ukuran LUT N, kali eksposur), f7.rgb = gain white balance (linear), f8.xy = ukuran texel sumber
 struct O { float4 p : SV_Position; float2 t : TEXCOORD0; float2 l : TEXCOORD1; };
 O vs(uint id : SV_VertexID) {
   float2 q = float2(id & 1, id >> 1);
@@ -243,7 +244,7 @@ O vs(uint id : SV_VertexID) {
   }
   o.p = float4(n, 0, 1); return o;
 }
-Texture2D tx : register(t0); Texture2D mk : register(t1); SamplerState sm : register(s0);
+Texture2D tx : register(t0); Texture2D mk : register(t1); Texture3D lt : register(t2); SamplerState sm : register(s0);
 float4 ps(O i) : SV_Target { float4 c = tx.Sample(sm, i.t); return float4(c.rgb, c.a * col.a); }
 float4 psSolid(O i) : SV_Target { return col; }
 // KLMCAM mentah NV12 (bidang Y = tx R8, bidang UV = mk R8G8) → RGB. p2 = (skala Y, ofset Y, skala chroma), p3 = (Kr, Kb)
@@ -283,19 +284,27 @@ float4 srcSample(float2 t) {
   return s / ws;
 }
 float4 psFx(O i) : SV_Target {
-  float4 s = srcSample(i.t); if (p2.w > 0.5) s.rgb /= max(s.a, 0.0001); float3 c = s.rgb; float a = p4.y > 0.5 ? 1 : s.a;
+  float4 s = srcSample(i.t); if (p2.w > 0.5) s.rgb /= max(s.a, 0.0001); float3 c = s.rgb, c0 = s.rgb; float a = p4.y > 0.5 ? 1 : s.a;
   if (f4.x > 0.5) { float m = 0; [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) m += mk.Sample(sm, i.t + float2(x, y) * f4.yz).r; a *= m / 9; }
   if (f1.y > 0.5) {
     float d = distance(chroma(c), chroma(f3.rgb)); a *= smoothstep(f1.z, f1.z + f1.w, d);
     float lum = dot(c, float3(0.2126, 0.7152, 0.0722)); c = lerp(float3(lum, lum, lum), c, pow(saturate(d / max(f2.x, 0.0001)), 1.5));
   }
   if (f2.y > 0.5) { float l = dot(c, float3(0.2126, 0.7152, 0.0722)); a *= smoothstep(f2.z, f2.w, l); }
+  if (f6.x > 0 && f5.x < 0.5) { // ketajaman: unsharp mask pada luminansi, dibatasi ±0,2 (tanpa halo / pinggiran warna) — sama dengan effects.js
+    float4 n0 = tx.Sample(sm, i.t + float2(f8.x, 0)), n1 = tx.Sample(sm, i.t - float2(f8.x, 0)), n2 = tx.Sample(sm, i.t + float2(0, f8.y)), n3 = tx.Sample(sm, i.t - float2(0, f8.y));
+    if (p2.w > 0.5) { n0.rgb /= max(n0.a, 0.0001); n1.rgb /= max(n1.a, 0.0001); n2.rgb /= max(n2.a, 0.0001); n3.rgb /= max(n3.a, 0.0001); }
+    float3 bl = (n0.rgb + n1.rgb + n2.rgb + n3.rgb) * 0.25;
+    c += f6.x * clamp(dot(c0 - bl, float3(0.2126, 0.7152, 0.0722)), -0.2, 0.2);
+  }
+  if (f6.w != 1 || any(f7.rgb != 1)) c = pow(pow(max(c, 0), 2.2) * f6.w * f7.rgb, 1.0 / 2.2); // eksposur & white balance di ruang linear
   if (f4.w > 0.5) {
     c = c + f0.x; c = (c - 0.5) * f0.y + 0.5;
     float l2 = dot(c, float3(0.2126, 0.7152, 0.0722)); c = lerp(float3(l2, l2, l2), c, f0.z);
     if (f0.w != 0) c = hueRot(c, f0.w);
     c = pow(saturate(c), 1.0 / f1.x);
   }
+  if (f6.z > 1.5) { float3 q = saturate(c) * ((f6.z - 1) / f6.z) + 0.5 / f6.z; c = lerp(c, lt.SampleLevel(sm, q, 0).rgb, f6.y); } // LUT 3D (trilinear GPU)
   return float4(c, a * col.a * msk(lp(i)) * gclip(i.p.xy));
 }
 // buram terpisah (transisi blur): p2.xy = langkah uv, p2.z = langkah per sisi (σ = n/2 langkah)
@@ -1196,8 +1205,20 @@ static void fillPx(const Rc& d, float r, float g, float b, float a, const Mask& 
 }
 static void fillPxC(double x, double y, double w, double h, float r, float g, float b, float a) { fillPx(Rc{ x, y, w, h }, r, g, b, a, Mask{}); }
 // ---- efek per sumber (Fase 8)
-struct FxN { float bri = 0, con = 1, sat = 1, hue = 0, gam = 1; bool cc = false, key = false, luma = false; float kc[3] = { 0, 1, 0 }; float sim = 0.4f, smo = 0.08f, spill = 0.1f, lo = 0.05f, hi = 0.15f; };
+struct FxN { float bri = 0, con = 1, sat = 1, hue = 0, gam = 1; bool cc = false, key = false, luma = false; float kc[3] = { 0, 1, 0 }; float sim = 0.4f, smo = 0.08f, spill = 0.1f, lo = 0.05f, hi = 0.15f;
+  float expo = 1, wb[3] = { 1, 1, 1 }, sharp = 0, lutAmt = 0; };
 static std::map<std::string, FxN> g_fx;
+// LUT 3D per input (perintah lut3): tabel N³ RGBA16 dari KLM (preset bawaan / file .cube) → Texture3D, disampel trilinear di psFx
+struct LutN { ComPtr<ID3D11Texture3D> tex; ComPtr<ID3D11ShaderResourceView> srv; UINT n = 0; };
+static std::map<std::string, LutN> g_lut;
+static ID3D11ShaderResourceView* g_fxLut = nullptr; static UINT g_fxLutN = 0; // LUT untuk gambar psFx berikutnya (dipilih srcQuad)
+static bool makeLut(UINT n, const void* px, LutN& L) {
+  D3D11_TEXTURE3D_DESC d{}; d.Width = d.Height = d.Depth = n; d.MipLevels = 1; d.Format = DXGI_FORMAT_R16G16B16A16_UNORM; d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  D3D11_SUBRESOURCE_DATA sd{ px, n * 8, n * n * 8 };
+  ComPtr<ID3D11Texture3D> t; ComPtr<ID3D11ShaderResourceView> v;
+  if (FAILED(g_dev->CreateTexture3D(&d, &sd, &t)) || FAILED(g_dev->CreateShaderResourceView(t.Get(), nullptr, &v))) return false;
+  L.tex = t; L.srv = v; L.n = n; return true;
+}
 #include "klm-seg.inl"
 // latar AI: mask orang (dari model segmentasi native di GPU, atau dari KLM bila model native tidak tersedia) + mode latar
 struct SegN { int mode = 0; double feather = 3, blur = 14, cx = 0, cy = 0, cw = 1; float col[3] = { 0, 0.69f, 0.25f }; std::string bg; int bgFit = 0; bool hide = false;
@@ -1237,6 +1258,9 @@ static void setFx(const FxN* f, const SegN* sg, bool mask, bool blur, double blu
   c->f2[0] = x.spill; c->f2[1] = x.luma ? 1.f : 0.f; c->f2[2] = x.lo; c->f2[3] = x.hi;
   c->f3[0] = x.kc[0]; c->f3[1] = x.kc[1]; c->f3[2] = x.kc[2];
   c->f4[3] = f && x.cc ? 1.f : 0.f;
+  c->f6[0] = x.sharp; c->f6[3] = x.expo > 0 ? x.expo : 1; c->f7[0] = x.wb[0]; c->f7[1] = x.wb[1]; c->f7[2] = x.wb[2];
+  if (g_fxLut && x.lutAmt > 0.001f) { c->f6[1] = x.lutAmt; c->f6[2] = (float)g_fxLutN; }
+  if (sw && sh) { c->f8[0] = 1.f / sw; c->f8[1] = 1.f / sh; }
   if (mask && sg && sg->mw) { // feather: px pada lebar 1280 (= segment.js) → texel mask
     const double fr = std::max(0.35, sg->feather * sg->mw / 1280.0 * 1.4);
     c->f4[0] = 1; c->f4[1] = (float)(fr / sg->mw * sg->cw); c->f4[2] = (float)(fr / sg->mh * sg->cw);
@@ -1250,10 +1274,10 @@ static void quadFx(const Rc& d, float u0, float v0, float u1, float v1, ID3D11Sh
   float p3[4] = { (float)m.r.x, (float)m.r.y, (float)(m.r.x + m.r.w), (float)(m.r.y + m.r.h) }, p4[4] = { (float)m.rad, opaque ? 1.f : 0.f, m.on ? 1.f : 0.f, (float)rot };
   setCBX(dst, uv, col, p3, p4, pm);
   g_ctx->PSSetShader(g_psFx.Get(), nullptr, 0);
-  ID3D11ShaderResourceView* sr[2] = { srv, msk };
-  g_ctx->PSSetShaderResources(0, 2, sr);
+  ID3D11ShaderResourceView* sr[3] = { srv, msk, g_fxLut };
+  g_ctx->PSSetShaderResources(0, 3, sr);
   g_ctx->Draw(4, 0);
-  ID3D11ShaderResourceView* none[2] = { nullptr, nullptr }; g_ctx->PSSetShaderResources(0, 2, none);
+  ID3D11ShaderResourceView* none[3] = { nullptr, nullptr, nullptr }; g_ctx->PSSetShaderResources(0, 3, none);
 }
 static void drawView(const std::string& id, const Rc& box, int fit, double zoom, double px, double py, double cl, double cr, double ct, double cb, bool flip, float alpha, const Mask& m, int depth, double rot = 0);
 // satu sumber ke satu kotak tujuan: lewat efek / latar AI bila ada (urutan sama dengan getSource: latar AI → chroma key & koreksi warna)
@@ -1262,6 +1286,8 @@ static void srcQuad(const std::string& id, const SrcView& v, const Rc& d, float 
   auto fi = g_fx.find(id); const FxN* fx = fi == g_fx.end() ? nullptr : &fi->second;
   auto si = g_seg.find(id); SegN* sg = si == g_seg.end() || !si->second.srv ? nullptr : &si->second;
   if (!fx && !sg) { quadPx(d, u0, v0, u1, v1, v.srv.Get(), alpha, v.opaque, m, rot, v.pm); return; }
+  struct LutSel { LutSel(const std::string& id, const FxN* fx) { g_fxLut = nullptr; g_fxLutN = 0; if (!fx || fx->lutAmt <= 0.001f) return; auto li = g_lut.find(id); if (li != g_lut.end() && li->second.srv) { g_fxLut = li->second.srv.Get(); g_fxLutN = li->second.n; } }
+    ~LutSel() { g_fxLut = nullptr; g_fxLutN = 0; } } lutSel(id, fx);
   if (sg) {
     if (sg->hide) return; // "sembunyikan bila tidak ada orang"
     // bingkai otomatis mengikuti orang: sumber & mask dipotong bersama (kotak persegi relatif)
@@ -1970,6 +1996,7 @@ struct Out {
   ComPtr<IMFSinkWriter> sw; DWORD vs = 0, as = 0; UINT w = 0, h = 0, fps = 30;
   double t0 = 0; LONGLONG lastV = -1, aPos = 0; ULONGLONG frames = 0, skipped = 0;
   ComPtr<ID3D11Texture2D> ring[6]; ComPtr<ID3D11Texture2D> staging; int ri = 0; bool sizeWarned = false;
+  ComPtr<ICodecAPI> api; bool cbr = false; UINT vk = 0; // bitrate bisa diubah saat siaran berjalan (perintah obr)
 };
 static std::map<std::string, std::unique_ptr<Out>> g_out;
 static int g_avOff = 0; // ms: + audio ditunda, − video ditunda (penyelarasan suara & gambar output native)
@@ -2024,7 +2051,9 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
       if (!cbr) vSet(api.Get(), CODECAPI_AVEncCommonMaxBitRate, vk * 1500);
       vSet(api.Get(), CODECAPI_AVEncMPVGOPSize, o->fps * 2);
       if (ts) { vSetB(api.Get(), CODECAPI_AVLowLatencyMode, true); vSet(api.Get(), CODECAPI_AVEncMPVDefaultBPictureCount, 0); }
+      o->api = api;
   } }
+  o->cbr = cbr; o->vk = vk;
   // audio AAC
   static const UINT abps[] = { 12000, 16000, 20000, 24000 }; UINT ab = 24000; for (UINT v : abps) if (v * 8 >= ak * 1000) { ab = v; break; }
   ComPtr<IMFMediaType> ao; MFCreateMediaType(&ao);
@@ -2417,6 +2446,19 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     return;
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
+  if (c == "obr") { // obr <id> <kbps> — ubah bitrate video encoder yang sedang berjalan (tanpa menghentikan siaran) → "obr <id> <kbps> <1 berhasil|0 ditolak encoder>"
+    std::string id; UINT kb = 0; is >> id >> kb;
+    auto it = g_out.find(id); if (it == g_out.end() || kb < 100 || kb > 200000) { emit("obr %s %u 0", id.c_str(), kb); return; }
+    Out& o = *it->second; bool ok = false;
+    if (o.api) {
+      VARIANT x; VariantInit(&x); x.vt = VT_UI4; x.ulVal = kb * 1000;
+      ok = SUCCEEDED(o.api->SetValue(&CODECAPI_AVEncCommonMeanBitRate, &x));
+      if (ok && !o.cbr) { VARIANT y; VariantInit(&y); y.vt = VT_UI4; y.ulVal = kb * 1500; o.api->SetValue(&CODECAPI_AVEncCommonMaxBitRate, &y); }
+      if (ok) o.vk = kb;
+    }
+    emit("obr %s %u %d", id.c_str(), ok ? kb : o.vk, ok ? 1 : 0);
+    return;
+  }
   if (c == "probe") {
     std::string bn; double fx = 0, fy = 0; is >> bn >> fx >> fy; int px[3] = { -1, -1, -1 };
     Bus& b = bn == "pvw" ? g_pvw : g_pgm;
@@ -2557,7 +2599,22 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     if (cc == "-" || cc.empty()) { g_fx.erase(id); return; }
     FxN f; int key = 0, luma = 0; std::string kc; f.cc = cc == "1";
     is >> f.bri >> f.con >> f.sat >> f.hue >> f.gam >> key >> kc >> f.sim >> f.smo >> f.spill >> luma >> f.lo >> f.hi;
-    f.key = key != 0; f.luma = luma != 0; hexRgb(kc, f.kc); g_fx[id] = f;
+    f.key = key != 0; f.luma = luma != 0; hexRgb(kc, f.kc);
+    // tambahan (v1.20.1): <eksposur EV> <gain R> <gain G> <gain B> <ketajaman> <kekuatan LUT> — opsional, perintah lama tetap sah
+    std::string t[6]; int nt = 0; while (nt < 6 && (is >> t[nt])) nt++;
+    if (nt == 6) {
+      auto fv = [](const std::string& x, double lo, double hi, double def) { char* e = nullptr; double v = strtod(x.c_str(), &e); return (e && e != x.c_str() && v >= lo && v <= hi) ? (float)v : (float)def; };
+      f.expo = (float)std::pow(2.0, (double)fv(t[0], -4, 4, 0)); f.wb[0] = fv(t[1], 0.2, 5, 1); f.wb[1] = fv(t[2], 0.2, 5, 1); f.wb[2] = fv(t[3], 0.2, 5, 1);
+      f.sharp = fv(t[4], 0, 3, 0); f.lutAmt = fv(t[5], 0, 1, 0);
+    }
+    g_fx[id] = f;
+  } else if (c == "lut3") { // lut3 <id> <N> <nbyte> + N³ × RGBA16 (urutan .cube: r tercepat, lalu g, lalu b)  |  lut3 <id> -
+    std::string id, ns; size_t nb = 0; is >> id >> ns; if (id.empty() || id.size() > 64) return;
+    if (ns == "-" || ns.empty()) { g_lut.erase(id); return; }
+    const UINT n = (UINT)atoi(ns.c_str()); is >> nb;
+    if (n < 2 || n > 65 || data.size() < (size_t)n * n * n * 8) { emit("luterr %s ukuran tidak valid", id.c_str()); return; }
+    LutN L; if (!makeLut(n, data.data(), L)) { emit("luterr %s tekstur 3D gagal", id.c_str()); return; }
+    g_lut[id] = L; emit("lutok %s %u", id.c_str(), n);
   } else if (c == "seg") { // seg <id> <mode 0 hapus|1 buram|2 warna|3 gambar> <feather> <blur> <rrggbb> <bgId|-> <bgFit 0 fill|1 fit> <cx> <cy> <cw> <hide 0/1>  |  seg <id> -
     std::string id, md; is >> id >> md; if (id.empty() || id.size() > 64) return;
     if (md == "-" || md.empty()) { g_seg.erase(id); return; }
@@ -2899,7 +2956,10 @@ static int selftest(bool warp) {
     if (!g_out.count("o1")) { emit("  GAGAL output MP4 tidak mulai"); ok = 0; }
     else {
       emit("  (info) encoder: %s (%s, frame lewat %s)", g_out["o1"]->enc.c_str(), g_out["o1"]->hw ? "hardware" : "perangkat lunak", g_out["o1"]->cpu ? "memori" : "GPU");
-      realtime(90); command("ostop o1");
+      realtime(45);
+      command("obr o1 1200"); // bitrate diubah saat output berjalan (tanpa berhenti)
+      emit("  %s bitrate langsung (tanpa berhenti): encoder %s 1200 kbps", g_out.count("o1") && g_out["o1"]->vk == 1200 ? "OK " : "(info)", g_out.count("o1") && g_out["o1"]->vk == 1200 ? "menerima" : "menolak");
+      realtime(45); command("ostop o1");
       verify(mp4, "rekam MP4 native", 60);
     }
     HANDLE th = CreateFileW(tsf.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -3007,6 +3067,17 @@ static int selftest(bool warp) {
       chk(g_pgm, 200, 180, 0, 0, 0, 2, "Rotasi input 90°: samping kosong");
       command("ipos gg -"); command("fx a 1 0 1 0 0 1 0 00ff00 0.4 0.08 0.1 0 0.05 0.15"); command("pgm a"); run(2);
       chk(g_pgm, 320, 180, 54, 54, 54, 3, "Koreksi warna native (saturasi 0)");
+      { // LUT 3D (v1.20.1): tabel 2³ yang menukar merah ↔ biru; lalu kekuatan 50%; eksposur −1 EV + ketajaman pada warna rata
+        std::vector<uint8_t> L(2 * 2 * 2 * 8); size_t o = 0;
+        for (int b = 0; b < 2; b++) for (int g = 0; g < 2; g++) for (int r = 0; r < 2; r++) { uint16_t v[4] = { (uint16_t)(b * 65535), (uint16_t)(g * 65535), (uint16_t)(r * 65535), 65535 }; memcpy(&L[o], v, 8); o += 8; }
+        command("lut3 a 2 64", L);
+        command("fx a 1 0 1 1 0 1 0 00ff00 0.4 0.08 0.1 0 0.05 0.15 0 1 1 1 0 1"); run(2);
+        chk(g_pgm, 320, 180, 0, 0, 255, 3, "LUT 3D native (merah → biru)");
+        command("fx a 1 0 1 1 0 1 0 00ff00 0.4 0.08 0.1 0 0.05 0.15 0 1 1 1 0 0.5"); run(2);
+        chk(g_pgm, 320, 180, 128, 0, 128, 3, "LUT 3D native kekuatan 50%");
+        command("lut3 a -"); command("fx a 1 0 1 1 0 1 0 00ff00 0.4 0.08 0.1 0 0.05 0.15 -1 1 1 1 1 0"); run(2);
+        chk(g_pgm, 320, 180, 186, 0, 0, 3, "Eksposur −1 EV native (linear) + ketajaman");
+      }
       command("fx a -"); command("fx gg 0 0 1 1 0 1 1 00ff00 0.4 0.08 0.1 0 0.05 0.15"); command("ovl gg,1,0,0,1"); run(2);
       chk(g_pgm, 320, 180, 255, 0, 0, 2, "Chroma key native (overlay hijau dihapus)");
       command("ovl"); command("fx gg -"); command("seg gg 2 3 14 0000ff - 0 0 0 1 0");
