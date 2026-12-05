@@ -938,6 +938,7 @@ async function pump(id, readable) {
     let x; try { x = await r.read(); } catch (e) { break; } if (x.done) break;
     const f = x.value, now = performance.now();
     if (c.lastAt && now - c.lastAt > 300) c.gaps.push(now); c.lastAt = now; c.n++;
+    if (f.displayWidth !== c.lsw || f.displayHeight !== c.lsh) { if (c.lsw) c.rch.push(now); c.lsw = f.displayWidth; c.lsh = f.displayHeight; } // HP mengubah resolusi (WebRTC menyesuaikan jaringan)
     if (!c.on || !port || c.busy >= 2) { f.close(); if (c.on) c.drop++; continue; } // salinan sebelumnya belum selesai → lewati (frame mandiri, aman)
     c.busy++;
     (async () => { try {
@@ -963,18 +964,23 @@ async function pump(id, readable) {
         cx.drawImage(f, vr.x, vr.y, W, H, 0, 0, W, H); const d = cx.getImageData(0, 0, W, H).data;
         for (let i = 0; i < d.length; i += 4) { const t2 = d[i]; d[i] = d[i + 2]; d[i + 2] = t2; } buf = d.buffer; fmt = 2;
       }
-      const m = { id: c.eid, raw: 1, fmt, w: W, h: H, hd: gpu ? 1 : hd(f, H), full: gpu ? 0 : (f.colorSpace && f.colorSpace.fullRange ? 1 : 0), ts: Math.max(0, Math.round(f.timestamp || 0)), buf };
+      // matriks & rentang warna dikunci per kamera: frame yang kadang tanpa info warna tidak membuat tafsiran warna (kecerahan/
+      // kontras) berganti-ganti — tiap pergantian juga membuat mesin native menyiapkan ulang konversinya (kedip sesaat)
+      let mh = gpu ? 1 : hd(f, H), mf = gpu ? 0 : (f.colorSpace && f.colorSpace.fullRange ? 1 : 0);
+      if (!gpu) { const cs = f.colorSpace || {}; if (cs.matrix || cs.fullRange != null) { c.cs = [mh, mf]; } else if (c.cs) { mh = c.cs[0]; mf = c.cs[1]; } }
+      const ck = (gpu ? 'g' : 'c') + mh + mf; if (ck !== c.ck) { if (c.ck) c.cch.push(performance.now()); c.ck = ck; }
+      const m = { id: c.eid, raw: 1, fmt, w: W, h: H, hd: mh, full: mf, ts: Math.max(0, Math.round(f.timestamp || 0)), buf };
       try { port.postMessage(m); c.sent++; c.fmt = (fm || 'gpu') + (gpu ? '→gl' : ''); c.w = W; c.h = H; c.sw = f.displayWidth; c.sh = f.displayHeight; } catch (e) { port = null; }
     } catch (e) { c.err = String(e && e.message || e); } finally { f.close(); c.busy--; } })();
   }
   c.reader = null;
 }
-setInterval(() => { const now = performance.now(); postMessage({ st: [...cams].map(([id, c]) => { c.gaps = c.gaps.filter((t) => now - t < 60000); return [id, { n: c.n, sent: c.sent, drop: c.drop, gaps: c.gaps.length, fmt: c.fmt, w: c.w, h: c.h, sw: c.sw, sh: c.sh, err: c.err || G.err || '', live: now - (c.lastAt || 0) < 1500 }]; }) }); }, 1000);
+setInterval(() => { const now = performance.now(); postMessage({ st: [...cams].map(([id, c]) => { c.gaps = c.gaps.filter((t) => now - t < 60000); c.rch = c.rch.filter((t) => now - t < 60000); c.cch = c.cch.filter((t) => now - t < 60000); return [id, { n: c.n, sent: c.sent, drop: c.drop, gaps: c.gaps.length, fmt: c.fmt, w: c.w, h: c.h, sw: c.sw, sh: c.sh, rch: c.rch.length, cch: c.cch.length, cs: c.ck || '', err: c.err || G.err || '', live: now - (c.lastAt || 0) < 1500 }]; }) }); }, 1000);
 onmessage = (e) => { const m = e.data || {};
   if (m.port) port = m.port;
   if (m.out && m.out[0] > 0 && m.out[1] > 0) OUT = [m.out[0], m.out[1]];
   if (m.add) { const old = cams.get(m.add); if (old && old.reader) try { old.reader.cancel(); } catch (er) {} if (old && old.track) try { old.track.stop(); } catch (er) {}
-    const c = { eid: m.add, on: !!m.on, busy: 0, n: 0, sent: 0, drop: 0, gaps: [], lastAt: 0, fmt: '', w: 0, h: 0, err: '', track: m.track || null }; cams.set(m.add, c);
+    const c = { eid: m.add, on: !!m.on, busy: 0, n: 0, sent: 0, drop: 0, gaps: [], rch: [], cch: [], lsw: 0, lsh: 0, cs: null, ck: '', lastAt: 0, fmt: '', w: 0, h: 0, err: '', track: m.track || null }; cams.set(m.add, c);
     let rd = m.readable; if (!rd && m.track) { try { rd = new MediaStreamTrackProcessor({ track: m.track, maxBufferSize: 2 }).readable; } catch (er) { c.err = 'MediaStreamTrackProcessor: ' + er.message; } }
     if (rd) pump(m.add, rd); }
   if (m.on) { const c = cams.get(m.on); if (c) c.on = true; }

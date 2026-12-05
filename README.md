@@ -143,6 +143,14 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.2
+Versi uji (beta, PC + APK HP):
+- **KLMCAM: gambar tidak lagi berkedip & redup-terang naik-turun.** Pengatur kecerahan otomatis KLMCAM (mode shutter *Otomatis tepat*) dulu mengukur kecerahan tiap 0,7 detik dan langsung mengubah ISO bila selisihnya ±12% — orang lewat, baju putih, atau lampu sorot sesaat membuat gambar terus naik-turun, dan di sebagian HP tiap perubahan memunculkan kedip sesaat. Kini kecerahan diukur rata-rata ±2,5 detik, baru disesuaikan bila selisihnya berarti (±0,35 EV) dan bertahan, lalu berhenti begitu pas — perubahan ISO turun dari ±16×/menit menjadi hanya saat cahaya ruangan benar-benar berubah.
+- **Tempat sangat terang (lampu kuat / luar ruangan):** dulu shutter dipercepat di bawah periode kedip lampu listrik sehingga muncul kedip/garis di bawah lampu LED/neon. Kini kecerahan diserahkan ke pengatur otomatis kamera HP sendiri (punya anti-kedip 50/60 Hz bawaan) dan kembali ke shutter tepat begitu tempat meredup.
+- Bila mesin native menerima frame KLMCAM yang kadang tanpa info warna, tafsiran warnanya kini dikunci per kamera (tidak berganti-ganti antar frame).
+- Laporan Kesehatan: mode exposure tiap kamera HP, shutter/ISO, berapa kali ISO diubah per menit, listrik 50/60 Hz, perubahan resolusi dari HP & pergantian tafsiran warna — untuk melacak sisa kedip bila masih ada.
+- Halaman kamera HP di browser ikut diperbarui lewat PC; aplikasi KLM HP (APK) perlu diperbarui ke versi ini.
+
 ### Baru di v1.21.0-beta.1
 Versi uji (beta, PC):
 - **Bitrate bisa diubah saat sedang live, tanpa menghentikan stream.** Panel Live → *Bitrate & internet* (atau Pengaturan → Streaming). Dengan mesin native, bitrate encoder H.264 diganti di tempat — siaran tidak putus dan tidak menyambung ulang. Tanpa mesin native, bitrate baru diterapkan dengan sambung ulang singkat ±2 detik.

@@ -298,7 +298,12 @@
   // Shutter tidak pernah lebih lambat dari 1/fps → kamera tidak bisa lagi memperlambat diri di ruangan redup (fps terjaga).
   // Kecerahan dijaga di sini dengan ISO (AE perangkat lunak, titik tengah lebih berbobot); di tempat sangat terang pada mode
   // otomatis shutter dipercepat. "Bawaan HP": AE kamera sendiri + kunci FPS bila fps turun karena redup (seperti sebelumnya).
-  const EX = { manual: false, kind: '', u: 0, uT: 0, iso: 0, t: 0, dark: 0, busy: false, unsup: false, told: false, cv: null, img: null, gen: 0, lastApply: 0, hiccup: 0, slow: false, noManual: false };
+  // v1.21: AE perangkat lunak dibuat TENANG — kecerahan diukur rata-rata beberapa detik (median + perataan), diubah hanya bila
+  // selisihnya berarti & bertahan (ambang 0,35 EV, berhenti di 0,12 EV), sehingga orang lewat / baju putih / lampu sorot sesaat
+  // tidak membuat gambar redup-terang naik-turun. Tempat terlalu terang (ISO sudah minimum) → AE kamera HP sendiri yang mengatur
+  // (punya anti-kedip lampu 50/60 Hz bawaan), bukan memperpendek shutter di bawah periode kedip lampu (itu yang memunculkan kedip).
+  const EX = { manual: false, kind: '', u: 0, uT: 0, iso: 0, t: 0, dark: 0, busy: false, unsup: false, told: false, cv: null, img: null, gen: 0, lastApply: 0, hiccup: 0, slow: false, noManual: false,
+    lh: [], ls: 0, out: 0, conv: false, bright: false, brightAt: 0, brightU: 0, backT: 0, backN: 0, hold: 0, chg: [] };
   function camCaps() { try { return (vTrack && vTrack.getCapabilities) ? vTrack.getCapabilities() || {} : {}; } catch (e) { return {}; } }
   function expCaps() { const c = camCaps(); return (c.exposureMode || []).includes('manual') && c.exposureTime && c.iso ? c : null; }
   function evCaps() { const c = camCaps(); return c.exposureCompensation && c.exposureCompensation.min < 0 ? c.exposureCompensation : null; }
@@ -311,7 +316,8 @@
   }
   const shutterTxt = (u) => (u ? '1/' + Math.round(10000 / u) : '');
   function exStop() { clearInterval(EX.t); EX.t = 0; EX.img = null; }
-  function exReset() { exStop(); EX.gen++; EX.manual = false; EX.kind = ''; EX.u = EX.uT = EX.iso = 0; EX.dark = 0; EX.unsup = false; }
+  function exReset() { exStop(); EX.gen++; EX.manual = false; EX.kind = ''; EX.u = EX.uT = EX.iso = 0; EX.dark = 0; EX.unsup = false; EX.bright = false; meterReset(); }
+  function meterReset() { EX.lh = []; EX.ls = 0; EX.out = 0; EX.conv = false; }
   async function exManual(kind) {
     const c = EX.noManual ? null : expCaps(); if (!c) return false;
     const u = Math.round(Math.max(c.exposureTime.min, Math.min(c.exposureTime.max, shutterSec(kind) * 10000))); // satuan 100 µs
@@ -320,8 +326,8 @@
     else { let s = {}; try { s = vTrack.getSettings() || {}; } catch (e) {} iso = s.iso && s.exposureTime ? s.iso * s.exposureTime / u : (s.iso || 400); }
     iso = Math.round(Math.max(c.iso.min, Math.min(c.iso.max, iso)));
     try { await vTrack.applyConstraints({ advanced: [{ exposureMode: 'manual', exposureTime: u, iso }] }); } catch (e) { return false; }
-    EX.manual = true; EX.kind = kind; EX.u = EX.uT = u; EX.iso = iso; EX.dark = 0; EX.lastApply = performance.now();
-    exStop(); EX.t = setInterval(exMeter, 700); exWatch();
+    EX.manual = true; EX.kind = kind; EX.u = EX.uT = u; EX.iso = iso; EX.dark = 0; EX.lastApply = performance.now(); EX.bright = false; meterReset();
+    exStop(); EX.t = setInterval(exMeter, 500); exWatch();
     return true;
   }
   async function exAuto() {
@@ -336,6 +342,7 @@
     if (!vTrack) return;
     const g = ++EX.gen;
     fpsGuardReset(); EX.unsup = false;
+    EX.bright = false; EX.backN = 0; EX.hold = 0;
     if (cfg.shutter === 'cam') { await exAuto(); sendInfo(); return; }
     if (!EX.manual) await new Promise((r) => setTimeout(r, 700)); // AE kamera menyesuaikan dulu → ISO awal dihitung dari nilai kamera
     if (g !== EX.gen || !vTrack) return;
@@ -365,22 +372,58 @@
     try {
       const luma = await exLuma(); if (!(luma >= 0)) return;
       const c = expCaps(); if (!c || !EX.manual) return;
+      const now = performance.now();
+      if (now - EX.lastApply < 900) return; // kamera masih menerapkan ISO/shutter sebelumnya → frame ini belum mewakili
+      // kecerahan terukur: median 5 sampel terakhir (±2,5 dtk) lalu diratakan → gerakan/objek sesaat tidak dihitung
+      EX.lh.push(luma); if (EX.lh.length > 5) EX.lh.shift();
+      const med = EX.lh.slice().sort((a, b) => a - b)[EX.lh.length >> 1];
+      EX.ls = EX.ls ? EX.ls + (med - EX.ls) * 0.4 : med;
       const T = 0.42 * Math.pow(2, (+cfg.bright || 0) / 2.2); // sasaran kecerahan rata-rata (sRGB)
-      const q = Math.max(0.8, Math.min(1.25, Math.pow(T / Math.max(0.01, luma), 2.2))); // cahaya (linear) yang dibutuhkan, dibatasi per langkah
-      if (luma < 0.06 && EX.iso >= c.iso.max * 0.98) { if (++EX.dark === 10) KMP.toast('Ruangan sangat gelap — gambar akan gelap/berbintik. Tambah cahaya agar lebih jelas', 5000); } else EX.dark = 0;
-      // tiap perubahan ISO/shutter = permintaan baru ke kamera; di sebagian HP itu membuat gambar tersendat sesaat →
-      // diubah hanya bila selisih kecerahan berarti, dan tidak lebih sering dari 1,5 dtk (6 dtk bila HP terbukti tersendat)
-      if (Math.abs(Math.log(q)) < (EX.slow ? 0.25 : 0.12) || performance.now() - EX.lastApply < (EX.slow ? 6000 : 1500)) return;
+      const ev = Math.log2(Math.pow(T / Math.max(0.01, EX.ls), 2.2)); // selisih cahaya (EV, linear) ke sasaran
+      if (EX.ls < 0.06 && EX.iso >= c.iso.max * 0.98) { if (++EX.dark === 20) KMP.toast('Ruangan sangat gelap — gambar akan gelap/berbintik. Tambah cahaya agar lebih jelas', 5000); } else EX.dark = 0;
+      // ambang dengan histeresis: mulai menyesuaikan bila selisih ≥ 0,35 EV selama ≥ 1,5 dtk; berhenti begitu ≤ 0,12 EV
+      if (Math.abs(ev) <= (EX.conv ? 0.12 : 0.35)) { EX.conv = false; EX.out = 0; return; }
+      if (!EX.conv) { if (++EX.out < 3) return; EX.conv = true; }
+      if (now - EX.lastApply < (EX.slow ? 6000 : 1200)) return; // tiap perubahan = permintaan baru ke kamera; jangan terlalu sering
+      const q = Math.pow(2, Math.max(-0.5, Math.min(0.5, ev))); // langkah maks ±0,5 EV
       const E = EX.u * EX.iso * q; let u = EX.u, iso = E / u;
-      if (EX.kind === 'auto') {
-        if (iso < c.iso.min) { iso = c.iso.min; u = Math.max(c.exposureTime.min, E / iso); } // sangat terang (luar ruangan): shutter dipercepat
-        else if (q > 1 && u < EX.uT) { u = Math.min(EX.uT, E / EX.iso); iso = E / u; } // meredup lagi: shutter kembali ke nilai tepat dulu
+      if (iso < c.iso.min * 0.97) {
+        // terlalu terang walau ISO minimum. Mode Otomatis tepat: serahkan ke AE kamera HP (anti-kedip lampu bawaan) — shutter
+        // di bawah periode kedip lampu justru memunculkan kedip/garis di bawah lampu LED/neon
+        if (EX.kind === 'auto' && now > EX.hold) { await exBright(); return; }
+        iso = c.iso.min; if (EX.kind === 'auto') u = Math.max(c.exposureTime.min, E / iso); // masa tahan: shutter dipercepat seperti dulu
       }
+      if (EX.kind === 'auto' && q > 1 && u < EX.uT) { u = Math.min(EX.uT, E / EX.iso); iso = E / u; } // dulu shutter sempat dipercepat → kembali ke nilai tepat
       iso = Math.round(Math.max(c.iso.min, Math.min(c.iso.max, iso))); u = Math.round(u);
-      if (Math.abs(iso - EX.iso) / EX.iso < 0.03 && u === EX.u) return;
+      if (Math.abs(iso - EX.iso) / EX.iso < 0.03 && u === EX.u) { EX.conv = false; EX.out = 0; return; } // mentok batas ISO
+      EX.ls = EX.ls * Math.pow(q, 1 / 2.2); EX.lh = EX.lh.map((x) => x * Math.pow(q, 1 / 2.2)); // perkiraan sesudah perubahan (tidak dihitung dua kali)
       EX.iso = iso; EX.u = u;
+      EX.chg.push(now); EX.chg = EX.chg.filter((t) => now - t < 60000);
       await exSet({ exposureMode: 'manual', exposureTime: u, iso });
     } catch (e) {} finally { EX.busy = false; }
+  }
+  // tempat terang (luar ruangan / lampu sangat kuat): AE kamera HP mengambil alih; kembali ke shutter tepat begitu tempat meredup
+  async function exBright() {
+    const u = EX.uT;
+    exStop(); EX.manual = false; EX.bright = true; EX.brightAt = performance.now(); EX.brightU = u; meterReset();
+    const c = Object.assign({ exposureMode: 'continuous' }, evCaps() ? { exposureCompensation: camEv() } : {});
+    try { await vTrack.applyConstraints({ advanced: [c] }); } catch (e) {}
+    sendInfo();
+  }
+  // dipanggil tiap 2 dtk: dalam mode terang, bila exposure kamera HP sudah sepanjang shutter tepat (tempat meredup) → kembali
+  async function exBrightCheck() {
+    if (!EX.bright || !vTrack || cfg.shutter !== 'auto' || FG.on) return;
+    const now = performance.now(); if (now - EX.brightAt < 6000) return;
+    let s = {}; try { s = vTrack.getSettings() || {}; } catch (e) {}
+    const et = +s.exposureTime || 0;
+    // nilai exposure yang tidak pernah berubah = HP tidak melaporkan nilai sebenarnya → biarkan AE HP (kunci FPS tetap menjaga)
+    if (!et || Math.abs(et - EX.brightU) < 1) return;
+    EX.backT = et >= EX.brightU * 0.95 ? EX.backT + 1 : 0;
+    if (EX.backT < 2) return;
+    EX.backT = 0;
+    const quick = now - EX.brightAt < 30000; EX.backN = quick ? EX.backN + 1 : 0;
+    if (EX.backN >= 2) { EX.hold = now + 120000; } // bolak-balik terang/redup cepat → tetap shutter tepat 2 menit (ISO saja)
+    if (await exManual('auto')) sendInfo();
   }
   // ---- penjaga kelancaran: ukur jeda antar-frame kamera; bila mengubah exposure membuat kamera tersendat → kurangi / hentikan ----
   const FM = { last: 0, gap: 0, on: false, hitch: [] };
@@ -420,7 +463,7 @@
     FG.capFps = capFps;
     if (!cfg.fpsLock || !vTrack || !capFps) return;
     if (EX.manual && EX.kind !== 'lock') return; // shutter diatur (≤ 1/fps): kamera tidak bisa memperlambat diri
-    if (cfg.shutter !== 'cam' && !EX.unsup) return;
+    if (cfg.shutter !== 'cam' && !EX.unsup && !EX.bright) return;
     const target = settings.fps || 30, low = capFps < target * 0.85;
     if (FG.on && FG.mode === 'manual') {
       // shutter sudah ≤ 1/fps tetapi fps kamera tetap rendah ±8 detik → HP mengabaikannya: pakai cara kedua (EV)
@@ -628,9 +671,11 @@
       } catch (e) {}
     }
     fpsGuardCheck(capFps || fps);
+    exBrightCheck();
     autoLite(limit, encFps, capFps);
     const hitch = (FM.hitch = FM.hitch.filter((t) => performance.now() - t < 60000)).length;
-    const exTxt = EX.manual ? shutterTxt(EX.u) + ' ISO ' + EX.iso : '';
+    const exTxt = EX.manual ? shutterTxt(EX.u) + ' ISO ' + EX.iso : EX.bright ? '☀ terang: exposure otomatis HP' : '';
+    EX.chg = EX.chg.filter((t) => performance.now() - t < 60000);
     if (cfg.boost) await wifiPoll();
     const wf = WF.info, wTxt = wf && wf.rssi ? '📶 ' + wf.rssi + ' dBm' + (wf.freq ? ' • ' + (wf.freq >= 4900 ? '5 GHz' : '2,4 GHz') : '') + (wf.link ? ' • ' + wf.link + ' Mbps' : '') + (WF.lock ? ' • ⚡ penguat aktif' : '') : (cfg.boost && WF.lock ? '⚡ penguat Wi-Fi aktif' : '');
     $('stats').innerHTML = (s.width || '?') + '×' + (s.height || '?') + ' • ' + fps + '/' + settings.fps + ' fps' + (FG.on ? ' 🔒' : '') + (limit ? ' (' + (limit === 'cpu' ? 'HP berat' : limit === 'bandwidth' ? 'WiFi' : limit) + ')' : '')
@@ -638,6 +683,7 @@
       + '<br>' + (pc ? kbps + ' kbps' + (rtt ? ' • ' + rtt + ' ms' : '') + (netRate < 0.99 ? ' • hemat ' + Math.round(netRate * 100) + '%' : '') : '') + (wTxt ? '<br>' + wTxt : '') + (battery != null ? '<br>🔋 ' + battery + '%' : '');
     lastInfo = { w: s.width, h: s.height, fps, capFps: capFps || 0, want: settings.fps, limit, fpsLock: FG.on || EX.manual, kbps, battery, rtt, loss: Math.round(loss * 100), net: !!cfg.room,
       shutter: EX.manual ? shutterTxt(EX.u) : '', iso: EX.manual ? EX.iso : 0, hitch, avail,
+      ae: { mode: EX.manual ? 'klm' : EX.bright ? 'terang' : 'hp', chg: EX.chg.length, luma: EX.ls ? Math.round(EX.ls * 100) : 0 },
       wifi: wf ? { rssi: wf.rssi || 0, freq: wf.freq || 0, link: wf.link || 0, lock: !!WF.lock } : (WF.lock ? { lock: true } : null),
       opt: { shutter: cfg.shutter, hz: cfg.hz, bright: cfg.bright, shutterOk: !EX.unsup && !!expCaps(), auto: cfg.auto, boost: cfg.boost, boostNative: !!WF.P } };
     sendInfo();
