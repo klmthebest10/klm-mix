@@ -235,6 +235,7 @@
     const sc = KM.settings.stream; kbps = Math.max(300, Math.min(50000, Math.round(kbps / 100) * 100));
     sc.videoBitrate = kbps; if (sc.abrMax && sc.abrMax < kbps) sc.abrMax = kbps; KM.saveSettings && KM.saveSettings();
     if (!S.streaming) { KM.changed('stream'); return true; }
+    for (let i = 0; i < 50 && BR.busy; i++) await new Promise((r) => setTimeout(r, 100)); // perubahan sebelumnya masih diproses
     const ok = await brApply(kbps, 'manual');
     if (ok) { BR.okSince = Date.now(); BR.upWait = 10000; KM.toast('Bitrate live: ' + (kbps / 1000).toFixed(1) + ' Mbps' + (R.streamNative ? ' (tanpa berhenti)' : ''), 'ok', 2500); }
     return ok;

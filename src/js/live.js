@@ -280,7 +280,7 @@
       h('label.row.lbrchk', h('input', { type: 'checkbox', checked: !!sc.abr, onchange: (e) => { R.setAbr(e.target.checked); render(); } }), h('span', h('b', 'Bitrate dinamis'), ' — ikuti kecepatan upload internet secara otomatis')),
       sc.abr ? brSlider('Minimum', 300, Math.max(300, Lm.base), () => Lm.min, (v) => { sc.abrMin = v; KM.saveSettings(); render(); }) : null,
       sc.abr ? brSlider('Maksimum', Lm.base, 20000, () => Lm.max, (v) => { sc.abrMax = v; KM.saveSettings(); render(); }) : null,
-      h('p.muted.note', nat || (!live && KM.settings.nativeEngine === true)
+      h('p.muted.note', nat || (!live && KM.isElectron && KM.nengine && KM.nengine.outWhy && KM.nengine.outWhy() === '')
         ? 'Mesin native: bitrate berubah langsung tanpa menghentikan live. ' + (sc.abr ? 'Dinamis: turun cepat saat internet tersendat (antrean naik), naik bertahap sampai Maksimum saat lancar.' : 'Centang Bitrate dinamis agar bitrate mengikuti internet otomatis.')
         : live ? 'Jalur biasa (bukan mesin native): bitrate baru diterapkan dengan sambung ulang singkat ±2 detik. Bitrate dinamis otomatis hanya untuk mesin native.'
           : 'Bitrate bisa diubah saat live. Dengan mesin native perubahan berlaku tanpa berhenti dan bitrate dinamis aktif.'));

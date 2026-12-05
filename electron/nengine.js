@@ -205,7 +205,7 @@ function setup({ win, log = () => {} }) {
           if (utcOn) { resendTk(); if (onUtcWant) onUtcWant(); }
           const sm = segModelPath(); if (sm) write('segmodel ' + sm); else log('[nengine] model Latar AI tidak ditemukan — Latar AI memakai jalur biasa');
         }
-        else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel) /.test(s)) log('[nengine] ' + s);
+        else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel|luterr|obr) /.test(s)) log('[nengine] ' + s);
         toWin(s);
       }
     });
