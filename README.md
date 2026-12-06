@@ -143,6 +143,15 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.10
+Versi uji (beta, PC) — **live YouTube/Facebook tidak lagi berhenti saat tampilan KLM dipulihkan:**
+- Bila tampilan KLM macet lalu dipulihkan otomatis, atau proses tampilannya berhenti (crash), koneksi ke ffmpeg ikut putus dan live langsung berhenti, sehingga di YouTube/Facebook siaran berakhir beberapa menit setelah mulai. Penjaga layar hitam juga bisa memuat ulang tampilan di tengah live.
+- **Mesin native nyala:** siaran tetap berjalan tanpa putus selama tampilan dipulihkan dan diambil alih lagi otomatis. Rekaman native yang sedang berjalan juga diambil alih lagi, jadi tetap bisa dihentikan dan tersimpan.
+- **Mesin native mati (jalur biasa):** setelah tampilan dipulihkan, live otomatis disambung lagi ke tujuan yang sama (jeda beberapa detik).
+- Selama live atau rekam, tampilan tidak lagi dimuat ulang otomatis (hanya digambar ulang).
+- Catatan streaming baru (config/klm-stream.log) mencatat kapan live mulai/berhenti dan sebabnya (pesan server live, internet tidak mengejar bitrate, tampilan terputus). 12 baris terakhir tampil di laporan Kesehatan ("Catatan streaming terakhir").
+- Bila proses tampilan berhenti, memori terakhirnya ikut dicatat untuk penelusuran.
+
 ### Baru di v1.21.0-beta.7
 Versi uji (beta, PC) — **running text tidak memenuhi lebar layar walau Jarak samping sudah 0:**
 - Penyebab: Windows bisa mengecilkan jendela tersembunyi tempat grafis UTC digambar ke "area kerja" layar (layar dikurangi taskbar, mis. 1920×1032) saat taskbar / resolusi / skala layar berubah atau monitor bangun dari tidur. Akibatnya semua grafis UTC ikut mengecil ±4% dan bergeser ke tengah sampai KLM dibuka ulang, sehingga running text selalu menyisakan celah kiri-kanan.

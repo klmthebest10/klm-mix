@@ -232,42 +232,94 @@ function srtSession(cfg, tell) {
 }
 
 // ====================== OUTPUT via WebSocket ======================
-const wssOut = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
-wssOut.on('connection', (ws) => {
-  let proc = null, kind = null, srt = null, untap = null, netT = null;
+// Catatan streaming di disk (config/klm-stream.log): mulai, berhenti + sebabnya (kode & pesan terakhir ffmpeg), tampilan
+// terputus / tersambung lagi — supaya siaran yang berhenti sendiri bisa ditelusuri sesudahnya (log di layar hilang saat dimuat ulang).
+function slog(m) {
+  try {
+    const d = process.env.KLM_CONFIG_DIR; if (!d) return;
+    const f = path.join(d, 'klm-stream.log');
+    try { if (fs.statSync(f).size > 1048576) fs.renameSync(f, f + '.1'); } catch (e) {}
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + String(m).replace(/(rtmps?:\/\/[^\s|'"]*\/)[^\s|'"]+/g, '$1••••') + '\n');
+  } catch (e) {}
+}
+const dur = (ms) => { const s = Math.round(ms / 1000); return (s >= 3600 ? Math.floor(s / 3600) + 'j ' : '') + Math.floor((s % 3600) / 60) + 'm ' + (s % 60) + 'd'; };
+// Sesi streaming. Output native (mesin video native → MPEG-TS → ffmpeg) seluruhnya berjalan di proses utama + mesin, jadi
+// TIDAK ikut berhenti bila tampilan KLM dimuat ulang / proses tampilan berhenti: sesi dilepas sementara dan menunggu
+// tampilan menyambung lagi (maks. 120 dtk). Dulu koneksi tampilan putus = ffmpeg langsung dimatikan = live di
+// YouTube/Facebook berhenti beberapa menit setelah mulai (saat tampilan dipulihkan otomatis).
+const streams = new Map(); let sSeq = 0, nativeStop = null;
+const DETACH_MS = +process.env.KLM_DETACH_MS || 120000;
+function stopSess(sess, why) {
+  if (sess.stopping) return; sess.stopping = true;
+  clearTimeout(sess.detT); sess.detT = null;
+  slog('[' + sess.id + '] dihentikan: ' + why + ' (berjalan ' + dur(Date.now() - sess.t0) + ')');
+  const p = sess.proc; if (p) { try { p.stdin.end(); } catch (e) {} setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 4000); }
+  if (sess.native && sess.out && nativeStop && sess.detached && !sess.nStop) { sess.nStop = true; try { nativeStop(sess.out); } catch (e) {} } // tidak ada tampilan yang menghentikan output mesin
+}
+function startStream(m, ws, tell0) {
+  const sess = { id: 's' + Date.now().toString(36) + (++sSeq), ws, native: !!m.native, out: '', cfg: m.cfg || {}, t0: Date.now(), proc: null, untap: null, netT: null, detT: null, detached: 0, stopping: false, tail: '', logAt: 0 };
+  sess.tell = (o) => { const w = sess.ws; if (w && w.readyState === 1) { try { w.send(JSON.stringify(o)); } catch (e) {} } };
+  const args = buildFfmpegArgs(sess.cfg);
+  let proc;
+  try { proc = spawn(ffmpegPath(), args, { windowsHide: true }); } catch (e) { tell0({ t: 'error', msg: e.message }); return null; }
+  sess.proc = proc; streams.set(sess.id, sess);
+  const dests = (sess.cfg.destinations || []).filter((d) => d.enabled && d.url).map((d) => String(d.url).replace(/^(\w+:\/\/[^/]+).*/, '$1'));
+  slog('[' + sess.id + '] mulai ' + (sess.native ? 'native' : 'biasa (' + (sess.cfg.encoder || '?') + ')') + ' • video ' + (sess.cfg.videoBitrate || '?') + ' kbps • audio ' + (sess.cfg.audioBitrate || '?') + ' kbps • ' + (sess.cfg.fps || '?') + ' fps • tujuan: ' + dests.join(', '));
   // telemetri jaringan streaming (tiap detik): antrean data yang belum diterima ffmpeg (ffmpeg tertahan = upload internet
   // lebih lambat dari bitrate), data yang terpaksa dibuang, dan laju yang benar-benar terkirim → bitrate dinamis di KLM
-  const net = { wr: 0, drop: 0, lastC: 0, lastT: 0 };
-  const feed = (b) => { if (proc && proc.stdin.writable && proc.stdin.writableLength < 32e6) { net.wr += b.length; proc.stdin.write(b); } else net.drop += b.length; };
+  const net = sess.net = { wr: 0, drop: 0, lastC: 0, lastT: Date.now(), dropLog: 0 };
+  sess.feed = (b) => { const p = sess.proc; if (p && p.stdin.writable && p.stdin.writableLength < 32e6) { net.wr += b.length; p.stdin.write(b); } else net.drop += b.length; };
+  proc.stdin.on('error', () => {});
+  proc.stderr.on('data', (d) => {
+    const s = d.toString();
+    sess.tail = (sess.tail + s).slice(-4000);
+    // multi-tujuan (tee) / mode copy: tanpa frame=, size & bitrate = N/A → bitrate dihitung dari bitrate encoder bila perlu
+    const x = /(?:frame=\s*(\d+).*?fps=\s*([\d.]+).*?)?time=\s*(\S+)\s+bitrate=\s*([\d.]+\w+\/s|N\/A).*?speed=\s*([\d.]+x|N\/A)/.exec(s.split('\r').filter(Boolean).pop() || s);
+    if (x) sess.tell({ t: 'stats', frame: +x[1] || 0, fps: +x[2] || +sess.cfg.fps || 0, time: x[3], bitrate: x[4] === 'N/A' ? ((sess.cfg.videoBitrate || 0) + (sess.cfg.audioBitrate || 0)) + 'kbits/s' : x[4], speed: x[5] === 'N/A' ? '' : x[5] });
+    if (!x || /failed|error|refused|denied|Slave/i.test(s)) sess.tell({ t: 'log', msg: s.slice(0, 600) });
+    if (/failed|error|refused|denied|Slave|broken pipe|timed out|reset by peer|end of file|I\/O/i.test(s) && !/update header|Qavg/i.test(s) && Date.now() - sess.logAt > 3000) { sess.logAt = Date.now(); slog('[' + sess.id + '] ffmpeg: ' + s.replace(/\s+/g, ' ').trim().slice(0, 400)); }
+  });
+  proc.on('close', (code) => {
+    const last = sess.tail.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l && !/^frame=|^size=/.test(l)).slice(-4).join(' | ');
+    slog('[' + sess.id + '] ffmpeg berhenti, kode ' + code + ' setelah ' + dur(Date.now() - sess.t0) + (sess.stopping ? '' : ' (TIDAK diminta — koneksi ke server live putus?)') + (last ? ' • ' + last.slice(0, 700) : ''));
+    sess.tell({ t: 'ended', code });
+    sess.proc = null; if (sess.untap) { sess.untap(); sess.untap = null; } if (sess.netT) { clearInterval(sess.netT); sess.netT = null; }
+    clearTimeout(sess.detT); streams.delete(sess.id);
+    if (sess.detached && sess.native && sess.out && nativeStop && !sess.nStop) { sess.nStop = true; try { nativeStop(sess.out); } catch (e) {} }
+  });
+  proc.on('error', (e) => { slog('[' + sess.id + '] ffmpeg galat: ' + e.message); sess.tell({ t: 'error', msg: 'ffmpeg: ' + e.message }); });
+  // output native (mesin video native): MPEG-TS H.264+AAC dari klm-engine langsung ke ffmpeg, bukan dari WebSocket
+  if (sess.native && nativeTap) sess.untap = nativeTap(sess.feed);
+  sess.netT = setInterval(() => {
+    const p = sess.proc; if (!p) return;
+    const q = p.stdin.writableLength, c = net.wr - q, now = Date.now(), dt = Math.max(0.2, (now - net.lastT) / 1000);
+    sess.tell({ t: 'net', q, drop: net.drop, kbps: Math.round((c - net.lastC) * 8 / 1000 / dt) });
+    if (net.drop > net.dropLog && now - (net.dropAt || 0) > 30000) { net.dropAt = now; slog('[' + sess.id + '] upload internet tidak mengejar bitrate — ' + Math.round((net.drop - net.dropLog) / 1024) + ' KB data dibuang (antrean ' + Math.round(q / 1048576) + ' MB)'); net.dropLog = net.drop; }
+    net.lastC = c; net.lastT = now;
+  }, 1000);
+  sess.tell({ t: 'started', sid: sess.id, args: args.join(' ').replace(/(rtmps?:\/\/[^\s|]*\/)[^\s|]+/g, '$1••••') });
+  return sess;
+}
+const wssOut = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
+wssOut.on('connection', (ws) => {
+  let kind = null, srt = null, sess = null;
   const tell = (o) => { try { ws.send(JSON.stringify(o)); } catch (e) {} };
   ws.on('message', async (data, isBinary) => {
     if (!isBinary) {
       let m; try { m = JSON.parse(data.toString()); } catch (e) { return; }
+      // perintah sesi streaming (tidak mengganti jenis koneksi)
+      if (m.kind === 'bind') { if (sess && /^[\w]{1,64}$/.test(String(m.out || ''))) sess.out = String(m.out); return; }
+      if (m.kind === 'stop') { if (sess) { const x = sess; sess = null; x.ws = null; stopSess(x, m.why || 'dihentikan dari KLM'); } return; }
+      if (m.kind === 'attach') { // tampilan dimuat ulang → ambil alih lagi siaran native yang masih berjalan
+        const x = [...streams.values()].filter((y) => y.detached && y.proc && !y.stopping).sort((a, b) => b.t0 - a.t0)[0];
+        if (!x) return tell({ t: 'error', msg: 'tidak ada siaran yang berjalan' });
+        clearTimeout(x.detT); x.detT = null; x.detached = 0; x.ws = ws; sess = x; kind = 'stream';
+        slog('[' + x.id + '] tampilan tersambung lagi — siaran tetap berjalan (' + dur(Date.now() - x.t0) + ')');
+        return tell({ t: 'started', attached: true, sid: x.id, out: x.out, t0: x.t0, native: x.native, vk: +x.cfg.videoBitrate || 0, ak: +x.cfg.audioBitrate || 0, nDest: (x.cfg.destinations || []).filter((d) => d.enabled && d.url).length });
+      }
       kind = m.kind;
       if (kind === 'stream') {
-        const args = buildFfmpegArgs(m.cfg);
-        try { proc = spawn(ffmpegPath(), args, { windowsHide: true }); } catch (e) { return tell({ t: 'error', msg: e.message }); }
-        proc.stdin.on('error', () => {});
-        proc.stderr.on('data', (d) => {
-          const s = d.toString();
-          // multi-tujuan (tee): size & bitrate = N/A → bitrate dihitung dari bitrate encoder bila perlu
-          // mode copy / multi-tujuan (tee): tanpa frame=, size & bitrate = N/A
-          const x = /(?:frame=\s*(\d+).*?fps=\s*([\d.]+).*?)?time=\s*(\S+)\s+bitrate=\s*([\d.]+\w+\/s|N\/A).*?speed=\s*([\d.]+x|N\/A)/.exec(s.split('\r').filter(Boolean).pop() || s);
-          if (x) tell({ t: 'stats', frame: +x[1] || 0, fps: +x[2] || +m.cfg.fps || 0, time: x[3], bitrate: x[4] === 'N/A' ? ((m.cfg.videoBitrate || 0) + (m.cfg.audioBitrate || 0)) + 'kbits/s' : x[4], speed: x[5] === 'N/A' ? '' : x[5] });
-          if (!x || /failed|error|refused|denied|Slave/i.test(s)) tell({ t: 'log', msg: s.slice(0, 600) });
-        });
-        proc.on('close', (code) => { tell({ t: 'ended', code }); proc = null; if (untap) { untap(); untap = null; } if (netT) { clearInterval(netT); netT = null; } });
-        // output native (mesin video native): MPEG-TS H.264+AAC dari klm-engine langsung ke ffmpeg, bukan dari WebSocket
-        if (m.native && nativeTap) untap = nativeTap(feed);
-        net.lastT = Date.now();
-        netT = setInterval(() => {
-          if (!proc) return;
-          const q = proc.stdin.writableLength, c = net.wr - q, now = Date.now(), dt = Math.max(0.2, (now - net.lastT) / 1000);
-          tell({ t: 'net', q, drop: net.drop, kbps: Math.round((c - net.lastC) * 8 / 1000 / dt) });
-          net.lastC = c; net.lastT = now;
-        }, 1000);
-        proc.on('error', (e) => tell({ t: 'error', msg: 'ffmpeg: ' + e.message }));
-        tell({ t: 'started', args: args.join(' ').replace(/(rtmps?:\/\/[^\s|]*\/)[^\s|]+/g, '$1••••') });
+        sess = startStream(m, ws, tell);
       } else if (kind === 'srt') {
         srt = srtSession(m.cfg || {}, tell);
       } else if (kind === 'ndi') {
@@ -276,18 +328,25 @@ wssOut.on('connection', (ws) => {
       }
       return;
     }
-    if (kind === 'stream' && proc && proc.stdin.writable) { net.wr += data.length; proc.stdin.write(data); }
+    if (kind === 'stream' && sess && sess.proc && sess.proc.stdin.writable) { sess.net.wr += data.length; sess.proc.stdin.write(data); }
     else if (kind === 'srt' && srt) srt.data(data);
     else if (kind === 'ndi') ndi.data(data);
   });
   ws.on('close', () => {
-    if (untap) { untap(); untap = null; }
-    if (netT) { clearInterval(netT); netT = null; }
-    if (proc) { try { proc.stdin.end(); } catch (e) {} const p = proc; setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 4000); }
+    if (sess && sess.ws === ws) {
+      const x = sess; sess = null; x.ws = null;
+      if (x.proc && x.native && !x.stopping) { // tampilan dimuat ulang / berhenti → siaran native tetap jalan, tunggu disambung lagi
+        x.detached = Date.now();
+        slog('[' + x.id + '] tampilan terputus — siaran native tetap berjalan, menunggu tampilan tersambung lagi (maks. ' + DETACH_MS / 1000 + ' dtk)');
+        x.detT = setTimeout(() => stopSess(x, 'tampilan tidak tersambung lagi dalam ' + DETACH_MS / 1000 + ' dtk'), DETACH_MS);
+      } else if (x.proc) stopSess(x, 'koneksi tampilan ditutup');
+    }
     if (kind === 'ndi') ndi.call({ cmd: 'send-stop' });
     if (srt) srt.stop();
   });
 });
+/** jumlah output yang sedang berjalan (streaming / SRT) — proses utama tidak memuat ulang tampilan saat siaran */
+function activeOutputs() { return [...streams.values()].filter((x) => x.proc && !x.stopping).length; }
 
 // ====================== HTTP /hub/* ======================
 function readJson(req) {
@@ -321,8 +380,9 @@ async function handle(req, res, p) {
 
 function shutdown() {
   for (const id of [...ins.keys()]) inStop(id);
+  for (const x of [...streams.values()]) { x.detached = 0; stopSess(x, 'aplikasi ditutup'); }
   if (ndi.w) try { ndi.w.kill(); } catch (e) {}
 }
 
 let nativeTap = null;
-module.exports = { handle, wssOut, ffmpegPath, setConfig: (fn) => { cfgFn = fn; }, shutdown, setNativeTap: (fn) => { nativeTap = fn; } };
+module.exports = { handle, wssOut, ffmpegPath, setConfig: (fn) => { cfgFn = fn; }, shutdown, setNativeTap: (fn) => { nativeTap = fn; }, setNativeStop: (fn) => { nativeStop = fn; }, activeOutputs, slog };

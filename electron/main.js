@@ -159,7 +159,12 @@ function createMain() {
       let mn = 255, mx = 0; for (let i = 0; i < bm.length; i += 16) { const v = (bm[i] + bm[i + 1] + bm[i + 2]) / 3; if (v < mn) mn = v; if (v > mx) mx = v; }
       const plain = !sz.width || !bm.length || mx - mn < 12;
       if (!plain) { if (blankN) alog('tampilan kembali normal'); blankN = 0; }
-      else { blankN++; alog('bilah atas polos (' + blankN + ')' + (now ? ' setelah pemulihan GPU/bangun' : '')); if (blankN === 2) repaint('layar polos'); else if (blankN >= 3) { blankN = 0; pulih('layar tetap polos'); } }
+      else {
+        blankN++; alog('bilah atas polos (' + blankN + ')' + (now ? ' setelah pemulihan GPU/bangun' : ''));
+        // memuat ulang tampilan saat live/rekam dulu memutus siaran → selama ada output hanya digambar ulang
+        if (blankN === 2) repaint('layar polos');
+        else if (blankN >= 3) { blankN = 0; if (liveOutputs()) repaint('layar tetap polos — tidak dimuat ulang karena siaran/rekaman berjalan'); else pulih('layar tetap polos'); }
+      }
     } catch (e) {} finally { blankBusy = false; }
   };
   setInterval(() => blankCheck(false), 45000);
@@ -167,11 +172,22 @@ function createMain() {
     reveal('renderer-gone');
     if (quitting || !d || d.reason === 'clean-exit' || d.reason === 'killed') return;
     console.warn('[KLM] proses tampilan berhenti:', d.reason, d.exitCode);
-    alog('proses tampilan berhenti: ' + d.reason + ' (' + d.exitCode + ')');
+    const lo = liveOutputs();
+    alog('proses tampilan berhenti: ' + d.reason + ' (' + d.exitCode + ')' + (rMem.mb ? ' • memori tampilan terakhir ' + rMem.mb + ' MB (puncak ' + rMem.peak + ' MB)' : '') + (lo ? ' • ' + lo + ' output tetap berjalan' : ''));
+    if (lo) { try { server.hub.slog('proses tampilan KLM berhenti (' + d.reason + ') — tampilan dimuat ulang, siaran native menunggu disambung lagi'); } catch (e) {} }
     const now = Date.now(); crashes = crashes.filter((t) => now - t < 120000); crashes.push(now);
     if (crashes.length > 3) { dialog.showErrorBox('KLM', 'Tampilan berhenti berulang kali (' + d.reason + '). Coba mode Hemat, perbarui driver grafis, atau jalankan ulang aplikasi.'); return; }
     setTimeout(() => { if (mainWin && !mainWin.isDestroyed() && netInfo) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`).catch(() => {}); }, 600);
   });
+  // memori proses tampilan (tiap 30 dtk) → dicatat bila tampilan berhenti (crash karena memori habis vs sebab lain)
+  const rMem = { mb: 0, peak: 0 };
+  setInterval(() => {
+    try {
+      if (!mainWin || mainWin.isDestroyed()) return;
+      const pid = mainWin.webContents.getOSProcessId(), m = app.getAppMetrics().find((x) => x.pid === pid);
+      if (m && m.memory) { rMem.mb = Math.round((m.memory.privateBytes || m.memory.workingSetSize) / 1024); rMem.peak = Math.max(rMem.peak, rMem.mb); }
+    } catch (e) {}
+  }, 30000).unref?.();
   let hungT = null;
   mainWin.on('unresponsive', () => {
     if (quitting || process.env.KLM_SMOKE) return;
@@ -268,7 +284,9 @@ const vstMgr = require('./vst').setup({ win: () => mainWin });
 const airplay = require('./airplay').setup({ win: () => mainWin, server, configDir: server.configDir });
 const procAudio = require('./procaudio').setup({ win: () => mainWin, server });
 const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } } }); // mesin video native (eksperimen)
-try { server.hub.setNativeTap(nEngine.tsTap); } catch (e) {}
+try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); } catch (e) {}
+// output yang sedang berjalan (streaming / rekam native): tampilan tidak dimuat ulang otomatis selama ada siaran
+const liveOutputs = () => { let n = 0; try { n += server.hub.activeOutputs(); } catch (e) {} try { n += nEngine.outs().length; } catch (e) {} return n; };
 // update di dalam aplikasi (GitHub Releases). Saat memasang, jendela ditutup tanpa dialog konfirmasi lagi
 // (penyimpanan preset & penutupan rekaman sudah dikerjakan halaman sebelum memanggil update:install).
 let updatingQuit = false;
@@ -1104,12 +1122,23 @@ function smokeTest() {
             setTimeout(() => res('waktu habis'), 8000);
           })`);
           log('streaming native: ' + sr);
-          await wait(8000);
-          await js('(async () => { if (window.__nts) await KM.nengine.outStop(window.__nts); setTimeout(() => window.__nws && window.__nws.close(), 1500); return 1; })()');
+          await wait(4000);
+          // tampilan "dimuat ulang" di tengah live: koneksi hub putus tanpa perintah stop → siaran native tetap jalan, lalu diambil alih lagi
+          const at = await js(`new Promise((res) => {
+            try { window.__nws.send(JSON.stringify({ kind: 'bind', out: window.__nts })); } catch (e) {}
+            window.__nws.onmessage = null; window.__nws.close();
+            setTimeout(() => { const ws = new WebSocket('ws://' + location.host + '/hub/out'); window.__nws = ws; ws.onopen = () => ws.send(JSON.stringify({ kind: 'attach' }));
+              ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'started' || m.t === 'error') res(JSON.stringify(m)); }; setTimeout(() => res('waktu habis'), 5000); }, 2500);
+          })`);
+          log('streaming native — ambil alih setelah koneksi tampilan putus: ' + at);
+          if (!/"attached":true/.test(at) || !new RegExp('"out":"' + (await js('window.__nts || ""')) + '"').test(at)) { fail++; log('GAGAL: siaran native tidak bertahan / tidak bisa diambil alih setelah tampilan terputus'); }
+          await wait(4000);
+          await js('(async () => { if (window.__nts) await KM.nengine.outStop(window.__nts); setTimeout(() => { try { window.__nws.send(JSON.stringify({ kind: "stop", why: "uji selesai" })); } catch (e) {} window.__nws && window.__nws.close(); }, 1500); return 1; })()');
           await wait(4000);
           const ps = fs.existsSync(flv) ? await probe(flv) : { code: -1, info: 'tidak ada file' };
           log('streaming native → ' + (fs.existsSync(flv) ? fs.statSync(flv).size : 0) + ' byte, ffmpeg ' + ps.code + ' ' + ps.info + ' • mesin: ' + await js('KM.nengine.status().then((x) => JSON.stringify({ tsBytes: x && x.tsBytes, taps: x && x.taps }))') + ' • log hub: ' + await js('(window.__nlog || "").slice(-600)'));
           if (!/^ok/.test(sr) || ps.code !== 0 || !/h264/.test(ps.info)) { fail++; log('GAGAL: streaming native tidak menghasilkan H.264 yang valid'); }
+          else if ((() => { const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(ps.info); return d ? (+d[1] * 3600 + +d[2] * 60 + +d[3]) < 9 : false; })()) { fail++; log('GAGAL: siaran native terpotong saat koneksi tampilan putus (durasi file terlalu pendek)'); }
           else log('streaming native: OK — MPEG-TS dari mesin native diteruskan ffmpeg (-c copy)');
           // --- Fase 5: file video (rekaman native di atas) & gambar PNG dibuka mesin native ---
           try {

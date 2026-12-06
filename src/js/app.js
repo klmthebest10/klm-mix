@@ -45,7 +45,7 @@
     if (KM.isElectron) { try { window.klm.invoke('app:ready'); } catch (e) {} }
     if (KM.perf.autoPicked) { KM.saveSettings(); setTimeout(() => KM.toast('Perangkat ini terdeteksi ringan — KLM memakai mode Hemat (720p 30fps). Bisa diubah di pojok kanan atas.', 'info', 8000), 1200); }
     const recovering = location.hash === '#pulih';
-    if (recovering) { history.replaceState(null, '', location.pathname); setTimeout(async () => { await KM.ui.restoreAutosave('silent'); KM.toast('KLM dipulihkan otomatis setelah gangguan — sesi terakhir dimuat kembali', 'warn', 8000); }, 400); }
+    if (recovering) { history.replaceState(null, '', location.pathname); setTimeout(async () => { await KM.ui.restoreAutosave('silent'); KM.toast('KLM dipulihkan otomatis setelah gangguan — sesi terakhir dimuat kembali', 'warn', 8000); try { if (KM.rec && KM.rec.resumeAfterRecover) await KM.rec.resumeAfterRecover(); } catch (e) { console.warn('[KLM] lanjutkan live', e); } }, 400); }
     if (KM.bootErrors.length) setTimeout(() => KM.toast && KM.toast('Sebagian modul gagal dimuat: ' + KM.bootErrors.join(' • ') + ' — fitur lain tetap berjalan.', 'warn', 9000), 800);
     // popup 'pulihkan sesi terakhir' saat boot dihapus; pemulihan manual tetap lewat menu Preset → Pulihkan sesi terakhir
     window.addEventListener('beforeunload', () => { try { KM.ui.autosave(true); } catch (e) {} });

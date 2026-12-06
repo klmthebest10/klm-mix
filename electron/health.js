@@ -47,6 +47,9 @@ function setup({ ipcMain, app, events, boot }) {
       memFree: Math.round(os.freemem() / 1048576), memTotal: Math.round(os.totalmem() / 1048576),
       disk: diskFree(o.recFolder),
       events: events.slice(-40),
+      streamLog: (() => { // catatan streaming terakhir (config/klm-stream.log) → laporan Kesehatan
+        try { const f = path.join(process.env.KLM_CONFIG_DIR || '', 'klm-stream.log'); const st = fs.statSync(f), n = Math.min(st.size, 16384), b = Buffer.alloc(n), fd = fs.openSync(f, 'r'); fs.readSync(fd, b, 0, n, st.size - n); fs.closeSync(fd); return b.toString('utf8').split('\n').filter(Boolean).slice(-12); } catch (er) { return []; }
+      })(),
       boot: o.boot && boot ? boot() : undefined
     };
   });

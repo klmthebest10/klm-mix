@@ -811,7 +811,8 @@
     return '';
   };
   N.outStart = function (kind, o) {
-    const id = 'o' + (++oSeq);
+    // id unik per pemuatan tampilan: output lama (rekam/streaming yang tetap berjalan saat tampilan dimuat ulang) tidak bertabrakan
+    const id = 'o' + (++oSeq) + 't' + (Date.now() % 46656).toString(36);
     const st = KM.settings, W = st.width, H = st.height, F = st.fps;
     const hx = o.path ? hexStr(o.path) : '-';
     const x = { id, kind, err: '', frames: 0, bus: o.bus || 'M', vk: Math.round(o.vk || 6000) };
@@ -821,6 +822,12 @@
       const t = setTimeout(() => { outs.delete(id); rej(new Error('mesin native tidak menjawab')); }, 10000);
       x.wait = { res: () => { clearTimeout(t); audStart(); res(x); }, rej: (e) => { clearTimeout(t); outs.delete(id); rej(e); } };
     });
+  };
+  /** ambil alih output yang masih berjalan di mesin (tampilan baru dimuat ulang) → objek output seperti hasil outStart */
+  N.adoptOut = function (o, opt) {
+    const x = { id: o.id, kind: o.kind === 'ts' ? 'ts' : 'file', err: '', frames: 0, bus: (opt && opt.bus) || 'M', vk: Math.round(o.vk || 6000), enc: o.enc || '', hw: !!o.hw, cpu: !!o.cpu, adopted: true };
+    outs.set(x.id, x); audStart(); KM.changed('nengine');
+    return x;
   };
   /** ubah bitrate video output yang sedang berjalan (tanpa berhenti) → true bila encoder menerima */
   N.outBitrate = function (id, kbps) {
@@ -1135,7 +1142,7 @@ onmessage = (e) => { const m = e.data || {};
     running = true; ready = false; N.state = 'memulai';
     const r = await window.klm.invoke('nengine:start').catch((e) => ({ state: 'error', msg: e.message }));
     if (r && r.state === 'error') { running = false; N.state = 'gagal: ' + (r.msg || '?'); KM.toast('Mesin video native tidak bisa dimulai: ' + (r.msg || '?'), 'warn', 7000); }
-    else if (r && r.state === 'ready') { ready = true; N.state = 'ready'; N.adapter = r.adapter || ''; resetSent(); camReopen(); kAttachAll(); kSync(); }
+    else if (r && r.state === 'ready') { ready = true; N.state = 'ready'; N.adapter = r.adapter || ''; resetSent(); camReopen(); kAttachAll(); kSync(); if (KM.rec && KM.rec.adoptOuts) setTimeout(() => KM.rec.adoptOuts(), 300); }
     KM.changed('nengine');
   };
   N.stop = function () {

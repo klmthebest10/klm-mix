@@ -50,6 +50,22 @@ const ntHandleOf = (ti) => { const b = (ti && ti.handle && ti.handle.ntHandle) |
 
 function setup({ win, log = () => {} }) {
   const tsTaps = new Set(); // penerima aliran MPEG (hub streaming)
+  // output mesin yang sedang berjalan (rekam / streaming) — tetap berjalan walau tampilan dimuat ulang; tampilan yang baru
+  // dimuat mengambil alih lagi (nengine:outs) dan proses utama tidak memuat ulang tampilan selama ada output
+  const outsM = new Map();
+  const unhex = (h) => { try { return h && h !== '-' ? Buffer.from(h, 'hex').toString('utf8') : ''; } catch (e) { return ''; } };
+  function outTrack(l) {
+    const a = l.split(' ');
+    if (a[0] === 'ostart' && a[1]) outsM.set(a[1], { id: a[1], kind: a[2], w: +a[3], h: +a[4], fps: +a[5], vk: +a[6], ak: +a[7], cbr: a[8] === '1', path: unhex(a[9]), t0: Date.now(), ok: false });
+    else if (a[0] === 'ostop' && outsM.has(a[1])) outsM.get(a[1]).stopping = true;
+  }
+  function outEv(s) {
+    const a = s.split(' '), o = outsM.get(a[1]); if (!o) return;
+    if (a[0] === 'ostarted') { o.ok = true; o.enc = a[2] === '-' ? '' : unhex(a[2]); o.hw = a[3] === '1'; o.cpu = a[4] === '1'; }
+    else if (a[0] === 'ostopped') outsM.delete(a[1]);
+    else if (a[0] === 'oerr' && !o.ok) outsM.delete(a[1]); // gagal dimulai
+    else if (a[0] === 'obr' && +a[2] && a[3] === '1') o.vk = +a[2];
+  }
   let tsBytes = 0;
   // ---- Fase 3: kamera native → tekstur bersama → mixer (VideoFrame, tanpa salinan CPU) ----
   const sharedTexture = require('electron').sharedTexture;
@@ -205,14 +221,14 @@ function setup({ win, log = () => {} }) {
           if (utcOn) { resendTk(); if (onUtcWant) onUtcWant(); }
           const sm = segModelPath(); if (sm) write('segmodel ' + sm); else log('[nengine] model Latar AI tidak ditemukan — Latar AI memakai jalur biasa');
         }
-        else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel|luterr|obr) /.test(s)) log('[nengine] ' + s);
+        else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel|luterr|obr) /.test(s)) { log('[nengine] ' + s); if (/^(oerr|ostarted|ostopped|obr) /.test(s)) outEv(s); }
         toWin(s);
       }
     });
     p.stderr.on('data', (d) => log('[nengine] stderr ' + String(d).slice(0, 300)));
     p.on('error', (e) => { st = { state: 'error', msg: e.message }; toWin('exit error'); });
     p.on('exit', (code) => {
-      if (P !== p) return; P = null; log('[nengine] mesin berhenti, kode ' + code);
+      if (P !== p) return; P = null; log('[nengine] mesin berhenti, kode ' + code); outsM.clear();
       dropUtc(); camDropAll(); if (hProc && k32()) { try { k32().CloseHandle(hProc); } catch (e) {} } hProc = 0;
       toWin('exit ' + code);
       if (want && restarts < 3) { restarts++; st = { state: 'restarting' }; setTimeout(() => { if (want) { start(); toWin('restart'); } }, 800 * restarts); }
@@ -225,6 +241,7 @@ function setup({ win, log = () => {} }) {
 
   ipcMain.handle('nengine:start', () => start());
   ipcMain.handle('nengine:stop', () => { stop(); return true; });
+  ipcMain.handle('nengine:outs', () => [...outsM.values()].filter((o) => o.ok && !o.stopping).map((o) => Object.assign({}, o, { ageMs: Date.now() - o.t0 })));
   ipcMain.handle('nengine:status', () => Object.assign({ available: !!findExe(), utc: utcOn, utcErr, koffi: !!k32(), tsBytes, taps: tsTaps.size }, st));
   ipcMain.on('nengine:utc', (e, on) => setUtc(on));
   // Fase 6: gambar yang sudah dirender KLM (SVG / gambar internet) → tekstur mesin native
@@ -310,7 +327,7 @@ function setup({ win, log = () => {} }) {
     port.start();
   });
   ipcMain.on('nengine:cmd', (e, lines) => {
-    for (const l of [].concat(lines || [])) if (typeof l === 'string' && OK.test(l)) write(l);
+    for (const l of [].concat(lines || [])) if (typeof l === 'string' && OK.test(l)) { if (l.startsWith('ostart ') || l.startsWith('ostop ')) outTrack(l); write(l); }
   });
   // id sumber tangkap layar ("screen:<id>:0") → koordinat desktop fisik layar tsb (untuk DXGI Desktop Duplication)
   ipcMain.handle('nengine:screen-rect', async (e, sourceId) => {
@@ -331,7 +348,9 @@ function setup({ win, log = () => {} }) {
     utcWants: () => utcOn && !!P && st.state === 'ready', utcPush, utcTk, onUtcWant: (fn) => { onUtcWant = fn; },
     // dipakai hub.js (streaming output native): terima potongan MPEG-TS dari mesin
     tsTap: (fn) => { tsTaps.add(fn); return () => tsTaps.delete(fn); },
-    extPush, ready: () => !!P && st.state === 'ready', kstats: () => Object.assign({}, kst)
+    extPush, ready: () => !!P && st.state === 'ready', kstats: () => Object.assign({}, kst),
+    // output yang sedang berjalan (rekam/streaming) & hentikan output yatim (siaran yang tampilannya tidak kembali)
+    outs: () => [...outsM.values()].filter((o) => o.ok && !o.stopping), ostop: (id) => { if (/^\w{1,64}$/.test(String(id)) && outsM.has(id)) { outTrack('ostop ' + id); write('ostop ' + id); } }
   };
 }
 

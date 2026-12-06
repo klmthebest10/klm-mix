@@ -247,6 +247,10 @@
       if (s.disk) L.push('Disk rekaman ' + s.disk.path + ': bebas ' + fmtGB(s.disk.free) + ' dari ' + fmtGB(s.disk.total));
     }
     L.push('Input: ' + S.inputs.length + ' (' + S.inputs.map((i) => i.type).join(',') + '), rekam=' + S.recording + ' stream=' + S.streaming + ' mc=' + S.multicorder);
+    if (H.sys && H.sys.streamLog && H.sys.streamLog.length) { // sebab live berhenti (ffmpeg / server live / tampilan dipulihkan)
+      L.push('Catatan streaming terakhir:');
+      H.sys.streamLog.forEach((l) => { const t = Date.parse(l.slice(0, 24)); L.push('  ' + (isNaN(t) ? '' : new Date(t).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' ') + l.slice(25, 400)); });
+    }
     { const m = memKB(); if (m) L.push('Memori tampilan: JS ' + Math.round(m.js / 1024) + '/' + Math.round(m.jsTot / 1024) + ' MB, Blink (DOM, kanvas, gambar) ' + Math.round(m.blink / 1024) + '/' + Math.round(m.blinkTot / 1024) + ' MB'); }
     if (!memKB() && performance.memory) { const m = performance.memory, mb = (x) => Math.round(x / 1048576); const h0 = H.heap[0], h1 = H.heap[H.heap.length - 1]; L.push('Memori JS tampilan: ' + mb(m.usedJSHeapSize) + '/' + mb(m.totalJSHeapSize) + ' MB (batas ' + mb(m.jsHeapSizeLimit) + ' MB)' + (h0 && h1 && h1.t > h0.t ? ', perubahan ' + (h1.u >= h0.u ? '+' : '') + mb(h1.u - h0.u) + ' MB/' + Math.round((h1.t - h0.t) / 1000) + ' dtk' : '')); }
     if (N.state && N.utcState) { const u = N.utcState(); if (u.want || u.err) { const lay = String(u.ulay || '').split(/[ ,]/).filter((x) => x && x !== '-'); L.push('Grafis UTC native: ' + (u.err ? 'galat ' + u.err : 'aktif') + ', tampil: ' + (lay.join(',') || '-') + ', siap: ' + (u.ready.join(',') || '-') + (lay.some((x) => !u.ready.includes(x)) ? ', BELUM siap: ' + lay.filter((x) => !u.ready.includes(x)).join(',') : '')); } }

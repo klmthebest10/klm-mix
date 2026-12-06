@@ -90,6 +90,13 @@
     if (m && s.order[+m[1]]) { const id = s.order[+m[1]]; s.status[id] = 'error'; s.errors[id] = m[2] || 'terputus'; KM.toast('Live ke ' + label(cfg().accounts.find((a) => a.id === id) || {}) + ' gagal: ' + (m[2] || 'terputus') + ' — tujuan lain tetap jalan', 'err', 7000); KM.changed('live'); }
   });
   KM.on('stream-stats', () => { const s = L.session; if (!s || !s.order) return; let ch = false; s.order.forEach((id) => { if (s.status[id] === 'menyambung') { s.status[id] = 'live'; ch = true; } }); if (ch) KM.changed('live'); });
+  /** tampilan dipulihkan di tengah live: status per akun & rujukan siaran API (untuk diakhiri nanti) dikembalikan */
+  L.restoreSession = function (sess) {
+    if (!sess || !sess.order) return;
+    L.session = Object.assign({ status: {}, watch: {}, refs: [], errors: {} }, sess);
+    L.session.order.forEach((id) => { if (L.session.status[id] !== 'error') L.session.status[id] = 'menyambung'; });
+    KM.changed('live');
+  };
   L.finish = async function () {
     const s = L.session; L.session = null; KM.changed('live');
     if (s && s.refs && s.refs.length && KM.isElectron) { try { await window.klm.invoke('live:end', s.refs); } catch (e) {} }
