@@ -172,7 +172,7 @@
         try { rN.ws.send(JSON.stringify({ kind: 'bind', out: xN.id })); } catch (e) {} // hub tahu output mesin mana yang dikirimnya
         S.streaming = true; R.streamWs = rN.ws; R.streamNative = xN.id; R.streamer = null;
         R.streamT0 = Date.now(); R.streamEncoder = 'native';
-        runSet({ t: Date.now(), dests, live: KM.live && KM.live.session ? KM.live.session : null });
+        runSet({ t: Date.now(), dests, live: KM.live && KM.live.session ? KM.live.session : null }); R.nativeDests = dests.slice();
         brReset(sc.videoBitrate);
         KM.toast('● LIVE — streaming dimulai (mesin native, ' + (xN.hw ? 'GPU ' : '') + (xN.enc || 'H.264') + ')', 'rec', 4000);
         KM.changed('stream');
@@ -206,7 +206,8 @@
   };
   // pesan hub untuk siaran native (dipakai saat mulai & saat tampilan dimuat ulang lalu mengambil alih siaran yang masih jalan)
   const nativeMsg = (sc) => (m) => {
-    if (m.t === 'net') brNet(m);
+    if (m.t === 'dest') KM.emit('stream-dest', m);
+    else if (m.t === 'net') brNet(m);
     else if (m.t === 'stats') { m.bitrate = (BR.out || BR.cur + (sc.audioBitrate || 160)) + 'kbits/s'; R.stats = m; KM.emit('stream-stats', m); }
     else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
     else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && R.streamNative) { KM.toast('Streaming terputus. Cek internet / stream key (lihat log di Pengaturan > Streaming).', 'err', 7000); R.stopStreaming(true); }
@@ -235,6 +236,7 @@
         S.streaming = true; R.streamWs = r.ws; R.streamNative = id; R.streamer = null; R.streamT0 = r.t0 || (Date.now() - (o.ageMs || 0)); R.streamEncoder = 'native';
         brReset(o.vk || r.vk || sc.videoBitrate);
         const run = runGet(); if (KM.live && KM.live.restoreSession && run && run.live) KM.live.restoreSession(run.live);
+        (r.dests || []).forEach((d) => KM.emit('stream-dest', d)); R.nativeDests = (r.dests || []).map((d) => ({ enabled: true, id: d.id, url: d.url }));
         KM.toast('● LIVE tetap berjalan — tampilan KLM dipulihkan tanpa memutus siaran', 'rec', 6000);
         KM.changed('stream');
       }
@@ -242,7 +244,8 @@
   };
   let plainGen = 0;
   const plainMsg = (gen) => (m) => {
-    if (m.t === 'net') { if (gen === plainGen) brNet(m); }
+    if (m.t === 'dest') { if (gen === plainGen) KM.emit('stream-dest', m); }
+    else if (m.t === 'net') { if (gen === plainGen) brNet(m); }
     else if (m.t === 'stats') { if (gen === plainGen) { R.stats = m; KM.emit('stream-stats', m); } }
     else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
     else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && gen === plainGen && !R.swapping) {
@@ -363,6 +366,25 @@
     if (/^srt:/i.test(url)) return url + (url.includes('?') ? '&' : '?') + 'streamid=' + encodeURIComponent(key);
     return url.replace(/\/+$/, '') + '/' + key;
   }
+  // ---------- akun live ditambah / diubah / dilepas SAAT live (panel Live) ----------
+  // hub menjalankan satu ffmpeg per tujuan: hanya tujuan itu yang disambung / diputus, tujuan lain tidak terganggu
+  function destsNow() { const P = R.plain; return P && P.cfg ? P.cfg.destinations : (R.nativeDests || (R.nativeDests = [])); }
+  function destsSave(list) {
+    if (R.plain && R.plain.cfg) R.plain.cfg.destinations = list; else R.nativeDests = list;
+    const run = runGet(); if (run) { run.dests = list; run.live = KM.live && KM.live.session ? KM.live.session : run.live; runSet(run); }
+  }
+  R.destAdd = function (id, url) {
+    if (!S.streaming || !R.streamWs || R.streamWs.readyState !== 1) return false;
+    try { R.streamWs.send(JSON.stringify({ kind: 'dest-add', id, url })); } catch (e) { return false; }
+    destsSave(destsNow().filter((d) => d.id !== id).concat([{ enabled: true, id, url }]));
+    return true;
+  };
+  R.destDel = function (id) {
+    if (!S.streaming || !R.streamWs) return false;
+    try { R.streamWs.send(JSON.stringify({ kind: 'dest-del', id })); } catch (e) {}
+    destsSave(destsNow().filter((d) => d.id !== id));
+    return true;
+  };
   R.stopStreaming = async function (silent) {
     if (!S.streaming) return true;
     S.streaming = false; runSet(null);
@@ -370,7 +392,7 @@
     try { R.streamer && R.streamer.stop(); } catch (e) {}
     const sw = R.streamWs; // "stop" = memang dihentikan (koneksi yang putus tanpa ini = tampilan dimuat ulang → siaran native tetap jalan)
     setTimeout(() => { try { if (sw && sw.readyState === 1) sw.send(JSON.stringify({ kind: 'stop', why: silent === true ? 'dihentikan otomatis oleh KLM' : 'dihentikan dari KLM' })); sw && sw.close(); } catch (e) {} if (R.streamWs === sw) R.streamWs = null; }, 400);
-    R.streamer = null; R.stats = null; R.plain = null; BR.auto = false; BR.out = 0; BR.q = 0; BR.qs = 0;
+    R.streamer = null; R.stats = null; R.plain = null; R.nativeDests = null; BR.auto = false; BR.out = 0; BR.q = 0; BR.qs = 0;
     if (KM.live) R.liveEnd = KM.live.finish(); // akhiri siaran YouTube/Facebook yang dibuat lewat API
     if (silent !== true) KM.toast('Streaming dihentikan');
     KM.changed('stream');

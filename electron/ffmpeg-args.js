@@ -1,12 +1,15 @@
 /* KLM - argumen ffmpeg untuk streaming (WebM dari MediaRecorder → RTMP/RTMPS/SRT, multi-tujuan) */
 'use strict';
-function buildFfmpegArgs(cfg) {
+// Tahap 1 (sekali per live): sumber → MPEG-TS ke pipe. PAT/PMT berkala (bawaan muxer) + SPS/PPS di tiap keyframe
+// (dump_extra untuk sumber MPEG dari mesin native; WebM: h264_mp4toannexb otomatis) → tujuan yang ditambahkan di tengah
+// live bisa langsung mulai dari keyframe berikutnya.
+function buildSourceArgs(cfg) {
   const fps = cfg.fps || 30;
   const vb = (cfg.videoBitrate || 4500) + 'k';
   const ab = (cfg.audioBitrate || 160) + 'k';
   const args = ['-hide_banner', '-loglevel', 'info', '-fflags', '+genpts+nobuffer', '-thread_queue_size', '1024'].concat(cfg.inputFormat ? ['-f', cfg.inputFormat, '-probesize', '1M', '-analyzeduration', '1500000'] : [], ['-i', 'pipe:0']);
   const enc = cfg.encoder || 'x264';
-  if (enc === 'copy') args.push('-c:v', 'copy');
+  if (enc === 'copy') { args.push('-c:v', 'copy'); if (cfg.inputFormat) args.push('-bsf:v', 'dump_extra=freq=keyframe'); }
   else {
     const map = { x264: 'libx264', nvenc: 'h264_nvenc', qsv: 'h264_qsv', amf: 'h264_amf' };
     args.push('-c:v', map[enc] || 'libx264');
@@ -16,18 +19,17 @@ function buildFfmpegArgs(cfg) {
     if (cfg.width && cfg.height && cfg.scale) args.push('-vf', `scale=${cfg.width}:${cfg.height}`);
   }
   args.push('-c:a', 'aac', '-b:a', ab, '-ar', '48000', '-ac', '2');
-  const outs = (cfg.destinations || []).filter((d) => d.enabled && d.url);
-  const fmt = (u) => (/^srt:|^udp:/i.test(u) ? 'mpegts' : 'flv');
-  if (outs.length === 1) {
-    args.push('-f', fmt(outs[0].url), outs[0].url);
-  } else {
-    args.push('-flags', '+global_header', '-map', '0:v', '-map', '0:a', '-f', 'tee',
-      outs.map((o) => `[f=${fmt(o.url)}:onfail=ignore]${o.url}`).join('|'));
-  }
+  args.push('-map', '0:v:0?', '-map', '0:a:0?', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', '-flush_packets', '1', 'pipe:1');
   return args;
 }
+// Tahap 2 (satu per tujuan/akun): salin MPEG-TS → RTMP/RTMPS (FLV) atau SRT/UDP (MPEG-TS). Tanpa encode → ringan.
+function buildSinkArgs(url) {
+  const ts = /^srt:|^udp:/i.test(url);
+  return ['-hide_banner', '-loglevel', 'info', '-stats_period', '1', '-fflags', '+genpts+nobuffer', '-f', 'mpegts', '-probesize', '1M', '-analyzeduration', '2500000', '-i', 'pipe:0',
+    '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy'].concat(ts ? ['-f', 'mpegts', url] : ['-flvflags', 'no_duration_filesize', '-f', 'flv', url]);
+}
 
-module.exports = { buildFfmpegArgs };
+module.exports = { buildSourceArgs, buildSinkArgs };
 
 /* ---------- SRT ke gateway / decoder TV ----------
  * MPEG-TS siaran: GOP tertutup & tetap, tanpa B-frame, CBR + muxrate (decoder hardware butuh timing stabil),

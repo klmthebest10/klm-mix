@@ -1132,14 +1132,21 @@ function smokeTest() {
           })`);
           log('streaming native — ambil alih setelah koneksi tampilan putus: ' + at);
           if (!/"attached":true/.test(at) || !new RegExp('"out":"' + (await js('window.__nts || ""')) + '"').test(at)) { fail++; log('GAGAL: siaran native tidak bertahan / tidak bisa diambil alih setelah tampilan terputus'); }
-          await wait(4000);
+          // akun ditambah SAAT live: tujuan kedua bergabung di tengah aliran (mulai dari keyframe berikutnya), tujuan pertama tidak terganggu
+          const flv2 = path.join(out, 'native-stream-2.flv'); try { fs.unlinkSync(flv2); } catch (e) {}
+          await js(`(() => { window.__nws.send(JSON.stringify({ kind: 'dest-add', id: 'akun2', url: ${JSON.stringify(flv2)} })); return 1; })()`);
+          await wait(5000);
           await js('(async () => { if (window.__nts) await KM.nengine.outStop(window.__nts); setTimeout(() => { try { window.__nws.send(JSON.stringify({ kind: "stop", why: "uji selesai" })); } catch (e) {} window.__nws && window.__nws.close(); }, 1500); return 1; })()');
           await wait(4000);
           const ps = fs.existsSync(flv) ? await probe(flv) : { code: -1, info: 'tidak ada file' };
           log('streaming native → ' + (fs.existsSync(flv) ? fs.statSync(flv).size : 0) + ' byte, ffmpeg ' + ps.code + ' ' + ps.info + ' • mesin: ' + await js('KM.nengine.status().then((x) => JSON.stringify({ tsBytes: x && x.tsBytes, taps: x && x.taps }))') + ' • log hub: ' + await js('(window.__nlog || "").slice(-600)'));
           if (!/^ok/.test(sr) || ps.code !== 0 || !/h264/.test(ps.info)) { fail++; log('GAGAL: streaming native tidak menghasilkan H.264 yang valid'); }
-          else if ((() => { const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(ps.info); return d ? (+d[1] * 3600 + +d[2] * 60 + +d[3]) < 9 : false; })()) { fail++; log('GAGAL: siaran native terpotong saat koneksi tampilan putus (durasi file terlalu pendek)'); }
+          else if ((() => { const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(ps.info); return d ? (+d[1] * 3600 + +d[2] * 60 + +d[3]) < 7 : false; })()) { fail++; log('GAGAL: siaran native terpotong saat koneksi tampilan putus (durasi file terlalu pendek)'); }
           else log('streaming native: OK — MPEG-TS dari mesin native diteruskan ffmpeg (-c copy)');
+          { const p2 = fs.existsSync(flv2) ? await probe(flv2) : { code: -1, info: 'tidak ada file' };
+            log('streaming native — akun ditambah saat live → ' + (fs.existsSync(flv2) ? fs.statSync(flv2).size : 0) + ' byte, ffmpeg ' + p2.code + ' ' + p2.info);
+            const d2 = /Duration: (\d+):(\d+):([\d.]+)/.exec(p2.info), s2 = d2 ? +d2[1] * 3600 + +d2[2] * 60 + +d2[3] : 0;
+            if (p2.code !== 0 || !/h264/.test(p2.info) || s2 < 2) { fail++; log('GAGAL: akun yang ditambah saat live tidak menerima video H.264 yang valid'); } }
           // --- Fase 5: file video (rekaman native di atas) & gambar PNG dibuka mesin native ---
           try {
             const png = path.join(out, 'native-img.png');

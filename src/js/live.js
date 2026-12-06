@@ -79,17 +79,70 @@
     }
     if (problems.length) KM.toast(problems.join(' • '), 'warn', 9000);
     out.forEach((o) => { status[o.acc.id] = 'menyambung'; });
-    L.session = { order: out.map((o) => o.acc.id), status, watch, refs, t0: Date.now(), errors: {} };
+    L.session = { order: out.map((o) => o.acc.id), status, watch, refs, t0: Date.now(), errors: {}, sig: Object.fromEntries(out.map((o) => [o.acc.id, sig(o.acc)])) };
     KM.changed('live');
-    return { dests: out.map((o) => ({ enabled: true, url: o.url })), order: L.session.order };
+    return { dests: out.map((o) => ({ enabled: true, id: o.acc.id, url: o.url })), order: L.session.order };
   };
-  /** status per tujuan dari log ffmpeg (tee: "Slave muxer #N failed") */
-  KM.on('stream-log', (msg) => {
-    const s = L.session; if (!s || !s.order) return;
-    const m = /Slave muxer #(\d+) failed:?\s*([^,\n]*)/.exec(msg);
-    if (m && s.order[+m[1]]) { const id = s.order[+m[1]]; s.status[id] = 'error'; s.errors[id] = m[2] || 'terputus'; KM.toast('Live ke ' + label(cfg().accounts.find((a) => a.id === id) || {}) + ' gagal: ' + (m[2] || 'terputus') + ' — tujuan lain tetap jalan', 'err', 7000); KM.changed('live'); }
+  /** status per tujuan dari hub (satu ffmpeg per akun): menyambung → live; putus → menyambung ulang otomatis */
+  KM.on('stream-dest', (m) => {
+    const s = L.session; if (!s || !s.status || !m || !m.id) return;
+    const acc = cfg().accounts.find((a) => a.id === m.id);
+    if (m.state === 'off') { delete s.status[m.id]; delete s.errors[m.id]; KM.changed('live'); return; }
+    const was = s.status[m.id];
+    s.status[m.id] = m.state === 'ulang' ? 'ulang' : m.state === 'live' ? 'live' : m.state === 'error' ? 'error' : 'menyambung';
+    if (m.err && m.state !== 'live') s.errors[m.id] = m.err + (m.retry ? ' — sambung ulang dalam ' + m.retry + ' dtk' : ''); else if (m.state === 'live') delete s.errors[m.id];
+    if (acc && m.state === 'live' && was !== 'live') KM.toast('● ' + label(acc) + ' tersambung LIVE', 'ok', 3000);
+    if (acc && m.state === 'ulang' && was === 'live') KM.toast('Live ke ' + label(acc) + ' terputus — menyambung ulang otomatis (tujuan lain tetap jalan)', 'warn', 6000);
+    KM.changed('live');
   });
-  KM.on('stream-stats', () => { const s = L.session; if (!s || !s.order) return; let ch = false; s.order.forEach((id) => { if (s.status[id] === 'menyambung') { s.status[id] = 'live'; ch = true; } }); if (ch) KM.changed('live'); });
+  // ---------- akun ditambah / diubah / dilepas saat live: langsung tersambung tanpa menghentikan akun lain ----------
+  const sig = (a) => a.platform + '|' + (a.mode === 'api' ? 'api' : joinKey(a.url, a.key));
+  L.liveAdd = async function (a) {
+    if (!S.streaming || !a) return false;
+    let url = '', ref = null, watch = '';
+    if (L.apiReady(a)) {
+      const meta = cfg().meta;
+      KM.toast('Menyiapkan siaran di ' + label(a) + '…', 'info', 3000);
+      if (L.session) { L.session.status[a.id] = 'menyiapkan'; KM.changed('live'); }
+      const r = ((await window.klm.invoke('live:prepare', [{ accId: a.id, platform: a.platform }], { title: meta.title, desc: meta.desc, thumb: meta.thumb, privacy: meta.privacy })) || [])[0];
+      if (!r || !r.ok) { if (L.session) { L.session.status[a.id] = 'error'; L.session.errors[a.id] = (r && r.error) || 'gagal menyiapkan'; KM.changed('live'); } KM.toast(label(a) + ': ' + ((r && r.error) || 'gagal menyiapkan siaran'), 'err', 8000); return false; }
+      url = r.url; ref = r.ref; watch = r.watch || '';
+      if (r.warn) KM.toast(label(a) + ': ' + r.warn, 'warn', 7000);
+    } else {
+      if (a.mode === 'api') { KM.toast(label(a) + ': belum terhubung API', 'warn', 6000); return false; }
+      if (!String(a.url || '').trim() || (!String(a.key || '').trim() && !/^srt:/i.test(a.url))) { KM.toast(label(a) + ': server / stream key kosong', 'warn', 6000); return false; }
+      url = joinKey(a.url, a.key);
+    }
+    if (!S.streaming) return false;
+    const s = L.session || (L.session = { order: [], status: {}, watch: {}, refs: [], t0: Date.now(), errors: {} });
+    const old = s.refs.filter((x) => x.accId === a.id);
+    if (!KM.rec.destAdd(a.id, url)) { s.status[a.id] = 'error'; s.errors[a.id] = 'koneksi ke pengirim live tidak tersedia'; KM.changed('live'); return false; }
+    if (old.length && ref) { s.refs = s.refs.filter((x) => x.accId !== a.id); window.klm.invoke('live:end', old).catch(() => {}); } // siaran API lama (akun diganti) diakhiri
+    if (ref) s.refs.push({ accId: a.id, ref });
+    if (watch) s.watch[a.id] = watch;
+    if (!s.order.includes(a.id)) s.order.push(a.id);
+    s.status[a.id] = 'menyambung'; delete s.errors[a.id]; s.sig = s.sig || {}; s.sig[a.id] = sig(a);
+    KM.changed('live');
+    return true;
+  };
+  L.liveDel = function (a) {
+    if (!a) return;
+    const s = L.session;
+    if (S.streaming) KM.rec.destDel(a.id);
+    if (!s) return;
+    s.order = (s.order || []).filter((x) => x !== a.id); delete s.status[a.id]; delete s.errors[a.id]; if (s.sig) delete s.sig[a.id];
+    const refs = (s.refs || []).filter((x) => x.accId === a.id);
+    if (refs.length) { s.refs = s.refs.filter((x) => x.accId !== a.id); if (KM.isElectron) window.klm.invoke('live:end', refs).catch(() => {}); }
+    KM.changed('live');
+    KM.toast('Live ke ' + label(a) + ' dihentikan — akun lain tetap live', 'info', 4000);
+  };
+  /** sesudah akun diubah (dialog / kolom cepat) saat live: sambungkan / ganti / lepas sesuai kondisi akun */
+  L.liveSync = function (a) {
+    if (!S.streaming || !a) return;
+    const s = L.session, inLive = !!(s && s.order && s.order.includes(a.id));
+    if (!a.on) { if (inLive) L.liveDel(a); return; }
+    if (!inLive || !s.sig || s.sig[a.id] !== sig(a)) L.liveAdd(a);
+  };
   /** tampilan dipulihkan di tengah live: status per akun & rujukan siaran API (untuk diakhiri nanti) dikembalikan */
   L.restoreSession = function (sess) {
     if (!sess || !sess.order) return;
@@ -197,6 +250,7 @@
     const btns = [];
     if (!isNew) btns.push({ label: 'Hapus akun', cls: 'red', fn: async () => {
       if (!(await KM.ui.confirm('Hapus akun "' + label(a) + '"?', 'Hapus'))) return false;
+      if (S.streaming && L.session && L.session.order && L.session.order.includes(a.id)) L.liveDel(a);
       c.accounts = c.accounts.filter((x) => x.id !== a.id); if (KM.isElectron) window.klm.invoke('live:forget', a.id); delete L.auth[a.id]; save(); KM.changed('live');
     } });
     btns.push({ label: 'Batal' }, { label: isNew ? 'Tambah akun' : 'Simpan', cls: 'pri', fn: () => {
@@ -204,6 +258,7 @@
       const i = c.accounts.findIndex((x) => x.id === a.id);
       if (i >= 0) c.accounts[i] = a; else c.accounts.push(a);
       save(); KM.changed('live');
+      if (S.streaming) L.liveSync(a); // saat live: akun baru / yang diubah langsung tersambung
     } });
     KM.ui.modal((isNew ? 'Tambah akun live' : 'Akun live — ' + label(a)), body, btns);
   };
@@ -219,7 +274,7 @@
     const c = cfg(), m = c.meta, D = KM.dock.ui, live = S.streaming, ses = L.session, R = KM.rec;
     const sel = L.selected();
     const st = R.stats;
-    const stTxt = (id) => { const v = ses && ses.status[id]; return v === 'live' ? ['.ok', 'LIVE'] : v === 'menyambung' || v === 'menyiapkan' ? ['.warn', v] : v === 'error' ? ['.red', 'gagal'] : null; };
+    const stTxt = (id) => { const v = ses && ses.status[id]; return v === 'live' ? ['.ok', 'LIVE'] : v === 'menyambung' || v === 'menyiapkan' ? ['.warn', v] : v === 'ulang' ? ['.warn', 'menyambung ulang'] : v === 'error' ? ['.red', 'gagal'] : null; };
     const head = D.phead('radio', 'Live Streaming', live ? 'LIVE ' + KM.fmtTime(R.streamTime()) + (st ? ' • ' + (st.bitrate || '') + (st.speed ? ' • ' + st.speed : '') : '') : sel.length ? sel.length + ' akun dipilih: ' + sel.map(label).join(', ') : 'Pilih akun yang akan live',
       h('button.btn.air' + (live ? '.on' : ''), { disabled: !KM.isElectron || (ses && ses.preparing), title: KM.isElectron ? '' : 'Streaming butuh versi PC (.exe)', onclick: () => R.toggleStreaming() }, KI.el(live ? 'stop' : 'radio'), live ? 'Akhiri live' : ses && ses.preparing ? 'Menyiapkan…' : 'Mulai live'));
     const thumb = h('div.lthumb', m.thumb ? h('img', { src: m.thumb, alt: 'thumbnail' }) : h('span.muted', 'Belum ada thumbnail (opsional)'));
@@ -240,14 +295,14 @@
       const p = PLAT[a.platform] || PLAT.custom, s = stTxt(a.id), ready = L.apiReady(a);
       const mode = a.mode === 'api' ? (ready ? h('span.pill.ok', 'API • ' + (L.auth[a.id].name || '')) : h('span.pill.red', 'API belum terhubung')) : h('span.pill', a.key ? 'key •••' + String(a.key).slice(-4) : 'key kosong');
       const quick = p.session && a.mode !== 'api' ? h('div.lsess',
-        h('input', { value: a.url || '', placeholder: 'Server URL', disabled: live, oninput: (e) => { a.url = e.target.value.trim(); save(); } }),
-        h('input', { type: 'password', value: a.key || '', placeholder: 'Stream key (baru tiap live)', disabled: live, autocomplete: 'off', oninput: (e) => { a.key = e.target.value.trim(); save(); } })) : null;
+        h('input', { value: a.url || '', placeholder: 'Server URL', oninput: (e) => { a.url = e.target.value.trim(); save(); }, onchange: () => { if (S.streaming) L.liveSync(a); } }),
+        h('input', { type: 'password', value: a.key || '', placeholder: 'Stream key (baru tiap live)', autocomplete: 'off', oninput: (e) => { a.key = e.target.value.trim(); save(); }, onchange: () => { if (S.streaming) L.liveSync(a); } })) : null;
       return h('div.lacc' + (a.on ? '.on' : ''), { style: { '--pc': p.color } },
         h('div.row',
-          h('input', { type: 'checkbox', checked: a.on, disabled: live, title: 'Ikut live', onchange: (e) => { a.on = e.target.checked; save(); render(); } }),
+          h('input', { type: 'checkbox', checked: a.on, title: live ? 'Centang = langsung ikut live, hapus centang = berhenti live di akun ini (akun lain tetap jalan)' : 'Ikut live', onchange: (e) => { a.on = e.target.checked; save(); if (S.streaming) L.liveSync(a); render(); } }),
           h('i.pdot'), h('div.ln', h('b', label(a)), h('small', p.name)), h('span.grow'), s ? h('span.pill' + s[0], s[1]) : mode,
           ses && ses.watch && ses.watch[a.id] ? h('button.btn.sm', { title: 'Buka tayangan', onclick: () => openUrl(ses.watch[a.id]) }, KI.el('external')) : p.studio ? h('button.btn.sm', { title: 'Buka halaman live ' + p.name, onclick: () => openUrl(p.studio) }, KI.el('external')) : null,
-          h('button.btn.sm', { title: 'Ubah akun', disabled: live, onclick: () => L.editAccount(cfg().accounts.find((x) => x.id === a.id)) }, KI.el('pencil'))),
+          h('button.btn.sm', { title: live ? 'Ubah akun — perubahan langsung diterapkan ke live' : 'Ubah akun', onclick: () => L.editAccount(cfg().accounts.find((x) => x.id === a.id)) }, KI.el('pencil'))),
         quick, ses && ses.errors && ses.errors[a.id] ? h('small.lerr', ses.errors[a.id]) : null);
     };
     const groups = Object.keys(PLAT).map((k) => {
@@ -267,7 +322,7 @@
       brf, chat, sub, info, ...groups,
       h('div.sec.wide', h('div.row', h('button.btn', { onclick: () => L.editAccount(null, 'custom') }, KI.el('plus'), 'Akun RTMP / SRT lain'), h('span.grow'),
         h('button.btn', { onclick: () => KM.ui.openSettings('stream') }, KI.el('settings'), 'Encoder & bitrate')),
-        h('p.muted.note', 'Centang beberapa akun untuk live bersamaan (satu encode, dikirim ke semua). Bila satu tujuan gagal, tujuan lain tetap jalan. Internet upload minimal ≈ bitrate × jumlah akun.'))));
+        h('p.muted.note', 'Centang beberapa akun untuk live bersamaan (satu encode, dikirim ke semua). Saat live pun akun bisa ditambah, diubah, dicentang atau dilepas — langsung tersambung tanpa mengganggu akun lain. Tujuan yang putus disambung ulang otomatis. Internet upload minimal ≈ bitrate × jumlah akun.'))));
   }
   // bitrate video: bisa diubah saat live (mesin native: di tempat, tanpa berhenti) + bitrate dinamis mengikuti internet
   const mbps = (k) => (k / 1000).toFixed(k % 1000 ? 1 : 0) + ' Mbps';

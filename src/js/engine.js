@@ -667,7 +667,8 @@
     return false;
   };
   E.loop = function () {
-    let mv = true, mvAt = 0, nextAt = 0, vs = 16.7, lastTick = 0, thAt = 0;
+    let mv = true, mvAt = 0, nextAt = 0, vs = 16.7, lastTick = 0, thAt = 0, rT = 0, rN = 0, rMx = 0, rAt = 0;
+    E.renderMs = 0; E.renderMax = 0;
     // jadwal frame presisi (akumulator): 60 fps tetap 60 fps di monitor 60/75/120/144 Hz, 50 fps tetap 50 fps.
     const tick = () => {
       const now = KM.now();
@@ -683,7 +684,11 @@
       if (!mv && E.animThumbs && !document.hidden && now - thAt >= 30) { thAt = now; E.frame++; try { updateThumbs(now); } catch (e) {} }
       if (now >= nextAt - Math.min(vs * 0.5, interval * 0.5)) {
         E.late = E.lastRender ? now - E.lastRender > interval * 1.6 : false; // frame sebelumnya terlambat (halaman sibuk)
+        const r0 = performance.now();
         try { E.render(); } catch (e) { console.error('render', e); }
+        // render time: lama satu frame digambar (rata-rata & terlama tiap ±1 detik) → indikator "ms" di bilah atas
+        const rd = performance.now() - r0; rT += rd; rN++; if (rd > rMx) rMx = rd;
+        if (now - rAt >= 1000) { E.renderMs = rN ? rT / rN : 0; E.renderMax = rMx; rT = 0; rN = 0; rMx = 0; rAt = now; }
         E.lastRender = now;
         nextAt = (now - nextAt > interval || nextAt - now > interval) ? now + interval : nextAt + interval;
       }

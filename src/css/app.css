@@ -101,6 +101,9 @@ code { font: 12px var(--mono); color: #9cc3ff; }
 .st.rec .ki, .st.live .ki { color: #fff; animation: blink 1.2s infinite; }
 .st.clock { color: var(--tx); font-size: 13px; font-weight: 700; letter-spacing: .3px; min-width: 82px; justify-content: center; }
 #st-perf { cursor: pointer; } #st-perf:hover { border-color: var(--line3); color: var(--tx); }
+.st.rms b { font-variant-numeric: tabular-nums; min-width: 2.2em; text-align: right; }
+.st.rms.warn { color: #ffd38a; border-color: rgba(245, 166, 35, .45); background: rgba(245, 166, 35, .08); }
+.st.rms.bad { color: #fff; border-color: var(--pgm); background: rgba(242, 69, 61, .22); }
 @keyframes blink { 50% { opacity: .45; } }
 
 /* ---------- monitor Preview / Program ---------- */
@@ -787,7 +790,7 @@ p { line-height: 1.5; }
   #bottombar { position: sticky; bottom: 0; z-index: 50; }
   .modal { width: 96vw !important; max-height: 94vh; } .split { grid-template-columns: minmax(0, 1fr) !important; }
 }
-@media (max-width: 620px) { #stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pgm" "pvw" "tr"; } .screen { width: 100%; } #inputs { --cardw: 132px; } #topbar .brand b + span, #st-res, #st-perf { display: none; } }
+@media (max-width: 620px) { #stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pgm" "pvw" "tr"; } .screen { width: 100%; } #inputs { --cardw: 132px; } #topbar .brand b + span, #st-res, #st-perf, #st-rms { display: none; } }
 /* mode ringan (Hemat / performa otomatis): tanpa blur, bayangan besar & animasi dekoratif → GPU laptop lawas tidak terbebani */
 body.lite *, body.lite *::before, body.lite *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 body.lite .card, body.lite .screen, body.lite #dock, body.lite .modal { box-shadow: none !important; }

@@ -850,6 +850,12 @@
     const fv = nat ? Math.min(N.fps, +KM.settings.fps || N.fps) : KM.engine.fps;
     setHTML($('#st-fps'), !nat && KM.engine.quiet ? KI.svg('leaf') + '<b>' + KM.settings.fps + '</b> fps · diam' : KI.svg('activity') + '<b>' + fv + '</b> fps');
     $('#st-fps').title = nat ? 'Frame per detik output (mesin native GPU) — Program/Preview & output digambar terpisah dari tampilan KLM' : KM.engine.quiet ? 'Adegan diam: render dihemat otomatis (kembali penuh begitu ada gerakan, rekam, atau streaming)' : 'Frame per detik mixer';
+    { // render time (ms) satu frame: mesin native = waktu GPU menggambar Program; mesin JS = waktu menggambar di tampilan KLM
+      const ms = nat ? +N.ms || 0 : +KM.engine.renderMs || 0, mx = nat ? 0 : +KM.engine.renderMax || 0, budget = 1000 / (+KM.settings.fps || 30), re = $('#st-rms');
+      setHTML(re, KI.svg('timer') + '<b>' + (ms >= 10 ? Math.round(ms) : ms.toFixed(1)) + '</b> ms');
+      re.classList.toggle('warn', ms > budget * 0.75 && ms <= budget); re.classList.toggle('bad', ms > budget);
+      re.title = 'Render time: ' + ms.toFixed(1) + ' ms per frame' + (mx ? ' (terlama ' + mx.toFixed(1) + ' ms)' : '') + ' • batas ' + budget.toFixed(1) + ' ms untuk ' + KM.settings.fps + ' fps' + (nat ? ' • mesin native GPU' : ' • mesin JS') + '. Di atas batas = frame terlambat / fps turun.';
+    }
     const r = $('#st-rec'); r.hidden = !S.recording; if (S.recording) setHTML(r, KI.svg('rec') + 'REC ' + KM.fmtTime(KM.rec.recTime()));
     const sr = $('#st-srt'); sr.hidden = !S.srt;
     if (S.srt) { const live = KM.rec.srtStatus === 'live', s = KM.rec.srtStats; sr.classList.toggle('wait', !live); setHTML(sr, KI.svg('cast') + 'SRT ' + (live ? KM.fmtTime(KM.rec.srtTime()) + (s ? ' · ' + s.bitrate : '') : ({ ulang: 'menyambung ulang', menunggu: 'menunggu' }[KM.rec.srtStatus] || 'menyambung'))); sr.title = KM.rec.srtMsg || 'Output SRT ke gateway TV'; }

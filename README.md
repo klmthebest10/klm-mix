@@ -143,6 +143,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.12
+Versi uji (beta, PC):
+- **Akun live bisa ditambah, diubah, dicentang atau dilepas SAAT live.** Akun yang baru dicentang atau ditambahkan langsung tersambung live; akun lain tidak terganggu. Mengubah server/stream key akun yang sedang live langsung menyambung dengan data baru. Melepas centang menghentikan live di akun itu saja (siaran API YouTube/Facebook-nya ikut diakhiri).
+- Tiap akun kini punya pengirim sendiri dari satu encode yang sama. Bila koneksi ke satu platform putus, akun itu disambung ulang otomatis (2, 4, 8, 15, lalu tiap 30 detik) tanpa menghentikan live di akun lain. Status per akun tampil di panel Live: menyambung / LIVE / menyambung ulang.
+- **Indikator render time (ms)** di samping indikator fps: lama satu frame digambar. Berwarna kuning bila mendekati batas waktu frame dan merah bila melewatinya (fps akan turun). Saat mesin native menggambar Program, yang tampil adalah waktu render mesin native.
+
 ### Baru di v1.21.0-beta.10
 Versi uji (beta, PC) — **live YouTube/Facebook tidak lagi berhenti saat tampilan KLM dipulihkan:**
 - Bila tampilan KLM macet lalu dipulihkan otomatis, atau proses tampilannya berhenti (crash), koneksi ke ffmpeg ikut putus dan live langsung berhenti, sehingga di YouTube/Facebook siaran berakhir beberapa menit setelah mulai. Penjaga layar hitam juga bisa memuat ulang tampilan di tengah live.
