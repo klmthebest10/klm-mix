@@ -78,10 +78,10 @@
     multiview: () => KM.dialogs.external('multiview'),
     snapshot: () => KM.rec.snapshot(),
     'open-rec-folder': async () => { if (!KM.isElectron) return KM.toast('Rekaman di browser tersimpan ke folder Unduhan'); const f = await KM.defaultFolder('rec'); await window.klm.invoke('file:write-text', KM.joinPath(f, '.klm'), ''); window.klm.invoke('shell:open', f); },
-    quickplay: () => KM.engine.quickPlay(S.previewId),
-    cut: () => KM.engine.cut(),
-    stinger1: () => KM.engine.transition('stinger1', 0),
-    stinger2: () => KM.engine.transition('stinger2', 0),
+    quickplay: () => { if (UI.pvOk()) KM.engine.quickPlay(S.previewId); },
+    cut: () => { if (UI.pvOk()) KM.engine.cut(); },
+    stinger1: () => { if (UI.pvOk()) KM.engine.transition('stinger1', 0); },
+    stinger2: () => { if (UI.pvOk()) KM.engine.transition('stinger2', 0); },
     ftb: () => KM.engine.ftb(),
     record: () => KM.rec.toggleRecording(),
     stream: () => KM.rec.toggleStreaming(), srt: () => KM.rec.toggleSrt(), 'settings-srt': () => KM.dialogs.settings('srt'),
@@ -272,11 +272,11 @@
   function renderTransSlots() {
     const box = $('#tslots'); box.innerHTML = '';
     KM.settings.transitions.forEach((t, i) => {
-      const sel = h('select', { title: 'Ganti efek transisi ' + (i + 1), onchange: () => { t.type = sel.value; KM.saveSettings(); renderTransSlots(); } },
+      const sel = h('select', { title: 'Ganti efek transisi ' + (i + 1), onchange: () => { t.type = sel.value; KM.saveSettings(); renderTransSlots(); sel.blur(); } },
         Object.entries(KM.engine.TRANSITIONS).filter(([k]) => k !== 'cut' && !k.startsWith('stinger')).map(([k, v]) => h('option', { value: k, selected: k === t.type }, v)));
-      const dur = h('input', { type: 'number', value: t.dur, min: 50, max: 10000, step: 50, title: 'Durasi transisi (milidetik)', onchange: () => { t.dur = +dur.value || 500; KM.saveSettings(); } });
+      const dur = h('input', { type: 'number', value: t.dur, min: 50, max: 10000, step: 50, title: 'Durasi transisi (milidetik)', onchange: () => { t.dur = Math.max(50, Math.min(10000, +dur.value || 500)); dur.value = t.dur; KM.saveSettings(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === 'Escape') dur.blur(); } });
       box.appendChild(h('div.tslot',
-        h('button.tb', { title: 'Transisi ' + (i + 1) + (i === 0 ? ' (Enter)' : ''), onclick: () => KM.engine.transition(t.type, t.dur) }, h('span', KM.engine.TRANSITIONS[t.type] || t.type), i === 0 ? h('span.k', '↵') : null),
+        h('button.tb', { title: 'Transisi ' + (i + 1) + (i === 0 ? ' (Enter)' : ''), onclick: () => { if (pvOk()) KM.engine.transition(t.type, t.dur); } }, h('span', KM.engine.TRANSITIONS[t.type] || t.type), i === 0 ? h('span.k', '↵') : null),
         h('div.row', sel, dur)));
     });
   }
@@ -847,11 +847,29 @@
 
   // ---------- T-bar ----------
   function initTbar() {
-    const tb = $('#tbar');
-    tb.addEventListener('input', () => KM.engine.setTbar(+tb.value / 1000));
-    tb.addEventListener('change', () => { if (!S.trans) tb.value = 0; });
-    KM.on('change', (w) => { if (w !== 'tbar') { if (!S.trans || !S.trans.manual) tb.value = 0; } });
+    const tb = $('#tbar'); let drag = false;
+    const rest = () => { tb.value = 0; };
+    tb.addEventListener('pointerdown', () => { drag = true; });
+    tb.addEventListener('input', () => {
+      if (!S.trans && (!S.previewId || S.previewId === S.programId)) samePv();
+      KM.engine.tbarMove(+tb.value / 1000, 'ui');
+    });
+    tb.addEventListener('change', () => { // dilepas
+      drag = false; KM.engine.tbarRelease('ui');
+      const p = S.trans && S.trans.manual ? S.trans.p : 0;
+      if (S.trans && S.trans.manual && p < 0.03) KM.engine.setTbar(0); // tersenggol sedikit dari ujung → batal
+      if (!S.trans) rest();
+      tb.blur(); // fokus dilepas: Spasi / Enter kembali berfungsi sebagai Cut / transisi
+    });
+    tb.addEventListener('lostpointercapture', () => { if (drag) { drag = false; KM.engine.tbarRelease('ui'); if (!S.trans) rest(); } });
+    KM.on('change', (w) => { if (w !== 'tbar' && !drag && (!S.trans || !S.trans.manual)) rest(); });
   }
+  // Preview = Program: transisi tidak punya tujuan → beri tahu (dulu diam saja, terkesan tombol transisi tidak berfungsi)
+  let samePvAt = 0;
+  function samePv() { const now = Date.now(); if (now - samePvAt > 4000) { samePvAt = now; KM.toast('Preview sama dengan Program — pilih input lain ke Preview dulu (klik kartu input atau tombol angka)', 'warn', 3500); } }
+  UI.samePv = samePv;
+  const pvOk = () => { if (!S.previewId || S.previewId === S.programId || !KM.getInput(S.previewId)) { samePv(); return false; } return true; };
+  UI.pvOk = pvOk;
 
   // ---------- shortcut keyboard ----------
   function initShortcuts() {
@@ -877,10 +895,10 @@
         if (e.shiftKey) KM.engine.cut(inp.id); else KM.engine.setPreview(inp.id);
         return;
       }
-      if (k === ' ') { e.preventDefault(); return KM.engine.cut(); }
-      if (k === 'Enter') { e.preventDefault(); const t = KM.settings.transitions[0]; return KM.engine.transition(t.type, t.dur); }
+      if (k === ' ') { e.preventDefault(); return pvOk() && KM.engine.cut(); }
+      if (k === 'Enter') { e.preventDefault(); const t = KM.settings.transitions[0]; return pvOk() && KM.engine.transition(t.type, t.dur); }
       if (k === 'b' || k === 'B') return KM.engine.ftb();
-      if (k === 'q' || k === 'Q') return KM.engine.quickPlay(S.previewId);
+      if (k === 'q' || k === 'Q') return pvOk() && KM.engine.quickPlay(S.previewId);
       if (k === 'p' || k === 'P') { const pv = KM.getInput(S.previewId); if (pv) KM.inputs.isPlaying(pv) ? KM.inputs.pause(pv) : KM.inputs.play(pv); return; }
       if (k === 'ArrowRight') return KM.api.exec('PreviewInputNext');
       if (k === 'ArrowLeft') return KM.api.exec('PreviewInputPrevious');

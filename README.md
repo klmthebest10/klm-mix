@@ -143,6 +143,15 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.4
+Versi uji (beta, PC) — perbaikan tombol & T-bar transisi:
+- **T-bar bolak-balik.** Begitu T-bar sampai ujung, transisi selesai lalu posisinya dianggap 0 lagi; tangan yang masih menahan/menggeser sedikit di ujung langsung memulai & menyelesaikan transisi balik berulang-ulang, sehingga Program bolak-balik dan sering berakhir di input semula (T-bar terlihat tidak berfungsi). Kini sesudah selesai, gerakan T-bar diabaikan sampai dilepas. Berlaku juga untuk T-bar di HP Remote (SetFader).
+- **Klik ganda tombol transisi** (atau menekan lagi karena tak sabar) dulu menyelesaikan transisi lalu langsung transisi BALIK — gambar kembali ke semula. Kini tekanan kedua ke tujuan yang sama diabaikan.
+- **CUT saat transisi berjalan** dulu memotong balik ke input semula; kini langsung menyelesaikan ke tujuan transisi.
+- **Shortcut keyboard mati sesudah memakai T-bar / mengganti efek transisi** (Spasi = Cut, Enter = transisi, Q, B): fokus kini dilepas otomatis sehingga shortcut langsung berfungsi lagi.
+- Bila Preview sama dengan Program, tombol transisi/CUT/Quick Play/T-bar kini memberi tahu ("pilih input lain ke Preview dulu") — dulu diam saja.
+- Durasi transisi dibatasi 50–10.000 ms; Enter/Esc di kotak durasi langsung kembali ke shortcut.
+
 ### Baru di v1.21.0-beta.3
 Versi uji (beta, PC + APK HP) — kedip/kilatan KLMCAM saat kamera digerakkan:
 - **Gambar tidak pernah tayang mundur.** Frame KLMCAM diproses berdua secara paralel; kadang frame yang lebih lama selesai belakangan lalu tetap ditayangkan sesudah frame yang lebih baru. Saat kamera diam tidak terlihat, tapi saat kamera digerakkan tampak seperti kedip/kilatan. Kini frame yang tertukar urutan dibuang di dua tempat (pengirim ke mesin native & mesin native).

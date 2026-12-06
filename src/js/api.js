@@ -37,7 +37,7 @@
     Stinger2: (p) => E().transition('stinger2', 0, p.Input || undefined),
     Transition1: (p) => slot(0, p), Transition2: (p) => slot(1, p), Transition3: (p) => slot(2, p), Transition4: (p) => slot(3, p),
     QuickPlay: (p) => E().quickPlay(need(inp(p)).id),
-    SetFader: (p) => { E().setTbar(num(p.Value, 0) / 255); return true; },
+    SetFader: (p) => { E().tbarMove(num(p.Value, 0) / 255, 'api'); return true; },
     SetTransitionEffect1: (p) => setTr(0, 'type', p.Value), SetTransitionEffect2: (p) => setTr(1, 'type', p.Value),
     SetTransitionEffect3: (p) => setTr(2, 'type', p.Value), SetTransitionEffect4: (p) => setTr(3, 'type', p.Value),
     SetTransitionDuration1: (p) => setTr(0, 'dur', +p.Value), SetTransitionDuration2: (p) => setTr(1, 'dur', +p.Value),

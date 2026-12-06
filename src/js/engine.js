@@ -231,8 +231,12 @@
   /** Mulai transisi ke input (default: preview) */
   E.transition = function (type, dur, toKey, opts) {
     opts = opts || {}; E.dirtyAt = KM.now();
-    if (S.trans && !S.trans.manual) finishTransition();
     const to = toKey != null ? KM.getInput(toKey) : KM.getInput(S.previewId);
+    // tombol ditekan lagi saat transisi ke input yang sama masih berjalan (klik ganda / tak sabar) → abaikan. Dulu transisi pertama
+    // langsung diselesaikan lalu transisi BALIK dimulai — gambar kembali ke semula, terlihat seperti tombol tidak berfungsi
+    // Cut saat transisi berjalan = langsung selesaikan ke tujuan transisi itu (dulu: selesai lalu memotong balik ke input semula)
+    if (to && S.trans && !S.trans.manual && S.trans.toId === to.id && S.trans.fromId === S.programId) { if (type === 'cut') finishTransition(); return true; }
+    if (S.trans && !S.trans.manual) finishTransition();
     if (!to) return false;
     if (to.id === S.programId && !opts.force) { if (!opts.keepPreview) { /* tetap */ } return false; }
     type = type || 'fade';
@@ -256,7 +260,20 @@
   E.cut = (toKey) => E.transition('cut', 0, toKey);
   E.quickPlay = (key) => { const t = KM.settings.transitions[0]; return E.transition(t.type, t.dur, key, { keepPreview: true }); };
 
-  /** T-Bar manual 0..1 */
+  /** Gerakan T-bar dari pengguna (0..1). Sampai ujung = transisi selesai; sesudah itu gerakan berikutnya DIABAIKAN sampai T-bar
+   *  dilepas (layar) / kembali ke awal (SetFader: HP remote / kontroler). Dulu begitu selesai posisi dianggap 0 lagi sehingga tangan
+   *  yang masih menahan di ujung langsung memulai & menyelesaikan transisi balik berulang-ulang — Program bolak-balik dan sering
+   *  berakhir di input semula (T-bar terlihat tidak berfungsi). src: 'ui' | 'api', ditahan terpisah. */
+  const tbHold = {};
+  E.tbarMove = function (v, src) {
+    src = src || 'ui'; v = KM.clamp(v, 0, 1);
+    if (tbHold[src]) { if (v <= 0.02) tbHold[src] = false; return false; }
+    const before = S.programId; E.setTbar(v);
+    if (!S.trans && S.programId !== before) { tbHold[src] = true; return true; }
+    return false;
+  };
+  E.tbarRelease = (src) => { tbHold[src || 'ui'] = false; };
+  /** T-Bar manual 0..1 (posisi transisi langsung) */
   E.setTbar = function (v) {
     v = KM.clamp(v, 0, 1);
     if (!S.trans) {
