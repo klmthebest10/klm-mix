@@ -679,8 +679,24 @@
   }
   UI.initLayout = initLayout;
   // bilah bawah yang tidak muat bisa digeser dengan roda mouse (mode Program besar: bilah hanya selebar daftar input)
-  const bbWheel = () => { const bb = $('#bottombar'); if (bb) bb.addEventListener('wheel', (e) => { if (bb.scrollWidth > bb.clientWidth + 2 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { bb.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false }); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bbWheel); else bbWheel();
+  // Roda mouse di deretan yang hanya bisa digeser MENDATAR (mixer audio dengan banyak channel, tab panel, bilah bawah, baris tombol,
+  // kotak di kolom samping, dll.) → digeser mendatar. Mouse biasa tidak punya roda samping, jadi dulu deretan seperti itu "tidak bisa
+  // digeser". Wadah terdekat yang bisa digulir ke bawah tetap digulir ke bawah seperti biasa; di ujung deretan, gulir diteruskan.
+  const scrollableX = (el, cs) => el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(cs.overflowX);
+  const scrollableY = (el, cs) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(cs.overflowY);
+  document.addEventListener('wheel', (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    for (let el = e.target; el && el.nodeType === 1 && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.tagName === 'IFRAME') return;
+      const cs = getComputedStyle(el);
+      if (scrollableY(el, cs)) return; // gulir ke bawah biasa
+      if (scrollableX(el, cs)) {
+        const d = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientWidth : 1);
+        if ((d > 0 && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1) || (d < 0 && el.scrollLeft <= 0)) return; // sudah di ujung
+        el.scrollLeft += d; e.preventDefault(); return;
+      }
+    }
+  }, { passive: false });
 
   // ---------- Preview grid ----------
   const grid = () => (KM.settings.pvGrid = KM.settings.pvGrid || { on: false, ids: [] });

@@ -261,7 +261,9 @@ code { font: 12px var(--mono); color: #9cc3ff; }
 .dbody { flex: 1; overflow: auto; padding: 10px; min-height: 0; }
 
 /* mixer audio */
-.mixer { display: flex; gap: 6px; height: 100%; min-height: 236px; }
+.mixer { display: flex; gap: 6px; height: 100%; min-height: 236px; max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; padding-bottom: 2px; }
+/* banyak channel: mixer digeser mendatar di dalam panelnya (roda mouse, bilah gulir, sentuh) — tidak lagi terpotong */
+.mixer > .strip { flex: none; }
 .strip { width: 78px; flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; align-items: center; padding: 6px 5px; gap: 5px; }
 .strip.master { background: linear-gradient(180deg, #221f33, var(--panel)); border-color: #3d3560; }
 .strip.live { border-color: var(--pgm); box-shadow: 0 0 0 1px var(--pgm-a); }
@@ -1074,7 +1076,7 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 @media (max-width: 1500px) { #app.lay-wide #bottombar .bb { padding-left: 6px; padding-right: 6px; font-size: 11px; } #app.lay-wide #bottombar .bb:not(.on) > .dot { display: none; } } /* sisanya bisa digeser (roda mouse) */
 
 /* ===== mode Program besar (tata letak lebar): isi tab di kolom samping tersusun KE BAWAH (1 kolom) & bisa digulir ===== */
-#app.lay-wide #dock .dbody { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#app.lay-wide #dock .dbody { overflow-y: auto; overflow-x: auto; overscroll-behavior: contain; scrollbar-gutter: stable; } /* isi yang lebih lebar dari kolom bisa digeser, tidak terpotong */
 #app.lay-wide #dock .sidep { grid-template-columns: minmax(0, 1fr) !important; }
 #app.lay-wide #dock .sidep > * { grid-column: 1 / -1 !important; min-width: 0; }
 /* UTC Acara: Panel lengkap + tombol grafis di atas, isian grafis (daftar lipat) di bawahnya */

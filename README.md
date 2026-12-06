@@ -143,6 +143,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.6
+Versi uji (beta, PC) — **mixer audio dengan banyak channel bisa digeser**:
+- **Mixer tidak bisa digeser ke samping.** Dengan banyak channel, strip paling kanan terpotong: di tata letak Program besar panelnya memotong isi yang melebar, dan di tata letak lain hanya bisa lewat bilah gulir tipis (roda mouse tidak berfungsi). Kini mixer digeser mendatar di dalam panelnya sendiri dengan **roda mouse**, bilah gulir, atau sentuh — posisinya tidak lagi melompat kembali ke kiri.
+- **Fader tidak bisa digeser / terlepas di tengah geseran.** Tiap perubahan (volume Master/Bus, status input, info HP) menyusun ulang panel ±120 ms kemudian sehingga fader yang sedang digeser diganti elemen baru. Kini panel tidak disusun ulang selama mouse ditekan atau sedang mengetik di dalamnya (berlaku untuk semua tab panel: Audio, UTC Acara, UTC Score, KLMCAM, Title, Replay, Daftar Putar, PTZ, Skrip). Volume yang diubah dari HP Remote / API tetap langsung terlihat di fader.
+- **Semua deretan yang hanya bisa digeser mendatar** (tab panel, bilah bawah, baris tombol, isi kolom samping yang melebar) kini ikut bergeser dengan roda mouse biasa.
+
 ### Baru di v1.21.0-beta.5
 Versi uji (beta, PC) — **input video / Daftar Putar tidak berjalan (membeku di 0:00):**
 - Saat Program memakai mesin native, suara video diambil alih mesin native dan sumber suara elemen video dilepas dari mixer. Chromium versi baru menghentikan jam putar elemen video yang suaranya tidak lagi "ditarik" Web Audio → video membeku di 0:00 walau berstatus Play, dan mesin native (yang mengikuti waktu elemen) ikut membeku. Terbukti di PC pengguna: begitu sumber dilepas, posisi video berhenti. Kini setiap sumber suara elemen tetap tersambung ke penarik bisu, jadi video terus berjalan dan suaranya tetap dari mesin native (tidak dobel).

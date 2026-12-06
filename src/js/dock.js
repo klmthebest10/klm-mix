@@ -20,9 +20,32 @@
       h('div.sb', opts.buttons),
       opts.buses ? h('div.sb', opts.buses) : null,
       opts.gear || null);
-    vus.push({ vu, meter: opts.meter, el, inp: opts.inp });
+    vus.push({ vu, meter: opts.meter, el, inp: opts.inp, fader, val, get: opts.get });
     return el;
   }
+  // ---- jangan menyusun ulang panel saat pengguna sedang menggeser / mengetik di dalamnya ----
+  // Dulu tiap perubahan (mis. volume Master/Bus, info HP, status input) menyusun ulang isi panel ±120 ms kemudian: fader yang
+  // sedang digeser diganti elemen baru → geseran terputus ("tidak bisa digeser"), mixer melompat kembali ke kiri.
+  let pdown = false; const pend = new Map();
+  const inDock = (el) => !!(el && el.closest && el.closest('#dock .dbody'));
+  function busy() {
+    if (pdown) return true;
+    const a = document.activeElement;
+    return inDock(a) && ((a.tagName === 'INPUT' && /^(text|number|search|email|url|tel|password)$/.test(a.type)) || a.tagName === 'TEXTAREA' || a.isContentEditable);
+  }
+  function later(tab, fn) { if (busy()) { pend.set(tab, fn); return; } keepScroll(fn); }
+  function flush() { if (busy() || !pend.size) return; const fs = [...pend]; pend.clear(); for (const [tab, fn] of fs) if (DK.cur === tab) keepScroll(fn); }
+  // posisi geser mendatar (mixer) & gulir panel dipertahankan saat isinya disusun ulang
+  function keepScroll(fn) {
+    const m = document.querySelector('#dock .dbody:not([hidden]) .mixer'), x = m ? m.scrollLeft : 0;
+    try { fn(); } catch (e) { console.error('dock', e); }
+    if (x) { const m2 = document.querySelector('#dock .dbody:not([hidden]) .mixer'); if (m2) m2.scrollLeft = x; }
+  }
+  document.addEventListener('pointerdown', (e) => { if (inDock(e.target)) pdown = true; }, true);
+  const up = () => { if (!pdown) return; pdown = false; setTimeout(flush, 40); };
+  document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true); window.addEventListener('blur', up);
+  document.addEventListener('focusout', (e) => { if (inDock(e.target)) setTimeout(flush, 40); }, true);
+  DK.later = later;
   const cb = (label, on, cls, title, fn) => h('button.cb.' + cls + (on ? '.on' : ''), { title, onclick: fn }, label);
 
   function renderAudio() {
@@ -33,7 +56,7 @@
     const busStrip = (b, label) => {
       const bus = A.busOf(b);
       return strip(label, {
-        master: true, vol: bus.vol, meter: bus.meter, onVol: (v) => A.setBusVol(b, v),
+        master: true, vol: bus.vol, meter: bus.meter, onVol: (v) => A.setBusVol(b, v), get: () => A.busOf(b).vol,
         buttons: [cb('M', bus.muted, 'mute', 'Mute', () => { A.setBusMute(b); renderAudio(); }),
           b === 'M' ? cb('🎧', KM.settings.monitorAudio, 'solo', 'Monitor headphone', () => { A.setMonitor(!KM.settings.monitorAudio); KM.saveSettings(); renderAudio(); }) : h('span'),
           h('span')],
@@ -46,7 +69,7 @@
       const a = inp.audio;
       const tog = (k, title) => cb(k, a[k], 'bus', title, () => { KM.audio.set(inp, k, !a[k]); renderAudio(); });
       mx.append(strip(KM.inputNum(inp) + '. ' + inp.title, {
-        inp, vol: a.vol, meter: st.meter, live: KM.engine.isLive(inp), onVol: (v) => { a.vol = v; KM.audio.apply(inp); KM.changed('audio-vol'); },
+        inp, vol: a.vol, meter: st.meter, live: KM.engine.isLive(inp), onVol: (v) => { a.vol = v; KM.audio.apply(inp); KM.changed('audio-vol'); }, get: () => a.vol,
         buttons: [cb('🔇', a.mute, 'mute', 'Mute', () => { KM.audio.set(inp, 'mute', null); renderAudio(); }),
           cb('S', a.solo, 'solo', 'Solo (dengar di headphone saja)', () => { KM.audio.set(inp, 'solo', !a.solo); renderAudio(); }),
           cb('A', a.auto, 'auto', 'Auto: audio ikut video (hanya bunyi saat di Program)', () => { KM.audio.set(inp, 'auto', !a.auto); renderAudio(); })],
@@ -117,7 +140,11 @@
   }
   setInterval(() => {
     if (DK.cur !== 'audio' || document.hidden) return;
-    vus.forEach((v) => { drawVu(v.vu, v.meter); if (v.inp) v.el.classList.toggle('live', KM.engine.isLive(v.inp)); });
+    vus.forEach((v) => {
+      drawVu(v.vu, v.meter); if (v.inp) v.el.classList.toggle('live', KM.engine.isLive(v.inp));
+      // volume yang diubah dari luar (HP Remote, API, skrip) langsung terlihat tanpa menyusun ulang panel
+      if (v.get && !pdown) { const g = Math.round(v.get()); if (isFinite(g) && +v.fader.value !== g) { v.fader.value = g; v.val.textContent = String(g); } }
+    });
     drawLoud();
   }, 40);
 
@@ -472,9 +499,9 @@
   }
 
   KM.on('change', (w) => {
-    if (w === 'utc' && DK.cur === 'acara') { clearTimeout(renderAcara.t); renderAcara.t = setTimeout(renderAcara, 60); }
-    if (w === 'score' && DK.cur === 'score') { clearTimeout(renderScore.t); renderScore.t = setTimeout(renderScore, 80); }
-    if ((w === 'inputs' || w === 'input' || w === 'tally' || w === 'preview' || w === 'program') && DK.cur === 'phone') { clearTimeout(renderPhone.t); renderPhone.t = setTimeout(renderPhone, 120); }
+    if (w === 'utc' && DK.cur === 'acara') { clearTimeout(renderAcara.t); renderAcara.t = setTimeout(() => later('acara', renderAcara), 60); }
+    if (w === 'score' && DK.cur === 'score') { clearTimeout(renderScore.t); renderScore.t = setTimeout(() => later('score', renderScore), 80); }
+    if ((w === 'inputs' || w === 'input' || w === 'tally' || w === 'preview' || w === 'program') && DK.cur === 'phone') { clearTimeout(renderPhone.t); renderPhone.t = setTimeout(() => later('phone', renderPhone), 120); }
   });
 
   const R = { acara: renderAcara, score: renderScore, ptz: () => KM.ptz.render(KM.$('#dock-ptz')), script: renderScripts, audio: renderAudio, title: renderTitle, replay: renderReplay, phone: renderPhone, playlist: renderPlaylist };
@@ -487,13 +514,13 @@
     clearTimeout(t);
     t = setTimeout(() => {
       const c = DK.cur;
-      if (c === 'audio' && (w === 'audio' || w === 'inputs' || w === 'input')) renderAudio();
-      else if (c === 'title' && (w === 'inputs' || w === 'overlay')) renderTitle();
-      else if (c === 'replay' && w === 'replay') renderReplay();
-      else if (c === 'phone' && (w === 'peers' || w === 'link' || w === 'inputs')) renderPhone();
-      else if (c === 'playlist' && (w === 'playlist' || w === 'inputs')) renderPlaylist();
-      else if (c === 'ptz' && w === 'inputs') R.ptz();
-      else if (c === 'script' && (w === 'script' || w === 'settings')) renderScripts();
+      if (c === 'audio' && (w === 'audio' || w === 'inputs' || w === 'input')) later('audio', renderAudio);
+      else if (c === 'title' && (w === 'inputs' || w === 'overlay')) later('title', renderTitle);
+      else if (c === 'replay' && w === 'replay') later('replay', renderReplay);
+      else if (c === 'phone' && (w === 'peers' || w === 'link' || w === 'inputs')) later('phone', renderPhone);
+      else if (c === 'playlist' && (w === 'playlist' || w === 'inputs')) later('playlist', renderPlaylist);
+      else if (c === 'ptz' && w === 'inputs') later('ptz', R.ptz);
+      else if (c === 'script' && (w === 'script' || w === 'settings')) later('script', renderScripts);
     }, 120);
   });
 })(window.KM);

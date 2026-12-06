@@ -87,7 +87,7 @@
   };
   A.busOf = (n) => (n === 'A' ? A.busA : n === 'B' ? A.busB : A.master);
   A.setOutDelay = (ms) => { if (!ctx) return; for (const b of [A.master, A.busA, A.busB]) if (b && b.odly) b.odly.delayTime.setTargetAtTime(KM.clamp((ms || 0) / 1000, 0, 2), ctx.currentTime, 0.02); };
-  A.setBusVol = (n, v) => { const b = A.busOf(n); b.vol = KM.clamp(v, 0, 100); b.gain.gain.setTargetAtTime(A.volToGain(b.vol), ctx.currentTime, 0.02); KM.changed('audio'); };
+  A.setBusVol = (n, v) => { const b = A.busOf(n); b.vol = KM.clamp(v, 0, 100); b.gain.gain.setTargetAtTime(A.volToGain(b.vol), ctx.currentTime, 0.02); KM.changed('audio-vol'); }; // 'audio-vol': panel tidak disusun ulang saat fader Master/Bus digeser
   A.setBusMute = (n, m) => { const b = A.busOf(n); b.muted = m == null ? !b.muted : !!m; b.mute.gain.setTargetAtTime(b.muted ? 0 : 1, ctx.currentTime, 0.01); KM.changed('audio'); };
   A.setMonitor = (on) => { KM.settings.monitorAudio = !!on; if (A.monitor) A.monitor.gain.value = on ? 1 : 0; };
   A.setOutputDevice = async (id) => { KM.settings.audioOutDevice = id; KM.saveSettings(); if (ctx && ctx.setSinkId) try { await ctx.setSinkId(id || ''); } catch (e) { KM.toast('Gagal ganti output audio', 'warn'); } };
