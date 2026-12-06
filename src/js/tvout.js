@@ -12,7 +12,7 @@
   T.owner = owner;
   T.on = on;
   T.count = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').length;
-  T.list = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').map((p) => p.ip + (p.codec ? ' · ' + p.codec : ''));
+  T.list = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').map((p) => p.ip + (p.codec ? ' · ' + p.codec : '') + (p.fps ? ' · ' + p.fps + ' fps' : ''));
 
   function pushState() { if (KM.link && KM.link.send) KM.link.send({ t: 'tv-state', on: on() }); }
   T.pushState = pushState;
@@ -130,14 +130,14 @@
       } else await pc.setLocalDescription(ans);
       const sent = await pickSendCodec(pc);
       await gathered(pc, 2500);
-      const p = { id, pc, ip: m.ip || '', at: Date.now(), dc: 0, codec: sent || videoCodec(pc.localDescription.sdp) };
+      const p = { id, pc, ip: m.ip || '', at: Date.now(), dc: 0, codec: sent || videoCodec(pc.localDescription.sdp), fps: +m.fps || 0 };
       T.peers.set(id, p);
       pc.addEventListener('connectionstatechange', () => {
         const st = pc.connectionState;
         clearTimeout(p.dc);
         if (st === 'failed' || st === 'closed') close(id);
         else if (st === 'disconnected') p.dc = setTimeout(() => close(id), 8000);
-        else if (st === 'connected') tune(pc);
+        else if (st === 'connected') tune(pc, p.fps);
         KM.changed('tvout');
       });
       setTimeout(() => { if (T.peers.has(id) && pc.connectionState !== 'connected') close(id); }, 20000); // tak pernah tersambung
@@ -148,15 +148,16 @@
     }
   };
 
-  // kualitas untuk TV: resolusi program dipertahankan, bitrate bawaan 4 Mbps (Pengaturan → SRT / TV),
-  // paling tinggi 30 fps — Program 60 fps menggandakan beban dekoder box tanpa terlihat lebih baik di layar masjid
-  function tune(pc) {
+  // kualitas untuk TV: resolusi & fps Program dipertahankan, bitrate bawaan 4 Mbps (Pengaturan → SRT / TV).
+  // TV yang dekodernya kewalahan meminta fps lebih rendah sendiri (?fps=30, diteruskan server) — box lain tetap penuh.
+  function tune(pc, want) {
     for (const s of pc.getSenders()) {
       if (!s.track || s.track.kind !== 'video') continue;
       try {
         const prm = s.getParameters(); if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
         prm.encodings[0].maxBitrate = (+KM.settings.tvKbps || 4000) * 1000;
-        prm.encodings[0].maxFramerate = Math.min(30, +KM.settings.fps || 30);
+        const full = +KM.settings.fps || 30;
+        prm.encodings[0].maxFramerate = want > 0 ? Math.min(want, full) : full;
         prm.degradationPreference = 'maintain-resolution';
         s.setParameters(prm).catch(() => {});
       } catch (e) {}

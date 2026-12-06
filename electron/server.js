@@ -287,7 +287,7 @@ function readBody(req, max) {
     req.on('error', () => resolve(null));
   });
 }
-async function handleTvWhep(req, res, p) {
+async function handleTvWhep(req, res, p, q) {
   const json = (code, err) => { res.writeHead(code, Object.assign({ 'Content-Type': 'application/json' }, TV_CORS)); res.end(JSON.stringify({ status: 'error', error: err })); };
   if (req.method === 'OPTIONS') { res.writeHead(204, TV_CORS); return res.end(); }
   const id = p.split('/')[3] || '';
@@ -297,7 +297,9 @@ async function handleTvWhep(req, res, p) {
   if (sdp == null) return json(413, 'offer too large');
   if (!mixer() || !tvOn || !license.can('tv')) return json(404, "no stream is available on path 'klm'"); // fitur khusus (lisensi pemilik / berfitur Layar TV)
   if (!/^v=0\r?\n/.test(sdp) || !/\nm=video /.test(sdp)) return json(400, 'invalid SDP');
-  const r = await callMixer({ t: 'tv-offer', sdp, ip: (req.socket.remoteAddress || '').replace('::ffff:', '') }, 10000);
+  // ?fps=30 — TV yang dekodernya tidak sanggup Program penuh meminta fps lebih rendah (box lain tetap fps penuh)
+  const fps = Math.max(0, Math.min(60, parseInt((q && q.get('fps')) || '0', 10) || 0));
+  const r = await callMixer({ t: 'tv-offer', sdp, fps, ip: (req.socket.remoteAddress || '').replace('::ffff:', '') }, 10000);
   if (!r.ok || !r.sdp) return json(r.full ? 503 : 500, r.msg || 'Program KLM belum siap');
   res.writeHead(201, Object.assign({ 'Content-Type': 'application/sdp', Location: '/klm/whep/' + r.id, ETag: '"' + r.id + '"' }, TV_CORS));
   res.end(r.sdp);
@@ -311,7 +313,7 @@ async function handleHttp(req, res, ports) {
   let p = decodeURIComponent(u.pathname);
   if (!bootT.firstReq) { bootT.firstReq = Date.now(); bootT.firstPath = p; }
   if (p === '/' || p === '/index.html') markBoot('index', res); else if (p === '/app.bundle.js') markBoot('bundle', res);
-  if (p === '/klm/whep' || p.startsWith('/klm/whep/')) return handleTvWhep(req, res, p);
+  if (p === '/klm/whep' || p.startsWith('/klm/whep/')) return handleTvWhep(req, res, p, u.searchParams);
   // fitur premium tanpa lisensi: UTC Acara (+ overlay), KLMCAM, Mirroring HP
   if (!license.licensed()) {
     const f = (p === '/utc' || p.startsWith('/utc/')) ? 'UTC Acara' : /^\/(cam|camera)(\.html)?$/.test(p) ? 'KLMCAM' : /^\/mirror(\.html)?$/.test(p) ? 'Mirroring HP' : '';
