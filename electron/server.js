@@ -299,7 +299,9 @@ async function handleTvWhep(req, res, p, q) {
   if (!/^v=0\r?\n/.test(sdp) || !/\nm=video /.test(sdp)) return json(400, 'invalid SDP');
   // ?fps=30 — TV yang dekodernya tidak sanggup Program penuh meminta fps lebih rendah (box lain tetap fps penuh)
   const fps = Math.max(0, Math.min(60, parseInt((q && q.get('fps')) || '0', 10) || 0));
-  const r = await callMixer({ t: 'tv-offer', sdp, fps, ip: (req.socket.remoteAddress || '').replace('::ffff:', '') }, 10000);
+  // ?h=720 — tinggi gambar maksimum untuk TV yang mendekode di perangkat lunak (box murah): beban dekoder ±¼ dari 1080p60
+  const h = Math.max(0, Math.min(2160, parseInt((q && q.get('h')) || '0', 10) || 0));
+  const r = await callMixer({ t: 'tv-offer', sdp, fps, h, ip: (req.socket.remoteAddress || '').replace('::ffff:', '') }, 10000);
   if (!r.ok || !r.sdp) return json(r.full ? 503 : 500, r.msg || 'Program KLM belum siap');
   res.writeHead(201, Object.assign({ 'Content-Type': 'application/sdp', Location: '/klm/whep/' + r.id, ETag: '"' + r.id + '"' }, TV_CORS));
   res.end(r.sdp);
