@@ -12,7 +12,7 @@
   T.owner = owner;
   T.on = on;
   T.count = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').length;
-  T.list = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').map((p) => p.ip);
+  T.list = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').map((p) => p.ip + (p.codec ? ' · ' + p.codec : ''));
 
   function pushState() { if (KM.link && KM.link.send) KM.link.send({ t: 'tv-state', on: on() }); }
   T.pushState = pushState;
@@ -22,15 +22,72 @@
     KM.changed('tvout');
   };
 
-  // H.264 diutamakan: didukung HLS gateway (TV beda jaringan) & dekoder perangkat keras Android box
-  function preferH264(t) {
-    try {
-      const caps = (RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video')) || RTCRtpSender.getCapabilities('video');
-      const f = (c) => c.sdpFmtpLine || '';
-      const rank = (c) => /h264/i.test(c.mimeType) ? (/packetization-mode=1/.test(f(c)) ? (/profile-level-id=42e01f/i.test(f(c)) ? 0 : 1) : 2) : /rtx|red|ulpfec|flexfec/i.test(c.mimeType) ? 9 : 5;
-      t.setCodecPreferences(caps.codecs.slice().sort((a, b) => rank(a) - rank(b)));
-    } catch (e) {}
+  // Codec untuk TV: H.264 diutamakan — didekode perangkat keras di Android box murah & didukung HLS gateway (TV beda
+  // jaringan). AV1/VP9 terlalu berat bila didekode perangkat lunak (box RK3528: "Too many frames backed up in the
+  // decoder" → gambar patah-patah & hilang). Urutan: H.264 (constrained baseline dulu) → VP9 → VP8 → AV1 → lainnya.
+  const fmtp = (c) => c.sdpFmtpLine || '';
+  function codecRank(c) {
+    const m = (c.mimeType || '').toLowerCase();
+    if (m === 'video/h264') return /packetization-mode=1/.test(fmtp(c)) ? (/profile-level-id=42e01f/i.test(fmtp(c)) ? 0 : /profile-level-id=42/i.test(fmtp(c)) ? 1 : 2) : 3;
+    if (m === 'video/vp9') return /profile-id=[123]/.test(fmtp(c)) ? 6 : 4;
+    if (m === 'video/vp8') return 5;
+    if (m === 'video/av1') return 7;
+    if (/rtx|red|ulpfec|flexfec/.test(m)) return 9;  // tetap disertakan (kirim-ulang paket), paling belakang
+    return 8;
   }
+  T.codecRank = codecRank;
+  // Chromium baru memeriksa setCodecPreferences terhadap kemampuan KIRIM untuk transceiver sendonly (Electron 43);
+  // Chromium lama terhadap kemampuan TERIMA. Dicoba keduanya; gagal diam-diam dulu → AV1 terpilih.
+  function preferCodecs(t) {
+    const lists = [];
+    try { if (RTCRtpSender.getCapabilities) lists.push(RTCRtpSender.getCapabilities('video')); } catch (e) {}
+    try { if (RTCRtpReceiver.getCapabilities) lists.push(RTCRtpReceiver.getCapabilities('video')); } catch (e) {}
+    for (const caps of lists) {
+      if (!caps || !caps.codecs || !caps.codecs.length) continue;
+      try { t.setCodecPreferences(caps.codecs.slice().sort((a, b) => codecRank(a) - codecRank(b))); return true; } catch (e) { /* coba daftar berikutnya */ }
+    }
+    return false;
+  }
+  T.preferCodecs = preferCodecs;
+  // Jaring pengaman: urutkan ulang payload m=video di jawaban SDP agar codec terbaik (H.264) di depan
+  function sortAnswer(sdp) {
+    const lines = sdp.split(/\r\n/); const pt = {}; const fm = {};
+    for (const l of lines) {
+      let m = /^a=rtpmap:(\d+) ([^/]+)\//.exec(l); if (m) pt[m[1]] = m[2];
+      m = /^a=fmtp:(\d+) (.*)$/.exec(l); if (m) fm[m[1]] = m[2];
+    }
+    return lines.map((l) => {
+      const m = /^(m=video \d+ [A-Z/]+ )(.*)$/.exec(l); if (!m) return l;
+      const ids = m[2].trim().split(/\s+/);
+      const r = (id) => codecRank({ mimeType: 'video/' + (pt[id] || ''), sdpFmtpLine: fm[id] || '' });
+      return m[1] + ids.map((id, i) => [id, r(id), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((x) => x[0]).join(' ');
+    }).join('\r\n');
+  }
+  T.sortAnswer = sortAnswer;
+  // Codec KIRIM dipilih langsung (Chromium 126+: encodings[].codec). Tanpa ini Chromium mengirim codec pertama dari
+  // urutan PENAWAR (MediaMTX / TV menaruh AV1 di depan) walau jawaban kita mendahulukan H.264.
+  async function pickSendCodec(pc) {
+    for (const s of pc.getSenders()) {
+      if (!s.track || s.track.kind !== 'video') continue;
+      try {
+        const prm = s.getParameters();
+        const list = (prm.codecs || []).filter((c) => !/rtx|red|ulpfec|flexfec/i.test(c.mimeType));
+        if (!list.length) continue;
+        const best = list.slice().sort((a, b) => codecRank(a) - codecRank(b))[0];
+        if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
+        prm.encodings[0].codec = best;
+        await s.setParameters(prm);
+        return best.mimeType.replace('video/', '').toUpperCase();
+      } catch (e) { /* Chromium lama: tidak mendukung pemilihan codec kirim */ }
+    }
+    return '';
+  }
+  T.pickSendCodec = pickSendCodec;
+  function videoCodec(sdp) {
+    const m = /\r\nm=video \d+ [A-Z/]+ (\d+)/.exec(sdp || ''); if (!m) return '';
+    const r = new RegExp('a=rtpmap:' + m[1] + ' ([^/]+)/').exec(sdp); return r ? r[1].toUpperCase() : '';
+  }
+  T.videoCodec = videoCodec;
   const gathered = (pc, ms) => new Promise((res) => {
     if (pc.iceGatheringState === 'complete') return res();
     const t = setTimeout(res, ms);
@@ -65,11 +122,15 @@
         if (!tr) { try { t.direction = 'inactive'; } catch (e) {} continue; }
         t.direction = 'sendonly';
         await t.sender.replaceTrack(tr);
-        if (kind === 'video') preferH264(t);
+        if (kind === 'video') preferCodecs(t);
       }
-      await pc.setLocalDescription(await pc.createAnswer());
+      const ans = await pc.createAnswer();
+      if (/^(AV1|VP9|VP8|H265)$/.test(videoCodec(ans.sdp)) && /a=rtpmap:\d+ H264\//.test(ans.sdp)) {
+        try { await pc.setLocalDescription({ type: 'answer', sdp: sortAnswer(ans.sdp) }); } catch (e) { await pc.setLocalDescription(ans); }
+      } else await pc.setLocalDescription(ans);
+      const sent = await pickSendCodec(pc);
       await gathered(pc, 2500);
-      const p = { id, pc, ip: m.ip || '', at: Date.now(), dc: 0 };
+      const p = { id, pc, ip: m.ip || '', at: Date.now(), dc: 0, codec: sent || videoCodec(pc.localDescription.sdp) };
       T.peers.set(id, p);
       pc.addEventListener('connectionstatechange', () => {
         const st = pc.connectionState;
@@ -87,14 +148,15 @@
     }
   };
 
-  // kualitas untuk TV: resolusi program dipertahankan, bitrate bawaan 4 Mbps (Pengaturan → SRT / TV)
+  // kualitas untuk TV: resolusi program dipertahankan, bitrate bawaan 4 Mbps (Pengaturan → SRT / TV),
+  // paling tinggi 30 fps — Program 60 fps menggandakan beban dekoder box tanpa terlihat lebih baik di layar masjid
   function tune(pc) {
     for (const s of pc.getSenders()) {
       if (!s.track || s.track.kind !== 'video') continue;
       try {
         const prm = s.getParameters(); if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
         prm.encodings[0].maxBitrate = (+KM.settings.tvKbps || 4000) * 1000;
-        prm.encodings[0].maxFramerate = +KM.settings.fps || 30;
+        prm.encodings[0].maxFramerate = Math.min(30, +KM.settings.fps || 30);
         prm.degradationPreference = 'maintain-resolution';
         s.setParameters(prm).catch(() => {});
       } catch (e) {}
