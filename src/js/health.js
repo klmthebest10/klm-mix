@@ -258,6 +258,10 @@
           cams.map((i) => { const k = N.kcams && N.kcams.get(kid(i)); const peer = i.rt.camId && KM.link.peers.get(i.rt.camId); return KM.inputNum(i) + '. ' + (peer ? '' : '(HP belum tersambung) ') + (!k ? 'belum diteruskan' : k.err ? 'galat: ' + k.err : k.ok ? 'ok ' + k.w + 'x' + k.h + (k.dxva ? ' GPU' : '') + (now - k.last > 30000 ? ' (frame terakhir ' + Math.round((now - k.last) / 1000) + ' dtk lalu)' : '') : 'menunggu frame dari mesin') + (k && k.raw ? ' [' + Object.entries(k.raw).slice(0, 5).map(([a, b]) => a + '=' + b).join(' ') + (k.raw.sw ? ' HP ' + k.raw.sw + 'x' + k.raw.sh + ' ' + (k.raw.fmt || '') : '') + (k.raw.rch ? ' resolusi HP berubah ' + k.raw.rch + '×/mnt' : '') + (k.raw.cch ? ' tafsiran warna berganti ' + k.raw.cch + '×/mnt' : '') + (k.raw.cs ? ' warna ' + k.raw.cs : '') + (k.raw.ooo ? ' frame tertukar urutan dibuang ' + k.raw.ooo : '') + ']' : ''); }).join('; '));
       }
     }
+    { // video / daftar putar: posisi elemen, status, sumber suara (elemen / mesin native) + status mesin audio
+      const md = S.inputs.filter((i) => KM.inputs.isPlayable && KM.inputs.isPlayable(i) && i.type !== 'replay').map((i) => [i, KM.inputs.media(i)]).filter(([, m]) => m && 'currentTime' in m);
+      if (md.length) { const A = KM.audio; L.push('Media: ' + md.map(([i, m]) => KM.inputNum(i) + '. ' + (m.currentTime || 0).toFixed(1) + '/' + (isFinite(m.duration) ? m.duration.toFixed(0) : '?') + ' dtk ' + (m.paused ? 'jeda' : 'jalan') + ' rs' + m.readyState + (m.error ? ' GALAT ' + m.error.code : '') + (KM.inputs.isPlaying(i) ? '' : ' (KLM: berhenti)') + ', suara ' + (i.rt.nAudio ? 'mesin native' : 'elemen')).join('; ') + (A && A.ctx ? ' • mesin audio ' + A.ctx.state + ' ' + A.ctx.sampleRate + ' Hz' : '')); }
+    }
     { // kamera HP: exposure (kecerahan) — mode, shutter/ISO, berapa kali ISO diubah per menit, listrik 50/60 Hz, fps kamera
       const ph = S.inputs.filter((i) => i.type === 'klmcam' && i.rt.camId).map((i) => [i, KM.link.peers.get(i.rt.camId)]).filter(([, p]) => p && p.info);
       if (ph.length) L.push('KLMCAM kamera HP: ' + ph.map(([i, p]) => { const f = p.info, o = f.opt || {}, ae = f.ae || {};

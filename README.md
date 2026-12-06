@@ -143,6 +143,11 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.5
+Versi uji (beta, PC) — **input video / Daftar Putar tidak berjalan (membeku di 0:00):**
+- Saat Program memakai mesin native, suara video diambil alih mesin native dan sumber suara elemen video dilepas dari mixer. Chromium versi baru menghentikan jam putar elemen video yang suaranya tidak lagi "ditarik" Web Audio → video membeku di 0:00 walau berstatus Play, dan mesin native (yang mengikuti waktu elemen) ikut membeku. Terbukti di PC pengguna: begitu sumber dilepas, posisi video berhenti. Kini setiap sumber suara elemen tetap tersambung ke penarik bisu, jadi video terus berjalan dan suaranya tetap dari mesin native (tidak dobel).
+- Laporan Kesehatan: baris "Media" — posisi tiap video/daftar putar, jalan/jeda, sumber suara (elemen / mesin native), status mesin audio.
+
 ### Baru di v1.21.0-beta.4
 Versi uji (beta, PC) — perbaikan tombol & T-bar transisi:
 - **T-bar bolak-balik.** Begitu T-bar sampai ujung, transisi selesai lalu posisinya dianggap 0 lagi; tangan yang masih menahan/menggeser sedikit di ujung langsung memulai & menyelesaikan transisi balik berulang-ulang, sehingga Program bolak-balik dan sering berakhir di input semula (T-bar terlihat tidak berfungsi). Kini sesudah selesai, gerakan T-bar diabaikan sampai dilepas. Berlaku juga untuk T-bar di HP Remote (SetFader).

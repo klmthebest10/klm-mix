@@ -92,23 +92,31 @@
   A.setMonitor = (on) => { KM.settings.monitorAudio = !!on; if (A.monitor) A.monitor.gain.value = on ? 1 : 0; };
   A.setOutputDevice = async (id) => { KM.settings.audioOutDevice = id; KM.saveSettings(); if (ctx && ctx.setSinkId) try { await ctx.setSinkId(id || ''); } catch (e) { KM.toast('Gagal ganti output audio', 'warn'); } };
 
+  // Elemen <video>/<audio> yang suaranya dialirkan ke Web Audio HARUS terus "ditarik" grafik audio: begitu node sumbernya
+  // terlepas, Chromium menghentikan jam putar elemen itu — video membeku di 0:00 walau berstatus Play. Ini terjadi saat suara
+  // video diambil alih mesin native (PCM): sumber elemen dilepas dari strip → elemen membeku → mesin native (yang mengikuti
+  // waktu elemen) ikut membeku. Kini setiap sumber elemen juga tersambung permanen ke penarik bisu (gain 0 → keluaran).
+  function nullSink() { if (!A.nullSink) { A.nullSink = ctx.createGain(); A.nullSink.gain.value = 0; A.nullSink.connect(ctx.destination); } return A.nullSink; }
+  function elSrc(el) {
+    if (!el._klmSrc) { el._klmSrc = ctx.createMediaElementSource(el); try { el._klmSrc.connect(nullSink()); } catch (e) {} }
+    return el._klmSrc;
+  }
+  A.elSrc = elSrc;
+  /** lepas sumber dari strip saja (sambungan ke penarik bisu tetap) */
+  function unhook(st) { if (!st || !st.src) return; try { st.src.disconnect(st.trim); } catch (e) { if (!st.src.mediaElement) { try { st.src.disconnect(); } catch (x) {} } } }
   /** sambungkan audio input ke rantai strip */
   A.attach = function (inp, force) {
     A.init();
     let st = A.strips.get(inp.id);
     if (st && !force) return st;
-    if (st && force) { try { st.src.disconnect(); } catch (e) {} }
+    if (st && force) unhook(st);
     let src = null;
     try {
       if (inp.rt.nAudio && inp.rt.pcmNode) src = inp.rt.pcmNode; // suara didekode / ditangkap mesin video native
       else if (inp.type === 'video' || inp.type === 'audiofile' || inp.type === 'urlvideo' || inp.type === 'stream') {
-        const el = inp.rt.el;
-        if (!el._klmSrc) el._klmSrc = ctx.createMediaElementSource(el);
-        src = el._klmSrc;
+        src = elSrc(inp.rt.el);
       } else if (inp.type === 'list') {
-        const el = inp.rt.v;
-        if (!el._klmSrc) el._klmSrc = ctx.createMediaElementSource(el);
-        src = el._klmSrc;
+        src = elSrc(inp.rt.v);
       } else if (inp.rt.stream && inp.rt.stream.getAudioTracks().length) {
         src = ctx.createMediaStreamSource(inp.rt.stream);
         if (inp.type === 'klmcam' || inp.type === 'call') { // Chrome: track audio WebRTC perlu "dikonsumsi" elemen agar mengalir
@@ -168,7 +176,7 @@
 
   A.detach = function (inp) {
     const st = A.strips.get(inp.id); if (!st) return;
-    try { st.src.disconnect(); st.out.disconnect(); } catch (e) {}
+    unhook(st); try { st.out.disconnect(); } catch (e) {}
     A.strips.delete(inp.id); KM.changed('audio');
   };
 
