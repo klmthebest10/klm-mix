@@ -143,6 +143,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.21.0-beta.7
+Versi uji (beta, PC) — **running text tidak memenuhi lebar layar walau Jarak samping sudah 0:**
+- Penyebab: Windows bisa mengecilkan jendela tersembunyi tempat grafis UTC digambar ke "area kerja" layar (layar dikurangi taskbar, mis. 1920×1032) saat taskbar / resolusi / skala layar berubah atau monitor bangun dari tidur. Akibatnya semua grafis UTC ikut mengecil ±4% dan bergeser ke tengah sampai KLM dibuka ulang, sehingga running text selalu menyisakan celah kiri-kanan.
+- Kini ukuran halaman grafis dijaga tetap sama dengan output (dikembalikan otomatis dalam ±2 detik), dan selama ukurannya belum kembali grafis tetap digambar pas di posisi & ukuran yang benar.
+- Jarak samping 0 + Geser horizontal 0 = running text tepat dari tepi kiri sampai tepi kanan layar.
+- Laporan Kesehatan menampilkan baris "Grafis UTC ukuran halaman".
+
 ### Baru di v1.21.0-beta.6
 Versi uji (beta, PC) — **mixer audio dengan banyak channel bisa digeser**:
 - **Mixer tidak bisa digeser ke samping.** Dengan banyak channel, strip paling kanan terpotong: di tata letak Program besar panelnya memotong isi yang melebar, dan di tata letak lain hanya bisa lewat bilah gulir tipis (roda mouse tidak berfungsi). Kini mixer digeser mendatar di dalam panelnya sendiri dengan **roda mouse**, bilah gulir, atau sentuh — posisinya tidak lagi melompat kembali ke kiri.

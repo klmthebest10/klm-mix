@@ -709,6 +709,20 @@ function smokeTest() {
       const id1 = await js('KM.utc.layers.tk.native ? KM.utc.layers.tk.native.id : 0');
       log('running text berjudul: native ' + id0 + ' → ' + id1); if (!id1 || id1 === id0) { fail++; log('GAGAL: running text berjudul/banyak baris tidak diperbarui'); }
       await progPng('program-runtext-judul.png');
+      // --- halaman grafis offscreen dipotong Windows (ke area kerja layar, mis. 1920×1032): grafis tetap pas, ukuran dikembalikan ---
+      if (utcOsr && utcOsr.simShrink) {
+        log('ukuran halaman UTC: ' + JSON.stringify(utcOsr.sizes()));
+        const bx0 = JSON.parse(await js('JSON.stringify(KM.utc.layers.tk.bbox)'));
+        const cut = utcOsr.simShrink('tk', 48, 4500);
+        await wait(2500);
+        const bx1 = JSON.parse(await js('JSON.stringify({ bbox: KM.utc.layers.tk.bbox, tex: [KM.utc.layers.tk.texW, KM.utc.layers.tk.texH], native: !!KM.utc.layers.tk.native })'));
+        log('running text saat halaman dipotong ' + JSON.stringify(cut) + ': ' + JSON.stringify(bx1) + ' (sebelum ' + JSON.stringify(bx0) + ')');
+        await progPng('program-runtext-dipotong.png');
+        if (bx0 && bx1.bbox && (Math.abs(bx1.bbox.x - bx0.x) > 6 || Math.abs((bx1.bbox.x + bx1.bbox.w) - (bx0.x + bx0.w)) > 6)) { fail++; log('GAGAL: running text bergeser/mengecil saat halaman offscreen dipotong'); }
+        await wait(4500);
+        const sz = utcOsr.sizes(); log('ukuran halaman UTC setelah dijaga: ' + JSON.stringify(sz));
+        if (sz.some((x) => /^tk /.test(x) && !/ (\d+x\d+)\/\1$/.test(x))) { fail++; log('GAGAL: ukuran halaman offscreen tidak dikembalikan'); }
+      }
       // --- UTC Score (lewat input) ---
       log('scoreboard status: ' + await js('JSON.stringify(KM.score.status)'));
       await js('KM.score.addInput({ onAir: true }); KM.ui.openSide("score")');

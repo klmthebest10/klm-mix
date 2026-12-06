@@ -250,6 +250,10 @@
     { const m = memKB(); if (m) L.push('Memori tampilan: JS ' + Math.round(m.js / 1024) + '/' + Math.round(m.jsTot / 1024) + ' MB, Blink (DOM, kanvas, gambar) ' + Math.round(m.blink / 1024) + '/' + Math.round(m.blinkTot / 1024) + ' MB'); }
     if (!memKB() && performance.memory) { const m = performance.memory, mb = (x) => Math.round(x / 1048576); const h0 = H.heap[0], h1 = H.heap[H.heap.length - 1]; L.push('Memori JS tampilan: ' + mb(m.usedJSHeapSize) + '/' + mb(m.totalJSHeapSize) + ' MB (batas ' + mb(m.jsHeapSizeLimit) + ' MB)' + (h0 && h1 && h1.t > h0.t ? ', perubahan ' + (h1.u >= h0.u ? '+' : '') + mb(h1.u - h0.u) + ' MB/' + Math.round((h1.t - h0.t) / 1000) + ' dtk' : '')); }
     if (N.state && N.utcState) { const u = N.utcState(); if (u.want || u.err) { const lay = String(u.ulay || '').split(/[ ,]/).filter((x) => x && x !== '-'); L.push('Grafis UTC native: ' + (u.err ? 'galat ' + u.err : 'aktif') + ', tampil: ' + (lay.join(',') || '-') + ', siap: ' + (u.ready.join(',') || '-') + (lay.some((x) => !u.ready.includes(x)) ? ', BELUM siap: ' + lay.filter((x) => !u.ready.includes(x)).join(',') : '')); } }
+    if (KM.utc && KM.utc.layerInfo) { // ukuran halaman grafis offscreen: harus = output (bila tidak, Windows sempat memotong jendelanya)
+      const W = KM.settings.width, Hh = KM.settings.height, ls = KM.utc.layerInfo().filter((l) => l.started && l.tex && l.id !== 'score');
+      if (ls.length) { const bad = ls.filter((l) => l.tex[0] !== W || l.tex[1] !== Hh); L.push('Grafis UTC ukuran halaman: ' + (bad.length ? bad.map((l) => l.id + ' ' + l.tex.join('×')).join(', ') + ' ≠ output ' + W + '×' + Hh + ' (otomatis dikembalikan)' : 'sesuai output ' + W + '×' + Hh + ' (' + ls.map((l) => l.id).join(',') + ')')); }
+    }
     { // KLMCAM → mesin native: per kamera, agar terlihat kenapa Program tidak digambar native
       const cams = S.inputs.filter((i) => i.type === 'klmcam');
       if (cams.length && N.state) {

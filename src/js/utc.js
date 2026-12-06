@@ -244,7 +244,7 @@
     for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
     return n / (192 * 108);
   };
-  U.layerInfo = () => ORDER.map((id) => { const L = LY[id]; return { id, started: L.started, paused: L.paused, frames: L.frames, has: L.has, bbox: L.bbox, native: !!L.native }; });
+  U.layerInfo = () => ORDER.map((id) => { const L = LY[id]; return { id, started: L.started, paused: L.paused, frames: L.frames, has: L.has, bbox: L.bbox, native: !!L.native, tex: L.texW ? [L.texW, L.texH] : null }; });
 
   // ---------- mulai render offscreen ----------
   // Renderer offscreen baru dinyalakan saat grafis benar-benar dipakai; tiap lapisan dijeda sendiri-sendiri

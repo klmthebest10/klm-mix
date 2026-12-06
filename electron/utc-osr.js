@@ -56,7 +56,8 @@ module.exports = function setupUtcOsr(o) {
   let altHosts = true;
   const hostFor = (id) => (HOST_N[id] ? (altHosts ? 'klm-' + HOST_N[id] + '.localhost' : '127.0.0.' + HOST_IP[id]) : '127.0.0.1');
   function urlFor(id, t) {
-    const base = 'http://' + hostFor(id) + ':' + o.port() + '/utc/overlay?klm=1';
+    // ow/oh = ukuran output: halaman overlay memakai ini untuk tetap pas bila ukuran jendelanya sempat berubah (lihat keepSize)
+    const base = 'http://' + hostFor(id) + ':' + o.port() + '/utc/overlay?klm=1&ow=' + (t.w | 0) + '&oh=' + (t.h | 0);
     if (id === 'main') return base + '&only=lt,title,loc,soc,oc';   // (lama, gabungan)
     if (id === 'lt' || id === 'loc' || id === 'soc' || id === 'oc') return base + '&only=' + id;
     if (id === 'tt') return base + '&only=title';
@@ -78,7 +79,7 @@ module.exports = function setupUtcOsr(o) {
     const gpu = zc.on;
     const win = new BrowserWindow({
       show: false, width: 1920, height: 1080, useContentSize: true, frame: false, transparent: true, backgroundColor: '#00000000',
-      skipTaskbar: true, focusable: false,
+      skipTaskbar: true, focusable: false, enableLargerThanScreen: true,
       webPreferences: Object.assign({ offscreen: gpu ? { useSharedTexture: true, deviceScaleFactor: 1 } : true, backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, spellcheck: false, preload: path.join(__dirname, 'osr-preload.js') },
         // lapisan scoreboard dimuat dari 127.0.0.1 (host yang sama dengan jendela utama). Zoom Chromium berlaku per host, jadi
         // lapisan ini memakai sesi terpisah agar skala tampilan jendela utama (UI mengecil saat jendela kecil) tidak ikut mengecilkan grafisnya.
@@ -97,7 +98,7 @@ module.exports = function setupUtcOsr(o) {
       if (!L.fixed) {
         L.fixed = true;
         const cw = win.getContentSize()[0], k = sz.width / cw;
-        if (Math.abs(sz.width - t.w) > 1 && k > 0) { win.setContentSize(Math.round(t.w / k), Math.round(t.h / k)); }
+        if (Math.abs(sz.width - t.w) > 1 && k > 0) { L.want = [Math.round(t.w / k), Math.round(t.h / k)]; win.setContentSize(L.want[0], L.want[1]); }
       }
       const k = sz.width / (win.getContentSize()[0] || sz.width);
       let r = { x: Math.floor(dirty.x * k) - 1, y: Math.floor(dirty.y * k) - 1, width: Math.ceil(dirty.width * k) + 3, height: Math.ceil(dirty.height * k) + 3 };
@@ -106,6 +107,7 @@ module.exports = function setupUtcOsr(o) {
       L.pend = union(L.pend, r);
       pump(L);
     });
+    win.on('resize', () => { if (L.win === win) setTimeout(() => keepSize(L, 'resize'), 120); });
     wc.on('render-process-gone', () => { setTimeout(() => { if (L.t && L.wc === wc && !wc.isDestroyed()) { L.sentFull = false; tell(L, { k: 'reset' }); wc.loadURL(L.t.url).catch(() => {}); } }, 1000); });
     wc.on('did-fail-load', (e, code, desc, url) => {
       if (url === 'about:blank' || code === -3 || L.wc !== wc) return;
@@ -118,6 +120,33 @@ module.exports = function setupUtcOsr(o) {
     });
     wc.on('did-start-navigation', (e, url, inPage, isMain) => { const mf = e && e.isMainFrame != null ? e.isMainFrame : isMain, same = e && e.isSameDocument != null ? e.isSameDocument : inPage; if (mf && !same && L.wc === wc) tell(L, { k: 'reset' }); });
   }
+  // ---------- ukuran jendela offscreen ----------
+  // Halaman grafis WAJIB tetap seukuran output. Windows/Chromium bisa memotong jendela (tersembunyi) ke "area kerja" layar
+  // — layar dikurangi taskbar, mis. 1920×1032 — saat taskbar / resolusi / skala layar berubah atau monitor bangun dari
+  // tidur. Dulu jendela dibiarkan terpotong sampai KLM dibuka ulang: semua grafis UTC mengecil & bergeser ke tengah
+  // (running text tidak bisa memenuhi lebar layar walau jarak samping 0). Sekarang ukurannya dikembalikan otomatis;
+  // halaman overlay juga menyesuaikan diri (?ow=&oh=) selama ukurannya belum kembali.
+  function keepSize(L, why) {
+    const w = L.win; if (!w || w.isDestroyed() || !L.t || !L.want) return;
+    if (L.noKeep && Date.now() < L.noKeep) return; // uji smoke: biarkan terpotong sebentar
+    let cs; try { cs = w.getContentSize(); } catch (e) { return; }
+    if (Math.abs(cs[0] - L.want[0]) <= 1 && Math.abs(cs[1] - L.want[1]) <= 1) { L.szTry = 0; return; }
+    const now = Date.now();
+    if (now - (L.szAt || 0) > 60000) L.szTry = 0;
+    if ((L.szTry || 0) >= 4) return; // sistem tetap menolak → berhenti mencoba (dicoba lagi ±1 menit kemudian); halaman tetap menyesuaikan
+    L.szTry = (L.szTry || 0) + 1; L.szAt = now;
+    dlog(L.id + ': ukuran halaman ' + cs[0] + 'x' + cs[1] + ' ≠ ' + L.want[0] + 'x' + L.want[1] + ' (' + why + ') → dikembalikan');
+    try { w.setContentSize(L.want[0], L.want[1]); } catch (e) {}
+  }
+  const keepAll = (why) => { for (const L of layers.values()) keepSize(L, why); };
+  setInterval(() => keepAll('periksa'), 2000).unref?.();
+  try {
+    const scr = electron.screen;
+    const later = (why) => () => { setTimeout(() => keepAll(why), 300); setTimeout(() => keepAll(why), 1500); };
+    scr.on('display-metrics-changed', later('layar berubah'));
+    scr.on('display-added', later('layar ditambah'));
+    scr.on('display-removed', later('layar dilepas'));
+  } catch (e) {}
   // ---------- zero-copy: tekstur GPU → mixer (dan → mesin video native, Fase 2) ----------
   // penampung ber-refcount: tekstur dikembalikan ke kolam Chromium setelah SEMUA pemakai (mixer, mesin native) selesai
   const hold = (tex) => ({ tex, n: 1 });
@@ -222,6 +251,7 @@ module.exports = function setupUtcOsr(o) {
     const L = layer(id);
     if (!L.win || L.win.isDestroyed() || !L.wc || L.wc.isDestroyed()) create(L);
     L.t = Object.assign({}, t, { url }); L.last = null; L.pend = null; L.inflight = false; L.sentFull = false; L.fixed = false; L.paused = false; L.zSince = Date.now(); L.zNull = 0;
+    L.want = [t.w, t.h]; L.szTry = 0; L.noKeep = 0;
     L.win.setContentSize(t.w, t.h);
     L.wc.setFrameRate(Math.max(10, Math.min(60, t.fps || 30)));
     L.wc.startPainting();
@@ -293,5 +323,8 @@ module.exports = function setupUtcOsr(o) {
   ipcMain.on('osr:msg', (e, msg) => {
     for (const L of layers.values()) if (L.wc && !L.wc.isDestroyed() && L.wc.id === e.sender.id) { if (L.t && msg && typeof msg === 'object') tell(L, msg); return; }
   });
-  return { stop: () => stop(), forceFallback: (why) => fallback(why || 'uji'), simSendFail: () => failGpu('kirim tekstur: uji (simulasi habis waktu)'), retryGpu: () => retryGpu('uji'), zc: () => Object.assign({}, zc, { layers: [...layers.values()].filter((L) => L.t).map((L) => L.id + (L.gpu ? ':gpu' : ':cpu')) }), active: () => [...layers.values()].some((L) => !!L.t), hosts: () => [...layers.values()].filter((L) => L.t).map((L) => L.id + '@' + (String(L.t.url).match(/\/\/([^/:]+)/) || [])[1]) };
+  const sizes = () => [...layers.values()].filter((L) => L.t && L.win && !L.win.isDestroyed()).map((L) => L.id + ' ' + L.win.getContentSize().join('x') + (L.want ? '/' + L.want.join('x') : ''));
+  // uji smoke: potong tinggi halaman (seperti dipotong Windows ke area kerja layar); ms = lama dibiarkan terpotong
+  const simShrink = (id, dh, ms) => { const L = layers.get(id); if (!L || !L.win || L.win.isDestroyed() || !L.want) return null; L.noKeep = Date.now() + (ms || 3000); L.win.setContentSize(L.want[0], Math.max(100, L.want[1] - (dh | 0))); return L.win.getContentSize(); };
+  return { stop: () => stop(), sizes, simShrink, forceFallback: (why) => fallback(why || 'uji'), simSendFail: () => failGpu('kirim tekstur: uji (simulasi habis waktu)'), retryGpu: () => retryGpu('uji'), zc: () => Object.assign({}, zc, { layers: [...layers.values()].filter((L) => L.t).map((L) => L.id + (L.gpu ? ':gpu' : ':cpu')) }), active: () => [...layers.values()].some((L) => !!L.t), hosts: () => [...layers.values()].filter((L) => L.t).map((L) => L.id + '@' + (String(L.t.url).match(/\/\/([^/:]+)/) || [])[1]) };
 };

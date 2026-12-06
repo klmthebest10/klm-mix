@@ -687,9 +687,23 @@ addEventListener('message', e => { if (e.data && 'klmBg' in e.data) document.bod
 document.getElementById('gf').href = K.FONT_URL;
 const stage = document.getElementById('stage');
 
-let SCALE = 1;
-function fit(){ const s = Math.min(innerWidth/1920, innerHeight/1080) || 1; SCALE = s; stage.style.transform = `scale(${s})`;
-  stage.style.left = ((innerWidth - 1920*s)/2) + 'px'; stage.style.top = ((innerHeight - 1080*s)/2) + 'px'; }
+// Render offscreen KLM (?ow=&oh= = ukuran output): mixer meregang SELURUH halaman ke ukuran output. Bila jendela offscreen
+// sempat dipotong Windows (mis. ke area kerja layar 1920×1032 saat taskbar/monitor berubah), panggung dikompensasi per
+// sumbu → posisi & ukuran grafis di Program tetap persis (dulu grafis mengecil & bergeser ke tengah: running text tidak
+// pernah memenuhi lebar layar walau jarak samping 0). Halaman yang ukurannya sudah benar: hasilnya sama persis seperti dulu.
+const OW = Number(Q.get('ow')) || 0, OH = Number(Q.get('oh')) || 0;
+let SCALE = 1, SX = 1, SY = 1;
+function fit(){
+  const iw = innerWidth, ih = innerHeight;
+  if (OW > 0 && OH > 0 && iw > 0 && ih > 0) {
+    const so = Math.min(OW/1920, OH/1080), kx = iw/OW, ky = ih/OH;
+    SX = so*kx; SY = so*ky; SCALE = Math.min(SX, SY);
+    stage.style.transform = SX === SY ? `scale(${SX})` : `scale(${SX},${SY})`;
+    stage.style.left = ((OW - 1920*so)/2*kx) + 'px'; stage.style.top = ((OH - 1080*so)/2*ky) + 'px';
+    return;
+  }
+  const s = Math.min(iw/1920, ih/1080) || 1; SCALE = SX = SY = s; stage.style.transform = `scale(${s})`;
+  stage.style.left = ((iw - 1920*s)/2) + 'px'; stage.style.top = ((ih - 1080*s)/2) + 'px'; }
 addEventListener('resize', fit); fit();
 
 // CSS pemetaan animasi
@@ -901,9 +915,9 @@ function tickerStart(n, run, speed, keep){
   const vp = n.querySelector('.tk-vp'), tr = n.querySelector('.tk-track'), runs = n.querySelectorAll('.tk-run');
   if (!vp || !tr || !runs.length) return;
   const measure = () => {
-    let w = runs[0].getBoundingClientRect().width / (SCALE || 1), guard = 0;
-    const vw = vp.getBoundingClientRect().width / (SCALE || 1);
-    while (w < vw + 50 && guard++ < 12){ runs.forEach(r=>r.insertAdjacentHTML('beforeend', run)); w = runs[0].getBoundingClientRect().width / (SCALE || 1); }
+    let w = runs[0].getBoundingClientRect().width / (SX || 1), guard = 0;
+    const vw = vp.getBoundingClientRect().width / (SX || 1);
+    while (w < vw + 50 && guard++ < 12){ runs.forEach(r=>r.insertAdjacentHTML('beforeend', run)); w = runs[0].getBoundingClientRect().width / (SX || 1); }
     return w;
   };
   let w = measure();
@@ -926,10 +940,10 @@ function tickerStart(n, run, speed, keep){
 // Saat masuk & keluar (animasi), running text kembali digerakkan halaman ini seperti biasa.
 let TKN = null, tkSeq = 0;
 const tkOff = (st, t) => st.px0 + (t - st.E0) * st.speed / 1000;
-function tkShadows(v, k){
+function tkShadows(v, kx, ky){
   if (!v || v === 'none') return [];
   const out = [], re = /(rgba?\([^)]*\)|#[0-9a-f]{3,8}|[a-z]+)?\s*(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+([\d.]+)px)?\s*(rgba?\([^)]*\)|#[0-9a-f]{3,8})?/gi;
-  let m; while ((m = re.exec(v))) out.push({ c: m[1] || m[5] || 'rgba(0,0,0,.5)', x: +m[2] * k, y: +m[3] * k, b: (+m[4] || 0) * k });
+  let m; while ((m = re.exec(v))) out.push({ c: m[1] || m[5] || 'rgba(0,0,0,.5)', x: +m[2] * kx, y: +m[3] * ky, b: (+m[4] || 0) * ky });
   return out.reverse();
 }
 function tkLive(n, quiet){
@@ -953,7 +967,8 @@ function tkNative(n, vp, tr, runs, anim){
     if (document.fonts && document.fonts.status !== 'loaded') { try { await document.fonts.ready; } catch (e) {} if (!tr.isConnected) return; }
     await new Promise(r => requestAnimationFrame(r));
     if (!tr.isConnected || n._state === 'out' || (TKN && TKN.id > id)) return;
-    const P = devicePixelRatio || 1, k = SCALE * P;
+    // kx/ky: skala per sumbu (sama bila halaman berukuran benar); huruf digambar setinggi ky lalu diregang rx = kx/ky mendatar
+    const P = devicePixelRatio || 1, kx = SX * P, ky = SY * P, rx = kx / ky;
     const vr = vp.getBoundingClientRect(), rr = runs[0].getBoundingClientRect();
     const wF = rr.width * P, H = Math.ceil(vr.height * P), W = Math.ceil(wF);
     if (!(wF > 4) || !H || W > 400000) { if (prev) tr.style.visibility = ''; return; }
@@ -968,11 +983,11 @@ function tkNative(n, vp, tr, runs, anim){
       const r = range.getClientRects()[0]; if (!r) continue;
       let txt = tn.nodeValue;
       if (cs.textTransform === 'uppercase') txt = txt.toUpperCase(); else if (cs.textTransform === 'lowercase') txt = txt.toLowerCase();
-      const fs = parseFloat(cs.fontSize) * k;
+      const fs = parseFloat(cs.fontSize) * ky;
       const font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily;
-      mc.font = font; const ls = (parseFloat(cs.letterSpacing) || 0) * k; mc.letterSpacing = ls + 'px';
+      mc.font = font; const ls = (parseFloat(cs.letterSpacing) || 0) * ky; mc.letterSpacing = ls + 'px';
       const m = mc.measureText(txt);
-      segs.push({ txt, font, ls, color: cs.color, sh: tkShadows(cs.textShadow, k), x: (r.left - rr.left) * P, wd: m.width, fs,
+      segs.push({ txt, font, ls, color: cs.color, sh: tkShadows(cs.textShadow, kx, ky), x: (r.left - rr.left) * P, wd: m.width * rx, fs,
         base: (r.top - vr.top) * P + (m.fontBoundingBoxAscent || fs * 0.8), u: /underline/.test(cs.textDecorationLine) });
     }
     if (!segs.length) { if (prev) tr.style.visibility = ''; return; }
@@ -982,7 +997,7 @@ function tkNative(n, vp, tr, runs, anim){
       const cs = getComputedStyle(el), bg = cs.backgroundColor;
       if (!bg || bg === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(bg)) return;
       const r = el.getBoundingClientRect(); if (!r.width) return;
-      boxes.push({ x: (r.left - rr.left) * P, y: (r.top - vr.top) * P, w: r.width * P, h: r.height * P, rad: (parseFloat(cs.borderTopLeftRadius) || 0) * k, c: bg });
+      boxes.push({ x: (r.left - rr.left) * P, y: (r.top - vr.top) * P, w: r.width * P, h: r.height * P, rad: (parseFloat(cs.borderTopLeftRadius) || 0) * ky, c: bg });
     });
     const TW = 4096, tiles = [];
     for (let x0 = 0; x0 < W; x0 += TW) {
@@ -998,13 +1013,16 @@ function tkNative(n, vp, tr, runs, anim){
       for (const sg of segs) {
         if (sg.x - x0 > tw + 60 || sg.x + sg.wd - x0 < -60) continue;
         g.font = sg.font; g.letterSpacing = sg.ls + 'px'; g.fillStyle = sg.color;
+        if (rx !== 1) g.setTransform(rx, 0, 0, 1, 0, 0); // bayangan (offset & blur) tidak ikut transformasi → tetap piksel halaman
+        const X = (sg.x - x0) / rx;
         for (const sh of sg.sh) { // bayangan saja (teks digeser jauh keluar kanvas)
           g.shadowColor = sh.c; g.shadowOffsetX = sh.x + 100000; g.shadowOffsetY = sh.y; g.shadowBlur = sh.b;
-          g.fillText(sg.txt, sg.x - x0 - 100000, sg.base);
+          g.fillText(sg.txt, X - 100000 / rx, sg.base);
         }
         g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetX = 0; g.shadowOffsetY = 0;
-        g.fillText(sg.txt, sg.x - x0, sg.base);
-        if (sg.u) g.fillRect(sg.x - x0, sg.base + sg.fs * 0.15, sg.wd, Math.max(1, sg.fs * 0.07));
+        g.fillText(sg.txt, X, sg.base);
+        if (sg.u) g.fillRect(X, sg.base + sg.fs * 0.15, sg.wd / rx, Math.max(1, sg.fs * 0.07));
+        if (rx !== 1) g.setTransform(1, 0, 0, 1, 0, 0);
       }
       tiles.push({ x: x0, w: tw, h: H, buf: new Uint8Array(g.getImageData(0, 0, tw, H).data.buffer) });
     }
@@ -1018,12 +1036,12 @@ function tkNative(n, vp, tr, runs, anim){
     const st0 = speed / NFPS, snap = Math.abs(st0 - Math.round(st0)) < 0.12 && Math.round(st0) >= 1;
     if (snap) { speed = Math.round(st0) * NFPS; px0 = Math.round(px0); }
     const at = E0 + 120;
-    const st = TKN = { id, node: n, tr, anim, w: wF, speed, snap, px0, E0, on: true, oldPx: tr._px };
+    const st = TKN = { id, node: n, tr, anim, w: wF, speed, snap, px0, E0, on: true, oldPx: tr._px, kx, ky };
     const vpOf = () => { const b = vp.getBoundingClientRect(); return { x: b.left * P, y: b.top * P, w: b.width * P, h: b.height * P }; };
     let vpNow = vpOf();
     st.msg = { k: 'strip', id, at, vp: vpNow, w: wF, speed, snap, px0, E0, tiles };
     window.klmOsr.post(st.msg);
-    tr._px = () => { let p = tkOff(st, EPOCH()) % st.w; if (p < 0) p += st.w; return p / k; };
+    tr._px = () => { let p = tkOff(st, EPOCH()) % st.w; if (p < 0) p += st.w; return p / kx; };
     st.goT = setTimeout(() => { if (st.on) { anim.pause(); tr.style.visibility = 'hidden'; } }, Math.max(0, at - EPOCH()));
     st.geoT = setInterval(() => { // posisi running text digeser (mis. tarik di pratinjau) → kabari mixer
       if (!st.on || !vp.isConnected) return clearInterval(st.geoT);
@@ -1034,6 +1052,13 @@ function tkNative(n, vp, tr, runs, anim){
   n._klmOut = () => tkLive(n) ? 70 : 0;
 }
 // KLM meminta ubin running text dikirim ulang (lapisan dilanjutkan sesudah jeda / mixer dimuat ulang) — teks tetap tampil
+// ukuran halaman offscreen berubah (dipotong Windows lalu dikembalikan KLM) → ubin running text digambar ulang pada skala baru
+let tkRsT = 0;
+addEventListener('resize', () => { clearTimeout(tkRsT); tkRsT = setTimeout(() => {
+  const st = TKN, P = devicePixelRatio || 1; if (!NATIVE || !st || !st.on || !st.tr.isConnected) return;
+  if (Math.abs(st.kx - SX * P) < 1e-4 && Math.abs(st.ky - SY * P) < 1e-4) return;
+  const n = st.node; tkNative(n, n.querySelector('.tk-vp'), st.tr, n.querySelectorAll('.tk-run'), st.anim);
+}, 250); });
 window.__klmTkResend = () => { const st = TKN; if (NATIVE && st && st.on && st.msg && st.tr.isConnected) window.klmOsr.post(st.msg); };
 setInterval(()=>{ const t = nowStr(); document.querySelectorAll('.tk-clock').forEach(e=>{ if (e.textContent !== t) e.textContent = t; }); }, 1000);
 
