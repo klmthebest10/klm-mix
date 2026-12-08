@@ -25,7 +25,9 @@
 (function (KM) {
   const N = KM.nengine = { segNative: false, segInfo: '', pvw: false, pgm: false, state: 'off', adapter: '', fps: 0, mem: 0, ms: 0, why: { pvw: '', pgm: '' }, available: false };
   const el = () => !!(window.klm && window.klm.isElectron && window.klm.send);
-  if (KM.settings.nativeEngine == null) KM.settings.nativeEngine = false;
+  // KLM Native (M1): mesin native = inti siaran → menyala bawaan, juga sekali untuk pengguna lama (masih bisa dimatikan di
+  // Pengaturan → Performa). PC tanpa dukungan mesin native otomatis tetap memakai jalur lama.
+  if (KM.settings.nativeV2 !== 1) { KM.settings.nativeEngine = true; KM.settings.nativeV2 = 1; try { KM.saveSettings(); } catch (e) {} }
   if (KM.settings.nativeCam == null) KM.settings.nativeCam = true; // berlaku hanya bila mesin native menyala
   if (KM.settings.nativeKlmcam == null) KM.settings.nativeKlmcam = true;
   if (KM.settings.nativeOut == null) KM.settings.nativeOut = true; // rekam/streaming lewat mesin native bila semua sumber didukung
@@ -1140,6 +1142,9 @@ onmessage = (e) => { const m = e.data || {};
   N.start = async function () {
     if (!el() || running) return;
     running = true; ready = false; N.state = 'memulai';
+    // tampilan baru dipulihkan (#pulih): tunggu sesi terakhir selesai dimuat dulu, supaya mesin (yang masih menyiarkan
+    // Program terakhir) tidak sempat menerima keadaan kosong → Program tidak berkedip hitam saat tampilan dipulihkan
+    if (KM.restoring) { try { await Promise.race([KM.restoring, new Promise((r) => setTimeout(r, 10000))]); } catch (e) {} }
     const r = await window.klm.invoke('nengine:start').catch((e) => ({ state: 'error', msg: e.message }));
     if (r && r.state === 'error') { running = false; N.state = 'gagal: ' + (r.msg || '?'); KM.toast('Mesin video native tidak bisa dimulai: ' + (r.msg || '?'), 'warn', 7000); }
     else if (r && r.state === 'ready') { ready = true; N.state = 'ready'; N.adapter = r.adapter || ''; resetSent(); camReopen(); kAttachAll(); kSync(); if (KM.rec && KM.rec.adoptOuts) setTimeout(() => KM.rec.adoptOuts(), 300); }

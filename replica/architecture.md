@@ -1,0 +1,112 @@
+# Arsitektur — KLM Native (satu beta besar)
+
+Keputusan pengguna (9/12/2026): **mesin native jadi inti siaran, tampilan yang sekarang dipertahankan** sebagai panel
+kendali (seperti vMix: UI .NET, mesin native terpisah) — tampilan harus mulus dan **crash/macet di tampilan tidak boleh
+mengganggu siaran**. Semua fitur yang ada dipertahankan. Dirilis sebagai **satu beta besar** setelah semua fase selesai.
+Urutan prioritas: (1) mesin native penuh, (2) fitur vMix Pro, (3) fitur OBS, (4) kerapian & tampilan pro.
+
+Dikerjakan di cabang `native-penuh`; `main` tetap menerima perbaikan biasa. Build/uji Windows lewat `workflow_dispatch`
+pada cabang (tanpa rilis). Rilis beta = gabung ke `main` dengan `[beta]`.
+
+## 1. Tumpukan (stack)
+
+| lapisan | pilihan | alasan |
+| --- | --- | --- |
+| Inti siaran | `klm-engine.exe` (C++17, D3D11, Media Foundation, WASAPI, DXGI) | sudah ada & teruji; GPU zero-copy; tidak bergantung Chromium |
+| Audio | DSP native di mesin (float32 48 kHz, blok 10 ms) + `vsthost` (proses terpisah, sudah ada) | audio siaran tidak lewat proses tampilan |
+| Kirim live | `hub.js` → ffmpeg sumber + ffmpeg per tujuan (beta.12) | sambung ulang per tujuan; tidak ikut tampilan |
+| Proses media | jendela Chromium tersembunyi khusus WebRTC (KLMCAM, Call, Mirroring) | dekode WebRTC terpisah dari tampilan; crash tampilan tidak memutus kamera HP |
+| Grafis UTC/Title/Browser | halaman offscreen (sudah) → tekstur GPU | |
+| Tampilan | Electron + HTML/JS sekarang | dipertahankan; menjadi panel kendali + monitor native ditempel |
+| Proses utama | Electron main: pengawas mesin, hub, server lokal | memegang semua proses siaran |
+
+Satu mesin, satu sumber kebenaran. Tidak ada layanan tambahan.
+
+## 2. Model keadaan (pengganti "schema")
+
+Mesin memegang **keadaan siaran**; tampilan memegang keadaan *edit* dan mengirim perubahan. Setiap perubahan = perintah
+idempoten berisi nilai lengkap (bukan selisih), sehingga tampilan yang baru dimuat cukup mengirim ulang semuanya.
+
+```
+EngineState {
+  out: { w, h, fps, colour }
+  inputs: map<id, Input { kind, source spec, pos/crop/rot, fx chain, layers[], audio: InAudio }>
+  buses: { pgm: id, pvw: id, overlays[4]: {id, on}, ftb, trans: {type, dur, t, stingerSlot}, tbar }
+  mixes: map<n, Mix { pgm, pvw, trans }>          // V01 Mix Input (Program tambahan)
+  audio: { master: Bus, buses[A..G]: Bus, monitor: device, solo }
+  InAudio { gain dB, mute, pan, delay ms, sendMaster, sendA..G, eq[3], comp, gate, limiter, ducking, vst[], monitor }
+  outputs: map<id, Output { kind: file|ts|ndi|vcam|monitor|multiview|iso, src: pgm|mix n|input, enc, audio track map }>
+  replay: { buffers per input, events[] }
+  stats: { fps, renderMs, dropped render/encode/net, audio levels }
+}
+```
+
+Aturan: waktu dalam 100 ns (MF) & ms dinding; audio float32 48 kHz; semua id ≤ 64 karakter `[\w.-]`.
+
+## 3. Protokol perintah/peristiwa (pengganti "API")
+
+Baris teks di stdin mesin (`<cmd> args…`, muatan biner bila perlu), peristiwa di stdout. Perintah yang sudah ada tetap.
+Tambahan per fase:
+
+| perintah | fungsi | fase |
+| --- | --- | --- |
+| `state?` / `state <json>` | tampilan baru dimuat menanyakan / mesin menjawab keadaan lengkap | M1 |
+| `ain <id> <spec>` / `aoff <id>` | sumber audio native per input (perangkat WASAPI, file, kamera, stream, KLMCAM) | M2 |
+| `aset <id> <json>` | gain/mute/pan/delay/send/EQ/comp/gate/limiter/ducking/monitor per input | M2 |
+| `abus <name> <json>` | bus Master & A–G: level, mute, perangkat keluar, limiter | M2 |
+| `alvl` (peristiwa) | meter puncak/RMS/LUFS per input & bus, 20×/dtk | M2 |
+| `mplay/mpause/mseek/mrate <id>` | jam putar media milik mesin | M3 |
+| `mix <n> pgm|pvw|trans …` | Mix Input / Program tambahan | V |
+| `oadd <id> <json>` | output generik (file/ts/ndi/vcam/monitor/multiview/iso) dari sumber mana saja | M4 |
+| `rbuf/rmark/rplay` | replay buffer & instant replay native | M4/V |
+
+Peristiwa penting: `ready`, `stats`, `alvl`, `ostarted/ostopped/oerr`, `srcerr`, `state`.
+Proses utama mencatat output aktif (sudah, beta.10) dan meneruskan peristiwa ke tampilan bila ada.
+
+## 4. Bagian yang menggigit
+
+- **Sinkron A/V**: jam bersama = QPC mesin; audio per sumber dengan jitter buffer 40–80 ms; video menunggu audio.
+- **Drift jam perangkat audio**: resampler adaptif per perangkat (kecepatan kecil ±0,1 %).
+- **Latensi monitor audio** vs siaran: jalur monitor terpisah dengan buffer kecil.
+- **VST di proses terpisah**: blok tetap 10 ms; vsthost crash → bypass otomatis, siaran jalan.
+- **Tampilan crash**: mesin & hub tidak bergantung koneksi tampilan; perintah idempoten; `state?` saat tampilan kembali.
+- **Mesin crash**: proses utama menyalakan ulang & mengirim ulang keadaan terakhir (salinan keadaan di proses utama);
+  output file ditutup rapi (MP4 fragmen/Hybrid agar file tidak rusak).
+- **WebRTC tanpa Chromium utama**: proses media tersembunyi; frame ke mesin lewat memori bersama (sudah untuk KLMCAM).
+- **Kompatibilitas GPU**: fallback WARP / jalur lama bila adapter tidak mendukung; tetap bisa siaran.
+- **Lisensi fitur premium** tetap diperiksa (UTC, Score, KLMCAM, Mirroring) — tidak boleh bocor di jalur native.
+- **Uji**: C++ hanya bisa dikompilasi di CI Windows → setiap fase menambah selftest mesin + smoke test.
+
+## 5. Urutan bangun
+
+### M1 — Fondasi native (prioritas 1)
+- N01 mesin native bawaan menyala; tampilan tidak lagi mengomposit/encode bila mesin siap (N20).
+- N02 keadaan siaran di mesin + `state?` saat tampilan dimuat ulang; proses utama menyimpan salinan untuk mesin crash (N19).
+- Layar: S01, S02 (Performa), S15. Uji: tampilan dimatikan paksa saat rekam/live → output tidak putus.
+
+### M2 — Audio native (prioritas 1)
+- N03 N04 N05 V02: mixer native WASAPI, DSP per input, bus Master + A–G, monitor, VST lewat vsthost, meter.
+- Tampilan audio (S06) hanya mengirim `aset/abus` & menggambar `alvl`. Web Audio tinggal untuk pratinjau lokal.
+
+### M3 — Semua input native (prioritas 1)
+- N06 N07 N08 N09 N10 N12 N13: jam media mesin, daftar putar, stream masuk, NDI, replay, mirroring, input UTC/Score.
+- N11: proses media untuk KLMCAM / Call / Mirroring.
+
+### M4 — Semua output native (prioritas 1)
+- N14 N15 N16 N17 N18: MultiView, monitor/fullscreen, NDI keluar, kamera virtual, MultiCorder/ISO, multitrack.
+
+### M5 — Fitur vMix Pro (prioritas 2)
+- V01 Mix Input + Flatten · V03 replay 8 kamera · V05 Call 8 tamu mix-minus · V07 Data Source · V06 Telestrator ·
+  V12 GT animasi · V13 Video Delay · V14 PowerPoint/PDF · V16 Fill & Key.
+
+### M6 — Fitur OBS (prioritas 3)
+- O01 scene bersarang & grup · O02/O03 rantai filter video & audio (RNNoise) · O04 replay buffer · O05 hotkey bebas ·
+  O06 koleksi scene & profil · O07 HEVC/AV1 + Enhanced RTMP · O08 WHIP · O09 Hybrid MP4 · O11 monitoring ·
+  O13 transisi per scene · O14 obs-websocket v5.
+
+### M7 — Kerapian & tampilan pro (prioritas 4)
+- P01–P04: audit kelancaran (tanpa frame > 100 ms saat siaran), panduan awal + pemeriksa kesiapan, pengaturan per
+  kelompok + pencarian, konsistensi visual.
+
+### Rilis
+Gabung ke `main` dengan `[beta]` setelah M1–M7 lulus smoke test Windows + uji lapangan pengguna pada build cabang.

@@ -1,0 +1,62 @@
+id,area,fitur,sumber,prioritas,status_klm,native_sekarang,catatan
+N01,inti-native,Mesin native jadi bawaan & satu-satunya jalur siaran (tanpa jatuh ke jalur tampilan),KLM,must,sebagian,sebagian,bawaan masih mati; jatuh ke MediaRecorder bila ada input belum native
+N02,inti-native,Keadaan mixer (Program/Preview/overlay/transisi/FTB) disimpan di mesin; tampilan = panel kendali yang menyinkron ulang,vMix,must,belum,tidak,tampilan crash/dimuat ulang tidak mengubah Program
+N03,inti-native,Mixer audio native (WASAPI masuk/keluar; gain/mute/pan/solo; meter) di mesin,vMix,must,belum,tidak,sekarang Web Audio di tampilan; mesin baru membuka perangkat & mengirim PCM ke tampilan
+N04,inti-native,EQ/kompresor/gate/limiter/ducking/delay per input di mesin,vMix+OBS,must,ada (Web Audio),tidak,pindah ke DSP native
+N05,inti-native,VST3/VST2 di jalur audio native (vsthost),OBS,must,ada (AudioWorklet+broker),sebagian,vsthost sudah proses native terpisah
+N06,inti-native,Jam putar file video/audio milik mesin (dekode+audio+posisi native),vMix,must,sebagian,sebagian,posisi masih mengikuti <video> tampilan
+N07,inti-native,Daftar Putar native (urutan/loop/transisi antar item),vMix,must,sebagian,sebagian,
+N08,inti-native,Stream Masuk RTMP/SRT/RTSP/HLS/UDP didekode native,vMix,must,sebagian,sebagian,ffmpeg di hub → mesin langsung (tanpa tampilan)
+N09,inti-native,NDI masuk native,vMix,must,ada,sebagian,
+N10,inti-native,Instant Replay native (buffer GPU/disk + putar lambat),vMix,must,ada (JS),tidak,
+N11,inti-native,KLMCAM & KLM Call di proses media terpisah (bukan proses tampilan),KLM,must,belum,tidak,tampilan crash tidak memutus kamera HP/tamu
+N12,inti-native,Mirroring HP native,KLM,should,ada (JS),tidak,
+N13,inti-native,Input UTC/Score sebagai input biasa native,KLM,must,sebagian,sebagian,DSK sudah native; sebagai input belum
+N14,inti-native,MultiView native (layout bebas; tally; meter audio; jam),vMix,must,ada (JS),tidak,
+N15,inti-native,Output monitor eksternal/fullscreen dari mesin (2 fullscreen + 4 eksternal),vMix Pro,must,sebagian,sebagian,
+N16,inti-native,NDI keluar & kamera virtual dari mesin,vMix+OBS,must,ada (JS),tidak,
+N17,inti-native,MultiCorder / ISO rekam per input dari mesin,vMix Pro,must,ada (JS),tidak,
+N18,inti-native,Rekam multitrack audio (bus terpisah per track) native,OBS,should,ada (JS),tidak,
+N19,inti-native,Mesin pulih sendiri tanpa memutus output (watchdog; output dipegang proses lain bila perlu),KLM,must,sebagian,sebagian,
+N20,inti-native,Tampilan ringan saat mesin native: tidak ada komposit/encode di tampilan,KLM,must,sebagian,sebagian,
+V01,vmix-pro,Mix Input (Program terpisah tambahan; sampai 16) + Flatten Layers,vMix Pro,must,belum,tidak,
+V02,vmix-pro,Bus audio A–G (7 bus) + Master; routing per input; output bus ke perangkat,vMix Pro,must,sebagian,tidak,sekarang Master/A/B
+V03,vmix-pro,Instant Replay 8 kamera (A/B channel; kecepatan 5–400%; event & highlight),vMix Pro,must,sebagian,tidak,
+V04,vmix-pro,4 output SRT / tujuan live bersamaan,vMix Pro,must,ada,ya,beta.12 satu ffmpeg per tujuan
+V05,vmix-pro,KLM Call 8 tamu dengan mix-minus otomatis,vMix Pro,must,sebagian,tidak,
+V06,vmix-pro,Telestrator (gambar di atas Program),vMix Pro,should,belum,tidak,
+V07,vmix-pro,Data Source (CSV/Excel/Google Sheets/RSS/JSON) mengisi title,vMix,must,belum,tidak,
+V08,vmix-pro,Trigger input (TransitionIn/Out/Completion/OnDuration),vMix,must,ada,—,
+V09,vmix-pro,Scripting (VB.NET di vMix; JS di KLM),vMix Pro,must,ada,—,
+V10,vmix-pro,PTZ fisik & virtual (8 posisi),vMix Pro,must,ada,sebagian,
+V11,vmix-pro,4 overlay channel + preview overlay,vMix,must,ada,ya,
+V12,vmix-pro,GT Title animasi (keyframe; impor PSD) & ticker,vMix 4K/Pro,should,sebagian,sebagian,Title Designer & 16 template
+V13,vmix-pro,Video Delay input,vMix,should,belum,tidak,
+V14,vmix-pro,Input PowerPoint / PDF slide,vMix,should,belum,tidak,
+V15,vmix-pro,Vertical HD 1080×1920 sebagai output kedua,vMix,must,ada,sebagian,
+V16,vmix-pro,Fill & Key keluar (alpha) ke NDI/kartu output,vMix,could,belum,tidak,
+V17,vmix-pro,Tally lampu (web/HP/serial),vMix,should,ada,—,
+V18,vmix-pro,Shortcut & kontroler MIDI/Stream Deck/X-Keys penuh,vMix,must,ada,—,
+V19,vmix-pro,Audio ASIO,vMix,could,belum,tidak,
+V20,vmix-pro,Zoom integration,vMix,won't,belum,—,butuh SDK Zoom berlisensi
+O01,obs,Scene bersarang & grup sumber (scene sebagai sumber di scene lain),OBS,must,sebagian,sebagian,Virtual Set/lapisan; belum bersarang bebas
+O02,obs,Rantai filter per sumber (video): crop/pad; scale; color; LUT; mask gambar; blur; sharpen; scroll; render delay; chroma/luma key,OBS,must,sebagian,sebagian,
+O03,obs,Filter audio per sumber: noise suppression (RNNoise); noise gate; expander; upward compressor; limiter; gain; VST,OBS,must,sebagian,tidak,
+O04,obs,Replay buffer (simpan N detik terakhir ke file dengan hotkey),OBS,must,belum,tidak,
+O05,obs,Hotkey bebas per scene/sumber/aksi,OBS,must,sebagian,—,
+O06,obs,Koleksi scene & profil (ganti seluruh susunan acara/pengaturan),OBS,must,sebagian,—,preset
+O07,obs,Output HEVC & AV1 (NVENC/QSV/AMF) + Enhanced RTMP,OBS,must,belum,tidak,
+O08,obs,Output WHIP (WebRTC) & RIST,OBS,should,belum,tidak,
+O09,obs,Hybrid MP4/MOV (rekaman tahan putus listrik) + chapter marker,OBS 32,should,belum,tidak,
+O10,obs,Projector per sumber/scene/multiview di monitor mana saja,OBS,must,sebagian,sebagian,
+O11,obs,Audio monitoring per sumber (dengar saja / dengar + output),OBS,must,sebagian,tidak,
+O12,obs,Statistik (frame terlewat render/encode/jaringan; CPU; disk),OBS,must,ada,—,Kesehatan + render time beta.12
+O13,obs,Studio mode dengan transisi per scene & override,OBS,should,sebagian,sebagian,
+O14,obs,API WebSocket (kompatibel obs-websocket v5) & plugin manager,OBS,should,sebagian,—,KLM API kompatibel vMix
+O15,obs,Image Slide Show & sumber teks (GDI+) dengan scroll,OBS,should,sebagian,sebagian,
+O16,obs,Undo/redo tindakan,OBS,should,ada,—,
+O17,obs,Multitrack video (Enhanced Broadcasting: beberapa kualitas ke satu tujuan),OBS,could,belum,tidak,
+P01,kerapian,Tampilan mulus: semua dialog/dock tanpa macet; tidak ada frame >100 ms saat siaran,KLM,must,sebagian,—,
+P02,kerapian,Panduan awal & pemeriksa kesiapan siaran (internet; disk; GPU; audio),KLM,should,sebagian,—,
+P03,kerapian,Pengaturan dirapikan per kelompok + cari pengaturan,KLM,should,sebagian,—,
+P04,kerapian,Konsistensi visual (ikon; jarak; warna status) & mode layar kecil,KLM,should,sebagian,—,
