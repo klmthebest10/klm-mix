@@ -191,7 +191,7 @@ static void stdinThread() {
       char c = buf[i];
       if (c == '\n') {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.compare(0, 6, "ublob ") == 0 || line.compare(0, 5, "kenc ") == 0 || line.compare(0, 5, "kraw ") == 0 || line.compare(0, 4, "aud ") == 0 || line.compare(0, 7, "srcimg ") == 0 || line.compare(0, 5, "segm ") == 0 || (line.compare(0, 5, "lut3 ") == 0 && line.back() != '-')) {
+        if (line.compare(0, 6, "ublob ") == 0 || line.compare(0, 5, "kenc ") == 0 || line.compare(0, 5, "kraw ") == 0 || line.compare(0, 4, "aud ") == 0 || line.compare(0, 5, "apcm ") == 0 || line.compare(0, 7, "srcimg ") == 0 || line.compare(0, 5, "segm ") == 0 || (line.compare(0, 5, "lut3 ") == 0 && line.back() != '-')) {
           size_t sp = line.find_last_of(' ');
           unsigned long long nb = strtoull(line.c_str() + sp + 1, nullptr, 10);
           if (nb > 0 && nb <= 64ull * 1024 * 1024) { blob.line = line; blob.data.clear(); blob.data.reserve((size_t)nb); need = (size_t)nb; }
@@ -439,8 +439,11 @@ static HANDLE g_fd4 = INVALID_HANDLE_VALUE;
 static std::mutex g_fd4Mx;
 static std::atomic<unsigned long long> g_pcmBytes{ 0 };
 static std::vector<uint8_t> g_testPcm; static bool g_testPcmCapture = false; // uji mandiri: tangkap bingkai di memori
+static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames); // klm-audio.inl
+static bool amixTake(); // mixer native aktif → PCM tidak perlu dikirim ke KLM
 static void pcmOut(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!frames || id.size() > 255) return;
+  amixFeed(id, rate, ch, pcm, frames); if (amixTake()) return;
   const uint32_t body = (uint32_t)(1 + id.size() + 4 + 1 + frames * ch * 2);
   std::vector<uint8_t> b(4 + body); size_t k = 0;
   memcpy(&b[k], &body, 4); k += 4; b[k++] = (uint8_t)id.size(); memcpy(&b[k], id.data(), id.size()); k += id.size();
@@ -870,9 +873,12 @@ static void camOpen(const std::string& id, UINT W, UINT H, UINT F, const std::st
   std::thread(camThread, c, rd).detach();
 }
 // audio perangkat (mis. HDMI capture card) untuk kamera native → PCM ke KLM, dicocokkan dari label Chromium
+static void camAudioOn(std::shared_ptr<Cam> c, const std::string& id, const std::string& q8);
 static void camAudio(const std::string& id, const std::string& q8) {
   auto it = g_cams.find(id); if (it == g_cams.end()) { emit("naerr %s kamera belum dibuka", id.c_str()); return; }
-  auto c = it->second;
+  camAudioOn(it->second, id, q8);
+}
+static void camAudioOn(std::shared_ptr<Cam> c, const std::string& id, const std::string& q8) {
   if (c->aStop) *c->aStop = true; if (c->asrc) { c->asrc->Shutdown(); c->asrc.Reset(); }
   if (q8.empty()) return;
   ComPtr<IMFAttributes> a; MFCreateAttributes(&a, 1); a->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_AUDCAP_GUID);
@@ -2169,6 +2175,7 @@ static void oStop(const std::string& id) {
   emit("ostopped %s %llu %llu", id.c_str(), o.frames, o.skipped);
   g_out.erase(it);
 }
+#include "klm-audio.inl"
 
 static void camCommand(const std::string& c, std::istringstream& is) {
   if (c == "camlist") {
@@ -2453,7 +2460,8 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     return;
   }
   if (c == "kdecoff") { std::string id; is >> id; kOff(id); return; }
-  if (c == "aud") { oAudio(data); return; }
+  if (c == "aud") { if (!g_amixOn) oAudio(data); return; } // mixer native aktif: audio KLM datang lewat apcm
+  if (amixCommand(c, is, data)) return;
   if (c == "ostart") {
     std::string id, kind, ph; UINT w = 0, h = 0, f = 0, vk = 0, ak = 0; int cbr = 0;
     is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph;
@@ -3051,6 +3059,24 @@ static int selftest(bool warp) {
         if (pb > 10) { uint8_t il = g_testPcm[4]; id0.assign((const char*)&g_testPcm[5], il); memcpy(&rate0, &g_testPcm[5 + il], 4); } }
       emit("  %s audio file video native: %zu byte PCM (id=%s, %u Hz)", pb > 48000 && id0 == "v2" ? "OK " : "GAGAL", pb, id0.c_str(), rate0); if (!(pb > 48000 && id0 == "v2")) ok = 0;
       command("avoff 120"); emit("  %s geser A/V output native = %d ms", g_avOff == 120 ? "OK " : "GAGAL", g_avOff); if (g_avOff != 120) ok = 0; command("avoff 0");
+      // ---- KLM Native M2: mixer audio native (sumber → DSP → bus Master/A, PCM KLM lewat apcm)
+      {
+        command("amix 1"); command("aset tA g=-6,s=3"); command("aset tB g=0,s=1,m=1");
+        std::vector<int16_t> sn(480 * 2); double ph = 0;
+        double end = nowMs() + 400;
+        while (nowMs() < end) {
+          for (int i = 0; i < 480; i++) { int16_t v = (int16_t)(16383 * std::sin(ph)); ph += 2 * 3.14159265358979 * 1000 / 48000; sn[i * 2] = sn[i * 2 + 1] = v; }
+          amixFeed("tA", 48000, 2, sn.data(), 480);
+          std::vector<uint8_t> raw((uint8_t*)sn.data(), (uint8_t*)sn.data() + sn.size() * 2); command("apcm tB 48000 2 " + std::to_string(raw.size()), raw);
+          Sleep(10);
+        }
+        const float m = g_amix.bus[0].pk[0], a1 = g_amix.bus[1].pk[0];
+        const bool aok = m > 0.18f && m < 0.32f && a1 > 0.18f && a1 < 0.32f && g_amixBlocks > 20;
+        emit("  %s mixer audio native: Master %.3f, bus A %.3f (harap ±0,25; tB dibisukan), blok %llu", aok ? "OK " : "GAGAL", m, a1, (unsigned long long)g_amixBlocks);
+        if (!aok) ok = 0;
+        { std::lock_guard<std::mutex> l(g_qMx); size_t n = 0; for (auto& q : g_q) if (q.line == "amixo") n++; emit("  %s Master mixer → output native: %zu blok antre", n ? "OK " : "GAGAL", n); if (!n) ok = 0; g_q.clear(); }
+        command("amix 0"); command("adel tA"); command("adel tB");
+      }
       // ---- Fase 7: komposisi berlapis (Virtual Set / PiP), overlay, tangkap jendela (Web Browser)
       command("src a colour 255 0 0 0 0 0 0"); command("src b bars"); command("src gg colour 0 255 0 0 0 0 0");
       command("comp c1 a 1 0 - b,0.25,0.25,0.5,0.5,0,1,0,0,0,0,0,0,0,1,0.4,10,ffffff,-,0,-,0,0,0,0"); command("pgm c1"); run(3);

@@ -1,0 +1,147 @@
+// KLM Native M2 — mixer audio native di mesin (bagian Windows). Inti DSP: klm-amix-core.h.
+//
+// Semua sumber audio yang ditangkap/didekode mesin (audio file video, aliran, capture card, mic lewat `ain`) masuk ke
+// mixer ini; sumber yang hanya ada di KLM (mis. KLMCAM/Call/Web Browser) dikirim KLM lewat `apcm`. Bila `amix 1`,
+// audio output (rekam/streaming native) diambil dari bus Master mixer ini — bukan lagi dari tampilan KLM — sehingga
+// tampilan macet/crash tidak memutus audio siaran. Bus juga bisa diputar ke perangkat (monitor headphone, bus A–G).
+//
+// Perintah:
+//   amix <0|1>                       mixer native jadi sumber audio output native
+//   aset <id> <k=v,...>              parameter sumber (lihat amix::Mixer::setSrc)
+//   abus <0..7> <k=v,...>            parameter bus (0 = Master, 1..7 = A..G): g m lim
+//   aout <0..7> <namaHex|->          putar bus ke perangkat keluaran (nama perangkat / "default"; - = berhenti)
+//   ain <id> <labelHex|->            tangkap perangkat audio (mic / line in) sebagai sumber mixer
+//   apcm <id> <rate> <ch> <n>        + n byte PCM s16le (sumber dari KLM)
+//   adel <id>                        hapus sumber
+// Keluaran: alvl <id>=<pkL>,<pkR> ... |0=..|1=..   (puncak dB×10, 20×/dtk)  •  aerr <id> <pesan>  •  aok <id> <info>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <ksmedia.h>
+#include <initguid.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include "klm-amix-core.h"
+
+static amix::Mixer g_amix;
+static std::atomic<bool> g_amixOn{ false }, g_amixRun{ false };
+static std::atomic<unsigned long long> g_amixBlocks{ 0 };
+static bool amixTake() { return g_amixOn; }
+static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
+  if (!g_amixRun) return;
+  auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); s->feed(rate, ch, pcm, frames); s->fedAt = nowMs();
+}
+
+// ---- keluaran bus ke perangkat (WASAPI bersama, float 48 kHz stereo, konversi otomatis Windows)
+struct AOut { int bus = 0; std::wstring want; std::atomic<bool> stop{ false }; std::mutex mx; std::deque<float> q; };
+static std::mutex g_aoutMx; static std::shared_ptr<AOut> g_aout[amix::NBUS];
+static void aoutThread(std::shared_ptr<AOut> o) {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  ComPtr<IMMDeviceEnumerator> en; ComPtr<IMMDevice> dev;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&en)))) { emit("aerr out%d enumerator", o->bus); CoUninitialize(); return; }
+  const std::wstring want = lower(o->want);
+  if (!want.empty() && want != L"default") {
+    ComPtr<IMMDeviceCollection> col; UINT n = 0;
+    if (SUCCEEDED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &col)) && SUCCEEDED(col->GetCount(&n))) {
+      for (UINT i = 0; i < n && !dev; i++) {
+        ComPtr<IMMDevice> d; ComPtr<IPropertyStore> ps; PROPVARIANT v; PropVariantInit(&v);
+        if (FAILED(col->Item(i, &d)) || FAILED(d->OpenPropertyStore(STGM_READ, &ps)) || FAILED(ps->GetValue(PKEY_Device_FriendlyName, &v))) continue;
+        std::wstring nm = v.vt == VT_LPWSTR && v.pwszVal ? lower(v.pwszVal) : L""; PropVariantClear(&v);
+        if (!nm.empty() && (nm == want || nm.find(want) != std::wstring::npos || want.find(nm) != std::wstring::npos)) dev = d;
+      }
+    }
+  }
+  if (!dev && FAILED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev))) { emit("aerr out%d perangkat keluaran tidak ada", o->bus); CoUninitialize(); return; }
+  ComPtr<IAudioClient> ac; if (FAILED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)ac.GetAddressOf()))) { emit("aerr out%d tidak bisa dibuka", o->bus); CoUninitialize(); return; }
+  WAVEFORMATEXTENSIBLE wf{}; wf.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE; wf.Format.nChannels = 2; wf.Format.nSamplesPerSec = amix::RATE;
+  wf.Format.wBitsPerSample = 32; wf.Format.nBlockAlign = 8; wf.Format.nAvgBytesPerSec = amix::RATE * 8; wf.Format.cbSize = 22;
+  wf.Samples.wValidBitsPerSample = 32; wf.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT; wf.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+  HRESULT hr = ac->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 500000, 0, (WAVEFORMATEX*)&wf, nullptr);
+  ComPtr<IAudioRenderClient> rc; UINT32 cap = 0;
+  if (FAILED(hr) || FAILED(ac->GetBufferSize(&cap)) || FAILED(ac->GetService(IID_PPV_ARGS(&rc)))) { emit("aerr out%d format 0x%08lx", o->bus, (unsigned long)hr); CoUninitialize(); return; }
+  ac->Start(); emit("aok out%d %u", o->bus, cap);
+  while (!o->stop) {
+    UINT32 pad = 0; if (FAILED(ac->GetCurrentPadding(&pad))) { emit("aerr out%d perangkat terputus", o->bus); break; }
+    UINT32 n = cap - pad; const UINT32 keep = amix::RATE / 20; // isi sampai ±50 ms
+    if (pad < keep && n) {
+      n = std::min(n, keep - pad); BYTE* p = nullptr;
+      if (SUCCEEDED(rc->GetBuffer(n, &p))) {
+        float* f = (float*)p; std::lock_guard<std::mutex> l(o->mx);
+        const size_t have = std::min<size_t>(o->q.size(), (size_t)n * 2);
+        std::copy(o->q.begin(), o->q.begin() + have, f); o->q.erase(o->q.begin(), o->q.begin() + have);
+        std::fill(f + have, f + n * 2, 0.f);
+        rc->ReleaseBuffer(n, 0);
+      }
+    }
+    Sleep(5);
+  }
+  ac->Stop(); CoUninitialize();
+}
+static void aoutSet(int bus, const std::wstring& name) {
+  std::lock_guard<std::mutex> l(g_aoutMx);
+  if (g_aout[bus]) { g_aout[bus]->stop = true; g_aout[bus].reset(); }
+  if (name.empty()) return;
+  auto o = std::make_shared<AOut>(); o->bus = bus; o->want = name; g_aout[bus] = o;
+  std::thread(aoutThread, o).detach();
+}
+
+// ---- utas mixer: blok 10 ms mengikuti jam dinding
+static void amixThread() {
+  timeBeginPeriod(1);
+  double t0 = nowMs(), lvlAt = t0; unsigned long long done = 0;
+  std::vector<uint8_t> s16(amix::BLK * 4);
+  while (!g_quit && g_amixRun) {
+    const unsigned long long due = (unsigned long long)((nowMs() - t0) / 10.0);
+    if (due > done + 50) done = due - 1; // tertinggal jauh (mesin tersendat) → jangan mengejar beruntun
+    while (done < due) {
+      g_amix.block(); done++; g_amixBlocks++;
+      if (g_amixOn) { // Master → output native (dijalankan di utas utama bersama perintah lain)
+        int16_t* p = (int16_t*)s16.data();
+        for (int i = 0; i < amix::BLK * 2; i++) p[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, g_amix.out[0][i])) * 32767.f);
+        std::lock_guard<std::mutex> l(g_qMx); g_q.push_back(Cmd{ "amixo", s16 });
+      }
+      std::lock_guard<std::mutex> l(g_aoutMx);
+      for (int b = 0; b < amix::NBUS; b++) if (g_aout[b]) {
+        auto& o = *g_aout[b]; std::lock_guard<std::mutex> lo(o.mx);
+        o.q.insert(o.q.end(), g_amix.out[b], g_amix.out[b] + amix::BLK * 2);
+        if (o.q.size() > (size_t)amix::RATE / 2) o.q.erase(o.q.begin(), o.q.begin() + (o.q.size() - amix::RATE / 10)); // perangkat lambat → buang
+      }
+    }
+    if (nowMs() - lvlAt >= 50) {
+      lvlAt = nowMs(); std::string ln = "alvl";
+      auto db = [](float v) { return (int)std::lround(std::max(-600.f, amix::linDb(v) * 10.f)); };
+      { std::lock_guard<std::mutex> l(g_amix.mx);
+        for (auto& kv : g_amix.srcs) { auto& s = *kv.second; std::lock_guard<std::mutex> ls(s.mx); char b[96]; snprintf(b, sizeof b, " %s=%d,%d", kv.first.c_str(), db(s.pk[0]), db(s.pk[1])); ln += b; } }
+      ln += " |"; for (int b = 0; b < amix::NBUS; b++) { char x[40]; snprintf(x, sizeof x, " %d=%d,%d", b, db(g_amix.bus[b].pk[0]), db(g_amix.bus[b].pk[1])); ln += x; }
+      if (ln.size() < 1900) emit("%s", ln.c_str());
+    }
+    Sleep(2);
+  }
+  timeEndPeriod(1);
+}
+static void amixStart() { bool f = false; if (g_amixRun.compare_exchange_strong(f, true)) std::thread(amixThread).detach(); }
+
+// ---- tangkap perangkat audio (mic / line in) sebagai sumber mixer
+static std::map<std::string, std::shared_ptr<Cam>> g_ain;
+static void ainSet(const std::string& id, const std::string& label) {
+  auto it = g_ain.find(id);
+  if (it != g_ain.end()) { auto c = it->second; if (c->aStop) *c->aStop = true; if (c->asrc) c->asrc->Shutdown(); g_ain.erase(it); }
+  if (label.empty()) { g_amix.del(id); return; }
+  if (!initMF()) { emit("aerr %s Media Foundation tidak tersedia", id.c_str()); return; }
+  auto c = std::make_shared<Cam>(); c->id = id; g_ain[id] = c; amixStart();
+  camAudioOn(c, id, label);
+}
+
+static bool amixCommand(const std::string& c, std::istringstream& is, const std::vector<uint8_t>& data) {
+  if (c == "amixo") { oAudio(data); return true; }
+  if (c == "amix") { int on = 0; is >> on; g_amixOn = on != 0; if (on) amixStart(); emit("amix %d", on ? 1 : 0); return true; }
+  if (c == "aset") { std::string id, kv; is >> id >> kv; if (id.empty() || id.size() > 64) return true; auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); amix::Mixer::setSrc(*s, kv); return true; }
+  if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b >= 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
+  if (c == "aout") { int b = -1; std::string h; is >> b >> h; if (b >= 0 && b < amix::NBUS) { amixStart(); aoutSet(b, widen(unhex(h))); } return true; }
+  if (c == "ain") { std::string id, h; is >> id >> h; if (!id.empty() && id.size() <= 64) ainSet(id, unhex(h)); return true; }
+  if (c == "adel") { std::string id; is >> id; g_amix.del(id); return true; }
+  if (c == "apcm") {
+    std::string id; UINT rate = 48000, ch = 2; size_t n = 0; is >> id >> rate >> ch >> n;
+    if (!id.empty() && id.size() <= 64 && ch >= 1 && ch <= 8 && rate >= 8000 && rate <= 192000 && data.size() >= 2) { amixStart(); amixFeed(id, rate, ch, (const int16_t*)data.data(), data.size() / 2 / ch); }
+    return true;
+  }
+  return false;
+}
