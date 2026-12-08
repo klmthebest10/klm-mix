@@ -24,6 +24,7 @@
 static amix::Mixer g_amix;
 static std::atomic<bool> g_amixOn{ false }, g_amixRun{ false };
 static std::atomic<unsigned long long> g_amixBlocks{ 0 };
+static std::atomic<int> g_amixBus{ 0 }; // bus yang dikirim ke output native (0 = Master, 1..7 = A..G)
 static bool amixLocal(const std::string& id) { auto s = g_amix.get(id, false); if (!s) return false; std::lock_guard<std::mutex> l(s->mx); return s->local; }
 static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!g_amixRun) return;
@@ -96,7 +97,7 @@ static void amixThread() {
       g_amix.block(); done++; g_amixBlocks++;
       if (g_amixOn) { // Master → output native (dijalankan di utas utama bersama perintah lain)
         int16_t* p = (int16_t*)s16.data();
-        for (int i = 0; i < amix::BLK * 2; i++) p[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, g_amix.out[0][i])) * 32767.f);
+        for (int i = 0; i < amix::BLK * 2; i++) p[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, g_amix.out[g_amixBus][i])) * 32767.f);
         std::lock_guard<std::mutex> l(g_qMx); g_q.push_back(Cmd{ "amixo", s16 });
       }
       std::lock_guard<std::mutex> l(g_aoutMx);
@@ -134,7 +135,7 @@ static void ainSet(const std::string& id, const std::string& label) {
 
 static bool amixCommand(const std::string& c, std::istringstream& is, const std::vector<uint8_t>& data) {
   if (c == "amixo") { oAudio(data); return true; }
-  if (c == "amix") { int on = 0; is >> on; g_amixOn = on != 0; if (on) amixStart(); emit("amix %d", on ? 1 : 0); return true; }
+  if (c == "amix") { int on = 0, b = 0; is >> on; if (!(is >> b)) b = 0; g_amixBus = std::max(0, std::min(amix::NBUS - 1, b)); g_amixOn = on != 0; if (on) amixStart(); emit("amix %d %d", on ? 1 : 0, (int)g_amixBus); return true; }
   if (c == "aset") { std::string id, kv; is >> id >> kv; if (id.empty() || id.size() > 64) return true; auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); amix::Mixer::setSrc(*s, kv); return true; }
   if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b >= 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
   if (c == "aout") { int b = -1; std::string h; is >> b >> h; if (b >= 0 && b <= amix::NBUS) { amixStart(); aoutSet(b, widen(unhex(h))); } return true; }

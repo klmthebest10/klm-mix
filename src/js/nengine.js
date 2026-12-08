@@ -815,7 +815,7 @@
   const lvl = N.lvl = new Map(); // id sumber / '#bus' → [puncak L, puncak R] linear
   const mixErr = N.mixErr = new Map();
   const ains = N.ains = new Map(); // id sumber mic native → { label, ok, err, owner }
-  let mixSent = false, mixAt = 0;
+  let mixSent = false, mixAt = 0, mixBus = 0;
   const aSent = new Map(); // id → string aset terakhir
   // rak efek Master (EQ/kompresor/VST di KLM) aktif → Master tetap dicampur KLM seperti dulu (mesin menerima hasil akhirnya)
   N.mixOn = () => el() && running && ready && KM.settings.nativeMix !== false && KM.settings.nativeAudio !== false && !(KM.settings.masterFx || []).some((x) => x.on !== false);
@@ -845,36 +845,45 @@
     if (x && x.label === label) return;
     ains.set(id, { label, ok: false, err: '', owner: inp.id }); cmd('ain ' + id + ' ' + hexStr(label));
   };
-  // penyadap bus KLM → mesin (_klmM / _klmA / _klmB)
-  const taps = {};
-  async function tapStart(bus) {
-    if (taps[bus]) return;
-    const t = taps[bus] = { ctx: null, node: null, src: null, buf: [], len: 0 };
+  // penyadap bus khusus KLM → mesin (_klmM / _klmA / _klmB): SATU AudioWorklet di grafik audio KLM sendiri (tanpa
+  // AudioContext / MediaStream tambahan), dikirim per 1024 frame (±21 ms, ±47 pesan/dtk); bus yang diam tidak dikirim.
+  const KXW = `class P extends AudioWorkletProcessor {
+    constructor() { super(); this.n = 0; this.b = [0, 1, 2].map(() => new Int16Array(2048)); this.z = [true, true, true]; }
+    process(inp) {
+      for (let k = 0; k < 3; k++) { const c = inp[k], o = this.b[k]; const l = c && c[0], r = c && (c[1] || c[0]);
+        for (let i = 0; i < 128; i++) { const a = l ? Math.max(-1, Math.min(1, l[i])) * 32767 | 0 : 0, b = r ? Math.max(-1, Math.min(1, r[i])) * 32767 | 0 : 0;
+          o[(this.n + i) * 2] = a; o[(this.n + i) * 2 + 1] = b; if (a || b) this.z[k] = false; } }
+      this.n += 128;
+      if (this.n >= 1024) { this.port.postMessage({ b: this.b.map((x, k) => (this.z[k] ? null : x.buffer)) }, this.b.filter((x, k) => !this.z[k]).map((x) => x.buffer));
+        this.b = this.b.map((x, k) => (this.z[k] ? x : new Int16Array(2048))); this.z = [true, true, true]; this.n = 0; }
+      return true; } } registerProcessor('klm-kx', P);`;
+  let kx = null;
+  async function tapStart() {
+    if (kx) return;
+    const A = KM.audio; if (!A || !A.ctx || !A.kx) return;
+    const t = kx = { node: null };
     try {
-      t.ctx = new AudioContext({ sampleRate: 48000 });
-      await t.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([AW], { type: 'text/javascript' })));
-      if (taps[bus] !== t) { t.ctx.close(); return; }
-      t.src = t.ctx.createMediaStreamSource(KM.audio.kxStream(bus));
-      t.node = new AudioWorkletNode(t.ctx, 'klm-pcm', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 2, channelCountMode: 'explicit' });
-      const g = t.ctx.createGain(); g.gain.value = 0; t.src.connect(t.node); t.node.connect(g); g.connect(t.ctx.destination);
-      t.node.port.onmessage = (e) => {
-        t.buf.push(e.data); t.len += e.data.length;
-        if (t.len >= 960) { const o = new Int16Array(t.len); let k = 0; for (const b of t.buf) { o.set(b, k); k += b.length; } t.buf = []; t.len = 0; if (N.mixOn()) window.klm.send('nengine:apcm', '_klm' + bus, o.buffer); }
-      };
-      if (t.ctx.state !== 'running') t.ctx.resume().catch(() => {});
-    } catch (e) { console.warn('[nengine] penyadap bus ' + bus, e); delete taps[bus]; }
+      await A.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([KXW], { type: 'text/javascript' })));
+      if (kx !== t) return;
+      t.node = new AudioWorkletNode(A.ctx, 'klm-kx', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit' });
+      ['M', 'A', 'B'].forEach((b, k) => A.kx[b].g.connect(t.node, 0, k));
+      const z = A.ctx.createGain(); z.gain.value = 0; t.node.connect(z); z.connect(A.ctx.destination); t.z = z; // tetap "ditarik" grafik audio
+      t.node.port.onmessage = (e) => { if (!N.mixOn()) return; e.data.b.forEach((buf, k) => { if (buf) window.klm.send('nengine:apcm', '_klm' + 'MAB'[k], buf); }); };
+    } catch (e) { console.warn('[nengine] penyadap bus KLM', e); if (kx === t) kx = null; }
   }
-  function tapStop(bus) { const t = taps[bus]; if (!t) return; delete taps[bus]; try { t.src && t.src.disconnect(); t.node && t.node.disconnect(); t.ctx && t.ctx.close(); } catch (e) {} }
+  function tapStop() { const t = kx; kx = null; if (!t || !t.node) return; try { t.node.port.onmessage = null; t.node.disconnect(); t.z.disconnect(); for (const b of ['M', 'A', 'B']) KM.audio.kx[b].g.disconnect(t.node); } catch (e) {} }
   /** dipanggil tiap ±40 ms dari audio.js */
   N.mixTick = function () {
     const on = N.mixOn();
+    const ob = Math.max(0, 'MAB'.indexOf((outs.size && [...outs.values()][0].bus) || 'M')); // bus yang direkam/di-live-kan output native
+    if (on && mixSent && ob !== mixBus) { mixBus = ob; cmd('amix 1 ' + ob); }
     if (on && !mixSent) {
-      mixSent = true; aSent.clear(); cmd('amix 1');
+      mixSent = true; aSent.clear(); mixBus = ob; cmd('amix 1 ' + ob); audStop(); // Master/bus dari mixer mesin → penyadap Master lama tidak perlu
       cmd('aset _klmM g=0,s=1'); cmd('aset _klmA g=0,s=2'); cmd('aset _klmB g=0,s=4');
-      ['M', 'A', 'B'].forEach(tapStart);
+      tapStart();
     } else if (!on && mixSent) {
-      mixSent = false; ['M', 'A', 'B'].forEach(tapStop);
-      if (running && ready) cmd('amix 0');
+      mixSent = false; tapStop();
+      if (running && ready) { cmd('amix 0'); if (outs.size) audStart(); } // kembali ke Master KLM (mis. rak efek Master dinyalakan)
       for (const id of ains.keys()) cmd('ain ' + id + ' -'); ains.clear(); aSent.clear();
     }
     if (on) micSync();
@@ -959,6 +968,7 @@
     for (let i = 0; i < l.length; i++) { const a = Math.max(-1, Math.min(1, l[i])), b = Math.max(-1, Math.min(1, r[i])); o[i * 2] = a * 32767; o[i * 2 + 1] = b * 32767; }
     this.port.postMessage(o, [o.buffer]); } return true; } } registerProcessor('klm-pcm', P);`;
   async function audStart() {
+    if (N.mixOn && N.mixOn()) { audStop(); return; } // mixer audio native: Master/bus dicampur di mesin
     const bus = [...outs.values()][0].bus || 'M';
     if (actx && abus === bus) return;
     audStop(); abus = bus;

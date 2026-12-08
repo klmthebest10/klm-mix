@@ -52,7 +52,7 @@
     // KLM Native: bus "khusus KLM" — hanya strip yang TIDAK dicampur mesin native (KLMCAM, Call, Web Browser, input ber-efek/VST,
     // reverb). Dikirim ke mixer audio mesin sebagai sumber _klmM/_klmA/_klmB; sumber mesin dicampur langsung di mesin.
     A.kx = {};
-    ['M', 'A', 'B'].forEach((b) => { const g = ctx.createGain(), d = ctx.createMediaStreamDestination(); d.channelCount = 2; g.connect(d); A.kx[b] = { g, d }; });
+    ['M', 'A', 'B'].forEach((b) => { A.kx[b] = { g: ctx.createGain() }; }); // disadap AudioWorklet (nengine.js) saat mixer native aktif
     A.setLimiter(KM.settings.masterLimiter !== false);
     // reverb bersama (send/return)
     A.reverb = ctx.createConvolver(); A.reverb.buffer = impulse(2.2, 2.5);
@@ -272,7 +272,6 @@
     [A.master, A.busA, A.busB].forEach((b, n) => N.abus(n, 'g=' + (b.vol > 0 ? r1(20 * Math.log10(A.volToGain(b.vol))) : -100) + ',m=' + (b.muted ? 1 : 0) + (n === 0 ? ',lim=' + (KM.settings.masterLimiter !== false ? 1 : 0) : '')));
   }
   A.natSync = natSync;
-  A.kxStream = (b) => { A.init(); return A.kx[b].d.stream; };
 
   A.set = function (inp, key, val) {
     inp = KM.getInput(inp); if (!inp) return false;
