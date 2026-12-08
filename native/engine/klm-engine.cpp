@@ -440,10 +440,17 @@ static std::mutex g_fd4Mx;
 static std::atomic<unsigned long long> g_pcmBytes{ 0 };
 static std::vector<uint8_t> g_testPcm; static bool g_testPcmCapture = false; // uji mandiri: tangkap bingkai di memori
 static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames); // klm-audio.inl
-static bool amixTake(); // mixer native aktif → PCM tidak perlu dikirim ke KLM
+static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames);
+static bool amixLocal(const std::string& id);
+// PCM sumber mesin: dicampur mixer native (rekam/live mesin tetap bersuara walau tampilan macet) DAN tetap dikirim ke KLM
+// (panel audio, monitor, meter LUFS, mix-minus, jalur rekam lama tetap lengkap seperti dulu)
 static void pcmOut(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!frames || id.size() > 255) return;
-  amixFeed(id, rate, ch, pcm, frames); if (amixTake()) return;
+  amixFeed(id, rate, ch, pcm, frames);
+  if (!amixLocal(id)) pcmSend(id, rate, ch, pcm, frames);
+}
+static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
+  if (!frames || id.size() > 255) return;
   const uint32_t body = (uint32_t)(1 + id.size() + 4 + 1 + frames * ch * 2);
   std::vector<uint8_t> b(4 + body); size_t k = 0;
   memcpy(&b[k], &body, 4); k += 4; b[k++] = (uint8_t)id.size(); memcpy(&b[k], id.data(), id.size()); k += id.size();
@@ -3075,6 +3082,11 @@ static int selftest(bool warp) {
         emit("  %s mixer audio native: Master %.3f, bus A %.3f (harap ±0,25; tB dibisukan), blok %llu", aok ? "OK " : "GAGAL", m, a1, (unsigned long long)g_amixBlocks);
         if (!aok) ok = 0;
         { std::lock_guard<std::mutex> l(g_qMx); size_t n = 0; for (auto& q : g_q) if (q.line == "amixo") n++; emit("  %s Master mixer → output native: %zu blok antre", n ? "OK " : "GAGAL", n); if (!n) ok = 0; g_q.clear(); }
+        command("aset tA r=1,hp=80"); // sumber "remote" (diproses KLM, masuk lewat bus _klm…) tidak ikut dicampur di sini
+        end = nowMs() + 300;
+        while (nowMs() < end) { amixFeed("tA", 48000, 2, sn.data(), 480); Sleep(10); }
+        { const float r = g_amix.bus[0].pk[0]; emit("  %s sumber remote tidak dicampur ganda: Master %.3f", r < 0.05f ? "OK " : "GAGAL", r); if (r >= 0.05f) ok = 0; }
+        { std::lock_guard<std::mutex> l(g_qMx); g_q.clear(); }
         command("amix 0"); command("adel tA"); command("adel tB");
       }
       // ---- Fase 7: komposisi berlapis (Virtual Set / PiP), overlay, tangkap jendela (Web Browser)

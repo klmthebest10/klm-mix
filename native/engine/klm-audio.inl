@@ -9,7 +9,7 @@
 //   amix <0|1>                       mixer native jadi sumber audio output native
 //   aset <id> <k=v,...>              parameter sumber (lihat amix::Mixer::setSrc)
 //   abus <0..7> <k=v,...>            parameter bus (0 = Master, 1..7 = A..G): g m lim
-//   aout <0..7> <namaHex|->          putar bus ke perangkat keluaran (nama perangkat / "default"; - = berhenti)
+//   aout <0..8> <namaHex|->          putar bus ke perangkat keluaran (8 = monitor: Master / sumber solo; nama perangkat / "default"; - = berhenti)
 //   ain <id> <labelHex|->            tangkap perangkat audio (mic / line in) sebagai sumber mixer
 //   apcm <id> <rate> <ch> <n>        + n byte PCM s16le (sumber dari KLM)
 //   adel <id>                        hapus sumber
@@ -24,15 +24,16 @@
 static amix::Mixer g_amix;
 static std::atomic<bool> g_amixOn{ false }, g_amixRun{ false };
 static std::atomic<unsigned long long> g_amixBlocks{ 0 };
-static bool amixTake() { return g_amixOn; }
+static bool amixLocal(const std::string& id) { auto s = g_amix.get(id, false); if (!s) return false; std::lock_guard<std::mutex> l(s->mx); return s->local; }
 static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!g_amixRun) return;
+  { auto s0 = g_amix.get(id, false); if (s0) { std::lock_guard<std::mutex> l(s0->mx); if (s0->remote) return; } }
   auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); s->feed(rate, ch, pcm, frames); s->fedAt = nowMs();
 }
 
 // ---- keluaran bus ke perangkat (WASAPI bersama, float 48 kHz stereo, konversi otomatis Windows)
 struct AOut { int bus = 0; std::wstring want; std::atomic<bool> stop{ false }; std::mutex mx; std::deque<float> q; };
-static std::mutex g_aoutMx; static std::shared_ptr<AOut> g_aout[amix::NBUS];
+static std::mutex g_aoutMx; static std::shared_ptr<AOut> g_aout[amix::NBUS + 1]; // [NBUS] = monitor
 static void aoutThread(std::shared_ptr<AOut> o) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   ComPtr<IMMDeviceEnumerator> en; ComPtr<IMMDevice> dev;
@@ -99,7 +100,7 @@ static void amixThread() {
         std::lock_guard<std::mutex> l(g_qMx); g_q.push_back(Cmd{ "amixo", s16 });
       }
       std::lock_guard<std::mutex> l(g_aoutMx);
-      for (int b = 0; b < amix::NBUS; b++) if (g_aout[b]) {
+      for (int b = 0; b <= amix::NBUS; b++) if (g_aout[b]) {
         auto& o = *g_aout[b]; std::lock_guard<std::mutex> lo(o.mx);
         o.q.insert(o.q.end(), g_amix.out[b], g_amix.out[b] + amix::BLK * 2);
         if (o.q.size() > (size_t)amix::RATE / 2) o.q.erase(o.q.begin(), o.q.begin() + (o.q.size() - amix::RATE / 10)); // perangkat lambat → buang
@@ -126,6 +127,7 @@ static void ainSet(const std::string& id, const std::string& label) {
   if (it != g_ain.end()) { auto c = it->second; if (c->aStop) *c->aStop = true; if (c->asrc) c->asrc->Shutdown(); g_ain.erase(it); }
   if (label.empty()) { g_amix.del(id); return; }
   if (!initMF()) { emit("aerr %s Media Foundation tidak tersedia", id.c_str()); return; }
+  { auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); s->local = true; }
   auto c = std::make_shared<Cam>(); c->id = id; g_ain[id] = c; amixStart();
   camAudioOn(c, id, label);
 }
@@ -135,7 +137,7 @@ static bool amixCommand(const std::string& c, std::istringstream& is, const std:
   if (c == "amix") { int on = 0; is >> on; g_amixOn = on != 0; if (on) amixStart(); emit("amix %d", on ? 1 : 0); return true; }
   if (c == "aset") { std::string id, kv; is >> id >> kv; if (id.empty() || id.size() > 64) return true; auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); amix::Mixer::setSrc(*s, kv); return true; }
   if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b >= 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
-  if (c == "aout") { int b = -1; std::string h; is >> b >> h; if (b >= 0 && b < amix::NBUS) { amixStart(); aoutSet(b, widen(unhex(h))); } return true; }
+  if (c == "aout") { int b = -1; std::string h; is >> b >> h; if (b >= 0 && b <= amix::NBUS) { amixStart(); aoutSet(b, widen(unhex(h))); } return true; }
   if (c == "ain") { std::string id, h; is >> id >> h; if (!id.empty() && id.size() <= 64) ainSet(id, unhex(h)); return true; }
   if (c == "adel") { std::string id; is >> id; g_amix.del(id); return true; }
   if (c == "apcm") {

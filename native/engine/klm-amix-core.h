@@ -40,6 +40,9 @@ struct Src {
   std::string id; std::mutex mx;
   std::deque<float> q; double pos = 0; float last[2] = { 0, 0 }; bool prebuf = true;
   // parameter (ditulis utas perintah, dibaca utas mixer — keduanya di bawah mx)
+  bool local = false;  // mic yang ditangkap mesin (ain): PCM tidak dikirim ke KLM (KLM membuka mic sendiri)
+  bool remote = false; // diproses KLM (efek/VST): PCM diteruskan ke KLM, tidak dicampur di sini
+  float hp = 0; Biquad hpf; float hpSet = -1; // high-pass (Hz, 0 = mati)
   float gain = 1, pan = 0; bool mute = false, solo = false; unsigned sends = 0; // belum diatur KLM = tidak dikirim ke bus mana pun
   float delayMs = 0; std::vector<float> dl; size_t dlw = 0;
   float eq[3] = { 0, 0, 0 }; bool eqOn = false, eqDirty = true; Biquad bq[3];
@@ -67,7 +70,7 @@ struct Src {
   }
   void setEq() {
     eqOn = eq[0] != 0 || eq[1] != 0 || eq[2] != 0;
-    bq[0].shelf(false, 120, eq[0]); bq[1].peak(1000, 0.9, eq[1]); bq[2].shelf(true, 8000, eq[2]); eqDirty = false;
+    bq[0].shelf(false, 120, eq[0]); bq[1].peak(1200, 0.8, eq[1]); bq[2].shelf(true, 7000, eq[2]); // sama dengan EQ panel audio KLM eqDirty = false;
   }
   // satu blok BLK frame → out (stereo interleaved). false = tidak ada data sama sekali (diam)
   bool pull(float* out) {
@@ -87,11 +90,13 @@ struct Src {
       for (int i = 0; i < BLK * 2; i++) { const float x = b[i]; b[i] = dl[dlw]; dl[dlw] = x; dlw = (dlw + 1) % dn; }
     } else if (!dl.empty()) dl.clear();
     if (eqDirty) setEq();
+    if (hp > 0 && hp != hpSet) { const double w = 2 * PI * hp / RATE, c = std::cos(w), al = std::sin(w) / (2 * 0.707); hpf.set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al); hpSet = hp; }
     const float gThr = dbLin(gateDb), aA = std::exp(-1.f / (RATE * std::max(1.f, cAtk) / 1000.f)), aR = std::exp(-1.f / (RATE * std::max(5.f, cRel) / 1000.f));
     const float make = dbLin(cMake), g = mute ? 0.f : gain, pl = std::min(1.f, 1.f - pan), pr = std::min(1.f, 1.f + pan);
     float m0 = 0, m1 = 0;
     for (int i = 0; i < BLK; i++) {
       float l = b[i * 2], r = b[i * 2 + 1];
+      if (hp > 0) { l = hpf.run(0, l); r = hpf.run(1, r); }
       if (eqOn) { for (auto& f : bq) { l = f.run(0, l); r = f.run(1, r); } }
       const float lev = std::max(std::fabs(l), std::fabs(r));
       if (gateDb > -96.f) { const float tg = lev >= gThr ? 1.f : 0.f; gateG += (tg - gateG) * (tg > gateG ? 0.02f : 0.0005f); l *= gateG; r *= gateG; }
@@ -111,7 +116,8 @@ struct Bus { float gain = 1; bool mute = false, lim = false; float limG = 1, pk[
 
 struct Mixer {
   std::mutex mx; std::map<std::string, std::shared_ptr<Src>> srcs; Bus bus[NBUS];
-  float out[NBUS][BLK * 2];
+  float out[NBUS + 1][BLK * 2]; // [NBUS] = monitor (Master, atau jumlah sumber solo)
+  float nat[BLK * 2];             // jumlah sumber mesin (tanpa sumber KLM "_…") ke Master — untuk meter LUFS & mix-minus di KLM
   std::shared_ptr<Src> get(const std::string& id, bool make) {
     std::lock_guard<std::mutex> l(mx); auto it = srcs.find(id);
     if (it != srcs.end()) return it->second; if (!make) return nullptr;
@@ -121,6 +127,7 @@ struct Mixer {
   // satu blok 10 ms ke out[bus]
   void block() {
     for (auto& b : out) std::fill(b, b + BLK * 2, 0.f);
+    std::fill(nat, nat + BLK * 2, 0.f); float solo2[BLK * 2]; std::fill(solo2, solo2 + BLK * 2, 0.f);
     std::vector<std::shared_ptr<Src>> list; { std::lock_guard<std::mutex> l(mx); for (auto& kv : srcs) list.push_back(kv.second); }
     bool solo = false; for (auto& s : list) { std::lock_guard<std::mutex> l(s->mx); solo = solo || s->solo; }
     float tmp[BLK * 2];
@@ -128,8 +135,10 @@ struct Mixer {
       std::lock_guard<std::mutex> l(s->mx);
       const bool any = s->pull(tmp);
       s->process(tmp);
-      if (!any || (solo && !s->solo)) continue;
+      if (!any || s->remote) continue;
       for (int b = 0; b < NBUS; b++) if (s->sends & (1u << b)) { float* o = out[b]; for (int i = 0; i < BLK * 2; i++) o[i] += tmp[i]; }
+      if ((s->sends & 1u) && !s->id.empty() && s->id[0] != '_') for (int i = 0; i < BLK * 2; i++) nat[i] += tmp[i];
+      if (s->solo) for (int i = 0; i < BLK * 2; i++) solo2[i] += tmp[i]; // solo = hanya di monitor (seperti vMix), siaran tidak berubah
     }
     for (int b = 0; b < NBUS; b++) {
       Bus& B = bus[b]; float* o = out[b]; const float g = B.mute ? 0.f : B.gain; float m0 = 0, m1 = 0;
@@ -141,6 +150,7 @@ struct Mixer {
       }
       B.pk[0] = std::max(B.pk[0] * 0.8f, m0); B.pk[1] = std::max(B.pk[1] * 0.8f, m1);
     }
+    std::copy(solo ? solo2 : out[0], (solo ? solo2 : out[0]) + BLK * 2, out[NBUS]);
   }
   // "k=v,k=v" → parameter sumber. Kunci: g (dB) m (0/1) p (−1..1) d (ms) s (bitmask bus) solo eql eqm eqh (dB)
   // gt (ambang gate dB, ≤ −96 = mati) ct (ambang kompresor dB) cr (rasio) ca cl (ms) cm (makeup dB)
@@ -152,7 +162,7 @@ struct Mixer {
       if (q != std::string::npos) {
         const std::string k = t.substr(0, q); const float v = (float)std::atof(t.c_str() + q + 1);
         if (k == "g") s.gain = dbLin(v); else if (k == "m") s.mute = v != 0; else if (k == "p") s.pan = std::max(-1.f, std::min(1.f, v));
-        else if (k == "d") s.delayMs = v; else if (k == "s") s.sends = (unsigned)v & 0xFF; else if (k == "solo") s.solo = v != 0;
+        else if (k == "d") s.delayMs = v; else if (k == "r") s.remote = v != 0; else if (k == "hp") s.hp = std::max(0.f, std::min(1000.f, v)); else if (k == "s") s.sends = (unsigned)v & 0xFF; else if (k == "solo") s.solo = v != 0;
         else if (k == "eql") { s.eq[0] = v; s.eqDirty = true; } else if (k == "eqm") { s.eq[1] = v; s.eqDirty = true; } else if (k == "eqh") { s.eq[2] = v; s.eqDirty = true; }
         else if (k == "gt") s.gateDb = v; else if (k == "ct") s.cThr = v; else if (k == "cr") s.cRatio = std::max(1.f, v);
         else if (k == "ca") s.cAtk = v; else if (k == "cl") s.cRel = v; else if (k == "cm") s.cMake = v;

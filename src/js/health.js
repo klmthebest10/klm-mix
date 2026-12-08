@@ -240,6 +240,8 @@
       const n = natS.length, pg = natS.filter((x) => x.pgm).length, pv = natS.filter((x) => x.pvw).length;
       const whys = {}; natS.forEach((x) => { if (!x.pgm && x.why) whys[x.why] = (whys[x.why] || 0) + 1; });
       L.push('Mesin native: ' + N.state + ' ' + (N.adapter || '') + ' fps=' + N.fps + ' ms=' + N.ms + (n ? ' — 5 menit terakhir Program native ' + Math.round(pg * 100 / n) + '%, Preview native ' + Math.round(pv * 100 / n) + '%' : '') + (Object.keys(whys).length ? ' (bukan native karena: ' + Object.entries(whys).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => k + ' ' + Math.round(v * 100 / n) + '%').join(', ') + ')' : ''));
+      if (N.mixOn) { const A = KM.audio, nat = A && A.strips ? [...A.strips.values()].filter((x) => x.nat).map((x) => KM.inputNum(x.inp)) : [], m = N.lvl && N.lvl.get('#0');
+        L.push('Mixer audio native: ' + (N.mixOn() ? 'aktif — dicampur mesin: ' + (nat.length ? 'input ' + nat.join(', ') : 'belum ada') + ', Master ' + (m ? (20 * Math.log10(Math.max(m[0], m[1], 1e-5))).toFixed(1) + ' dB' : '?') + (N.lvlFresh && !N.lvlFresh() ? ' (meter mesin tidak mengalir!)' : '') : 'mati' + (KM.settings.nativeMix === false ? ' (pengaturan)' : (KM.settings.masterFx || []).some((x) => x.on !== false) ? ' (rak efek Master aktif → Master dicampur KLM)' : '')) + (N.mixErr && N.mixErr.size ? ' — galat: ' + [...N.mixErr.values()].join('; ') : '')); }
     }
     if (s) {
       L.push('CPU PC ' + s.cpu + '%, KLM ' + s.appCpu + '%, memori KLM ' + s.appMem + ' MB, RAM bebas ' + s.memFree + '/' + s.memTotal + ' MB');

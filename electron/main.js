@@ -1473,6 +1473,10 @@ function smokeTest() {
         await js('KM.rec.startRecording()'); await wait(800);
         const r0 = JSON.parse(await js('JSON.stringify({ native: KM.rec.recNative || null, why: KM.nengine.outWhy() })'));
         log('M1 rekam sebelum crash tampilan: ' + JSON.stringify(r0));
+        // KLM Native M2: mixer audio native aktif & meternya mengalir dari mesin
+        const mx = JSON.parse(await js('JSON.stringify({ on: KM.nengine.mixOn(), fresh: KM.nengine.lvlFresh(), master: KM.nengine.lvl.get("#0") || null, kx: !!(KM.audio.kx && KM.audio.kx.M) })'));
+        log('M2 mixer audio native: ' + JSON.stringify(mx));
+        if (!mx.on || !mx.fresh || !mx.kx) { fail++; log('GAGAL: mixer audio native tidak aktif / meter mesin tidak mengalir'); }
         const t0 = Date.now(), jsT = (c, ms) => Promise.race([js(c), wait(ms || 3000).then(() => { throw new Error('timeout'); })]);
         await wait(2500);
         try { mainWin.webContents.forcefullyCrashRenderer(); } catch (e) { log('crash paksa: ' + e.message); }
@@ -1487,6 +1491,7 @@ function smokeTest() {
         const ff = server.hub.ffmpegPath();
         const pr = file ? await new Promise((res) => { let o = ''; const q = require('child_process').spawn(ff, ['-hide_banner', '-i', file, '-map', '0', '-f', 'null', '-'], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', (c) => res({ code: c, info: o })); }) : { code: -1, info: '' };
         const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(pr.info), dur = d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, need = (Date.now() - t0) / 1000 - 3;
+        log('M2 audio di rekaman native: ' + (/Audio:/.test(pr.info) ? 'ada' : 'TIDAK ADA'));
         log('M1 tampilan crash saat rekam native: tampilan kembali ' + up + ', diambil alih ' + adopted + ' (' + Math.round(back / 100) / 10 + ' dtk), file ' + file + ' durasi ' + dur.toFixed(1) + ' dtk (harus ≥ ' + need.toFixed(1) + ')');
         if (!r0.native || !up || !adopted || pr.code !== 0 || dur < need) { fail++; log('GAGAL: rekaman native tidak bertahan saat tampilan crash'); }
         else log('M1: OK — rekaman native tetap berjalan selama tampilan crash & dipulihkan');

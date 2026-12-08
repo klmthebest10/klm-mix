@@ -49,11 +49,15 @@
     A.master = bus('M'); A.busA = bus('A'); A.busB = bus('B');
     A.soloBus = ctx.createGain();
     A.mmBus = ctx.createGain(); // jumlah semua input ke Master (untuk mix-minus KLM Call)
+    // KLM Native: bus "khusus KLM" — hanya strip yang TIDAK dicampur mesin native (KLMCAM, Call, Web Browser, input ber-efek/VST,
+    // reverb). Dikirim ke mixer audio mesin sebagai sumber _klmM/_klmA/_klmB; sumber mesin dicampur langsung di mesin.
+    A.kx = {};
+    ['M', 'A', 'B'].forEach((b) => { const g = ctx.createGain(), d = ctx.createMediaStreamDestination(); d.channelCount = 2; g.connect(d); A.kx[b] = { g, d }; });
     A.setLimiter(KM.settings.masterLimiter !== false);
     // reverb bersama (send/return)
     A.reverb = ctx.createConvolver(); A.reverb.buffer = impulse(2.2, 2.5);
     A.reverbRet = ctx.createGain(); A.reverbRet.gain.value = 0.9;
-    A.reverb.connect(A.reverbRet); A.reverbRet.connect(A.master.gain);
+    A.reverb.connect(A.reverbRet); A.reverbRet.connect(A.master.gain); A.reverbRet.connect(A.kx.M.g);
     ['A', 'B'].forEach((b) => { const d = (KM.settings.busDevice || {})[b]; if (d) A.setBusDevice(b, d); });
     A.monitor = ctx.createGain(); A.monitor.connect(ctx.destination);
     A.master.mute.connect(A.monitorSrc = ctx.createGain()); A.monitorSrc.connect(A.monitor);
@@ -156,7 +160,9 @@
     out.connect(toRv); toRv.connect(A.reverb);
     out.connect(toM); out.connect(toA); out.connect(toB); out.connect(toSolo);
     toM.connect(A.master.gain); toM.connect(A.mmBus); toA.connect(A.busA.gain); toB.connect(A.busB.gain); toSolo.connect(A.soloBus);
-    st = { inp, src, rack, trim, hpf, duck, toRv, duckVal: 1, lo, mid, hi, comp, compWet, compBypass, gate, gateMeter, gateBuf: new Float32Array(512), delay, pan, fader, live, mute, out, toM, toA, toB, toSolo, meter: meterNodes(out), liveVal: 1 };
+    const kM = ctx.createGain(), kA = ctx.createGain(), kB = ctx.createGain(); // → bus khusus KLM (lihat A.kx)
+    out.connect(kM); out.connect(kA); out.connect(kB); kM.connect(A.kx.M.g); kA.connect(A.kx.A.g); kB.connect(A.kx.B.g);
+    st = { inp, src, rack, trim, hpf, duck, toRv, duckVal: 1, lo, mid, hi, comp, compWet, compBypass, gate, gateMeter, gateBuf: new Float32Array(512), delay, pan, fader, live, mute, out, toM, toA, toB, toSolo, kM, kA, kB, nat: '', meter: meterNodes(out), liveVal: 1 };
     A.strips.set(inp.id, st);
     A.apply(inp);
     if (inp.audio.fx && inp.audio.fx.length) Promise.resolve(KM.afx.ready).then(() => rack.sync(inp.audio.fx));
@@ -198,6 +204,7 @@
     st.mute.gain.setTargetAtTime(a.mute ? 0 : 1, t, 0.01);
     st.toM.gain.value = a.M ? 1 : 0; st.toA.gain.value = a.A ? 1 : 0; st.toB.gain.value = a.B ? 1 : 0;
     st.toSolo.gain.value = a.solo ? 1 : 0;
+    st.kM.gain.value = a.M && !st.nat ? 1 : 0; st.kA.gain.value = a.A && !st.nat ? 1 : 0; st.kB.gain.value = a.B && !st.nat ? 1 : 0;
     st.hpf.frequency.setTargetAtTime(a.hpf ? (a.hpfFreq || 90) : 10, t, 0.02);
     st.toRv.gain.setTargetAtTime(KM.clamp(a.rv || 0, 0, 1), t, 0.02);
     A.updateSolo();
@@ -239,7 +246,33 @@
         st.gate.gain.setTargetAtTime(open ? 1 : 0, t, open ? 0.005 : 0.08);
       } else if (st.gate.gain.value !== 1) st.gate.gain.value = 1;
     }
+    try { natSync(); } catch (e) { if (!A._natWarn) { A._natWarn = 1; console.warn('[audio] mixer native', e); } }
   };
+
+  // ---- KLM Native M2: pengaturan strip → mixer audio mesin ----
+  const r1 = (v) => Math.round(v * 10) / 10;
+  function natSync() {
+    const N = KM.nengine; if (!N || !N.mixTick) return;
+    const on = N.mixTick();
+    for (const st of A.strips.values()) {
+      const inp = st.inp, a = inp.audio;
+      const fx = (a.fx || []).some((x) => x.on !== false); // rak efek/VST hanya ada di KLM → strip tetap diproses KLM
+      const id = on && !fx ? N.audioIdOf(inp) : '';
+      if (id !== st.nat) { if (st.nat && on) N.aset(st.nat, 's=0,r=1'); st.nat = id; A.apply(inp); }
+      if (!id) continue;
+      const trim = a.gain || 0, lin = A.volToGain(a.vol) * (st.liveVal == null ? 1 : st.liveVal) * (st.duckVal == null ? 1 : st.duckVal);
+      const eq = a.eq && a.eq.on ? a.eq : null, cp = a.comp && a.comp.on ? a.comp : null, gt = a.gate && a.gate.on ? a.gate : null;
+      N.aset(id, ['r=0', 'g=' + (lin > 0.00002 ? r1(trim + 20 * Math.log10(lin)) : -100), 'm=' + (a.mute ? 1 : 0), 'p=' + Math.round(KM.clamp(a.pan || 0, -1, 1) * 100) / 100,
+        'd=' + Math.round(KM.clamp(a.delay || 0, 0, 2000)), 's=' + ((a.M ? 1 : 0) | (a.A ? 2 : 0) | (a.B ? 4 : 0)), 'solo=' + (a.solo ? 1 : 0),
+        'hp=' + (a.hpf ? (a.hpfFreq || 90) : 0), 'eql=' + (eq ? eq.low : 0), 'eqm=' + (eq ? eq.mid : 0), 'eqh=' + (eq ? eq.high : 0),
+        // ambang gate/kompresor relatif terhadap trim (di KLM keduanya dipasang SETELAH trim, di mesin sebelum gain)
+        'gt=' + (gt ? r1(gt.thr - trim) : -100), 'ct=' + (cp ? r1(cp.thr - trim) : 0), 'cr=' + (cp ? cp.ratio : 1), 'ca=5,cl=150'].join(','));
+    }
+    if (!on) return;
+    [A.master, A.busA, A.busB].forEach((b, n) => N.abus(n, 'g=' + (b.vol > 0 ? r1(20 * Math.log10(A.volToGain(b.vol))) : -100) + ',m=' + (b.muted ? 1 : 0) + (n === 0 ? ',lim=' + (KM.settings.masterLimiter !== false ? 1 : 0) : '')));
+  }
+  A.natSync = natSync;
+  A.kxStream = (b) => { A.init(); return A.kx[b].d.stream; };
 
   A.set = function (inp, key, val) {
     inp = KM.getInput(inp); if (!inp) return false;
