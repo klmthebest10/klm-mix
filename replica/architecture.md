@@ -110,3 +110,11 @@ Proses utama mencatat output aktif (sudah, beta.10) dan meneruskan peristiwa ke 
 
 ### Rilis
 Gabung ke `main` dengan `[beta]` setelah M1–M7 lulus smoke test Windows + uji lapangan pengguna pada build cabang.
+
+## 6. Kemajuan
+
+| tanggal | tahap | hasil (uji Windows CI) |
+| --- | --- | --- |
+| 9/12 | M1 | mesin native menyala bawaan (PC tanpa GPU → jalur lama); tampilan dipulihkan menunggu sesi; kamera & file video native dipertahankan saat tampilan dimuat ulang (posisi disusul) — **smoke: tampilan crash paksa saat rekam native → rekaman tetap jalan & diambil alih, file utuh 9,9 dtk** |
+| 9/12 | M2 (mesin) | mixer audio native di mesin: `klm-amix-core.h` (DSP, 8 bus, limiter) + `klm-audio.inl` (utas 10 ms, WASAPI keluaran, mic `ain`, `apcm`, meter `alvl`) — **selftest: Master 0,251 / bus A 0,251 (harap 0,25), sumber bisu tidak terdengar, Master → output native** |
+| berikut | M2 (tampilan) | panel audio mengirim `aset/abus/aout`; sumber native diproses mesin; input ber-efek/VST & sumber tampilan dikirim sebagai `apcm`; monitor & bus A/B ke perangkat dari mesin; meter dari `alvl`; LUFS & mix-minus Call dari submix native |
