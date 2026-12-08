@@ -570,7 +570,7 @@
   function onEv(s) {
     const sp = s.indexOf(' '), t = sp < 0 ? s : s.slice(0, sp), rest = sp < 0 ? '' : s.slice(sp + 1);
     if (t === 'segmodel') { const ok = rest.startsWith('ok'); N.segNative = ok; N.segInfo = rest.slice(ok ? 3 : 4); if (!ok) console.warn('[nengine] Latar AI native tidak tersedia:', N.segInfo); attrSent.clear(); KM.changed('nengine'); }
-    else if (t === 'ready') { ready = true; N.segNative = false; N.state = 'ready'; N.adapter = rest; resetSent(); KM.changed('nengine'); camReopen(); for (const k of kcams.values()) k.ok = false; kSync(); }
+    else if (t === 'ready') { if (!running) return; ready = true; N.segNative = false; N.state = 'ready'; N.adapter = rest; resetSent(); KM.changed('nengine'); camReopen(); for (const k of kcams.values()) k.ok = false; kSync(); }
     else if (t === 'shown' && bus[rest]) { bus[rest].shown = true; N[rest] = bus[rest].want; }
     else if (t === 'hidden' && bus[rest]) { bus[rest].shown = false; N[rest] = false; }
     else if ((t === 'shown' || t === 'hidden') && rest.startsWith('c:')) { const c = cards.get(rest.slice(2)); if (c) { c.shown = t === 'shown'; if (c.shown) UI_cardLive(rest.slice(2)); } }
@@ -1150,7 +1150,7 @@ onmessage = (e) => { const m = e.data || {};
     else if (r && r.state === 'ready' && KM.settings.nativeAuto && /basic render|warp/i.test(r.adapter || '')) {
       // dinyalakan otomatis tetapi PC tanpa GPU (hanya penggambar perangkat lunak Windows): mesin native justru lebih berat →
       // kembali ke jalur biasa. Masih bisa dinyalakan manual di Pengaturan → Performa.
-      running = false; N.state = 'off'; N.adapter = r.adapter || ''; KM.settings.nativeEngine = false; KM.settings.nativeAuto = false; KM.saveSettings();
+      running = false; ready = false; N.pvw = N.pgm = false; N.state = 'off'; N.adapter = r.adapter || ''; KM.settings.nativeEngine = false; KM.settings.nativeAuto = false; KM.saveSettings();
       try { window.klm.invoke('nengine:stop'); } catch (e) {}
       console.info('[KLM] mesin native tidak dinyalakan otomatis: tidak ada GPU (' + r.adapter + ')');
     }
