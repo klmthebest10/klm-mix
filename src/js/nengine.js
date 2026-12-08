@@ -27,7 +27,7 @@
   const el = () => !!(window.klm && window.klm.isElectron && window.klm.send);
   // KLM Native (M1): mesin native = inti siaran → menyala bawaan, juga sekali untuk pengguna lama (masih bisa dimatikan di
   // Pengaturan → Performa). PC tanpa dukungan mesin native otomatis tetap memakai jalur lama.
-  if (KM.settings.nativeV2 !== 1) { KM.settings.nativeEngine = true; KM.settings.nativeV2 = 1; try { KM.saveSettings(); } catch (e) {} }
+  if (KM.settings.nativeV2 !== 1) { KM.settings.nativeEngine = true; KM.settings.nativeAuto = true; KM.settings.nativeV2 = 1; try { KM.saveSettings(); } catch (e) {} }
   if (KM.settings.nativeCam == null) KM.settings.nativeCam = true; // berlaku hanya bila mesin native menyala
   if (KM.settings.nativeKlmcam == null) KM.settings.nativeKlmcam = true;
   if (KM.settings.nativeOut == null) KM.settings.nativeOut = true; // rekam/streaming lewat mesin native bila semua sumber didukung
@@ -1147,6 +1147,13 @@ onmessage = (e) => { const m = e.data || {};
     if (KM.restoring) { try { await Promise.race([KM.restoring, new Promise((r) => setTimeout(r, 10000))]); } catch (e) {} }
     const r = await window.klm.invoke('nengine:start').catch((e) => ({ state: 'error', msg: e.message }));
     if (r && r.state === 'error') { running = false; N.state = 'gagal: ' + (r.msg || '?'); KM.toast('Mesin video native tidak bisa dimulai: ' + (r.msg || '?'), 'warn', 7000); }
+    else if (r && r.state === 'ready' && KM.settings.nativeAuto && /basic render|warp/i.test(r.adapter || '')) {
+      // dinyalakan otomatis tetapi PC tanpa GPU (hanya penggambar perangkat lunak Windows): mesin native justru lebih berat →
+      // kembali ke jalur biasa. Masih bisa dinyalakan manual di Pengaturan → Performa.
+      running = false; N.state = 'off'; N.adapter = r.adapter || ''; KM.settings.nativeEngine = false; KM.settings.nativeAuto = false; KM.saveSettings();
+      try { window.klm.invoke('nengine:stop'); } catch (e) {}
+      console.info('[KLM] mesin native tidak dinyalakan otomatis: tidak ada GPU (' + r.adapter + ')');
+    }
     else if (r && r.state === 'ready') { ready = true; N.state = 'ready'; N.adapter = r.adapter || ''; resetSent(); camReopen(); kAttachAll(); kSync(); if (KM.rec && KM.rec.adoptOuts) setTimeout(() => KM.rec.adoptOuts(), 300); }
     KM.changed('nengine');
   };
@@ -1166,7 +1173,7 @@ onmessage = (e) => { const m = e.data || {};
   const probeWait = [];
   N.probe = (bus, fx, fy) => new Promise((res) => { if (!running) return res(null); probeWait.push(res); cmd('probe ' + bus + ' ' + (+fx).toFixed(4) + ' ' + (+fy).toFixed(4)); setTimeout(() => { const i = probeWait.indexOf(res); if (i >= 0) { probeWait.splice(i, 1); res(null); } }, 2000); });
   N.utcState = () => ({ want: utcWant, err: utcErr, ready: [...uready], ulay: ulaySent });
-  N.set = (on) => { KM.settings.nativeEngine = !!on; KM.saveSettings(); if (on) N.start(); else N.stop(); };
+  N.set = (on) => { KM.settings.nativeEngine = !!on; KM.settings.nativeAuto = false; KM.saveSettings(); if (on) N.start(); else N.stop(); };
   N.status = () => (el() ? window.klm.invoke('nengine:status').catch(() => null) : Promise.resolve(null));
 
   if (el()) {
