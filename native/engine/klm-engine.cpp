@@ -481,6 +481,7 @@ struct Cam {
   // ekspor ke KLM (cincin tekstur NT bersama)
   bool exp = false; int gen = 0; unsigned long long seq = 0; UINT rw = 0, rh = 0;
   struct Slot { ComPtr<ID3D11Texture2D> tex; ComPtr<ID3D11RenderTargetView> rtv; HANDLE h = nullptr; bool busy = false; } ring[3];
+  UINT oW = 0, oH = 0, oF = 0; std::string oq, okMsg; // permintaan buka terakhir → dibuka ulang dengan permintaan sama = dipertahankan
 };
 static std::map<std::string, std::shared_ptr<Cam>> g_cams;
 static bool g_mf = false;
@@ -566,6 +567,7 @@ struct VPlay {
   double aT = 0, aWall = 0, rate = 1; bool playing = false; bool have = false;
   bool live = false; double livePts0 = -1, liveWall0 = 0; // aliran langsung: jam dari frame pertama + latensi
   std::atomic<bool> audOn{ false }, audRun{ false };
+  std::atomic<bool> okd{ false }; UINT ow = 0, oh = 0; double odur = 0; // sudah tampil (untuk dipertahankan saat tampilan dimuat ulang)
 };
 static std::map<std::string, std::shared_ptr<VPlay>> g_vplay;
 static double vClock(VPlay& v) {
@@ -660,7 +662,7 @@ static void vThread(std::shared_ptr<VPlay> v, std::wstring path) {
         if (v->livePts0 < 0 || pendPts < vClock(*v) - 0.6 || pendPts > vClock(*v) + 2.0) { v->livePts0 = pendPts; v->liveWall0 = nowMs() - 150; }
         M = vClock(*v); }
       if (pendPts <= M + 0.008) {
-        if (sampleToCam(*v->cam, pend.Get(), w, h)) { v->cam->fresh = true; v->cam->frames++; if (!okSent) { okSent = true; emit("vok %s %u %u 0", v->id.c_str(), w, h); } }
+        if (sampleToCam(*v->cam, pend.Get(), w, h)) { v->cam->fresh = true; v->cam->frames++; if (!okSent) { okSent = true; v->ow = w; v->oh = h; v->odur = 0; v->okd = true; emit("vok %s %u %u 0", v->id.c_str(), w, h); } }
         pend.Reset(); continue;
       }
       std::unique_lock<std::mutex> l(v->mx); v->cv.wait_for(l, std::chrono::milliseconds((int)std::max(1.0, std::min(40.0, (pendPts - M) * 1000)))); continue;
@@ -681,7 +683,7 @@ static void vThread(std::shared_ptr<VPlay> v, std::wstring path) {
       if (pendPts <= M + 0.008) {
         if (sampleToCam(*v->cam, pend.Get(), w, h)) {
           v->cam->fresh = true; v->cam->frames++;
-          if (!okSent) { okSent = true; emit("vok %s %u %u %.3f", v->id.c_str(), w, h, dur); }
+          if (!okSent) { okSent = true; v->ow = w; v->oh = h; v->odur = dur; v->okd = true; emit("vok %s %u %u %.3f", v->id.c_str(), w, h, dur); }
         }
         lastPts = pendPts; pend.Reset(); continue;
       }
@@ -704,6 +706,10 @@ static void vClose(const std::string& id) {
   g_vplay.erase(it); g_cams.erase(id);
 }
 static void vOpen(const std::string& id, const std::string& path, bool live = false) {
+  { // KLM Native: file/aliran yang sama diminta lagi (tampilan dimuat ulang) → tetap diputar; posisi dikirim agar KLM menyusul
+    auto it = g_vplay.find(id);
+    if (it != g_vplay.end()) { VPlay& o = *it->second; if (!o.stop && o.okd && o.live == live && o.path == widen(path)) { emit("vok %s %u %u %.3f %.3f", id.c_str(), o.ow, o.oh, o.odur, live ? -1.0 : vClock(o)); return; } }
+  }
   vClose(id);
   if (!initMF()) { emit("srcerr %s Media Foundation tidak tersedia", id.c_str()); return; }
   auto v = std::make_shared<VPlay>(); v->id = id; v->path = widen(path); v->live = live; v->cam = std::make_shared<Cam>(); v->cam->id = id; v->aWall = nowMs();
@@ -818,6 +824,10 @@ static void camClose(const std::string& id) {
   g_cams.erase(it);
 }
 static void camOpen(const std::string& id, UINT W, UINT H, UINT F, const std::string& q) {
+  { // KLM Native: tampilan dimuat ulang meminta kamera yang sama → tetap pakai yang berjalan (Program tidak berkedip)
+    auto it = g_cams.find(id);
+    if (it != g_cams.end()) { Cam& o = *it->second; if (!o.test && o.src && !o.stop && o.oW == W && o.oH == H && o.oF == F && o.oq == q && !o.okMsg.empty()) { emit("%s", o.okMsg.c_str()); return; } }
+  }
   camClose(id);
   auto c = std::make_shared<Cam>(); c->id = id;
   auto devs = listCams(); int i = pickCam(devs, q);
@@ -855,7 +865,8 @@ static void camOpen(const std::string& id, UINT W, UINT H, UINT F, const std::st
   c->mw = bw; c->mh = bh;
   rd->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE); rd->SetStreamSelection(ST, TRUE);
   g_cams[id] = c;
-  emit("camok %s %u %u %.2f %s %d", id.c_str(), bw, bh, bf, hexOf(narrow(devs[i].name.c_str())).c_str(), g_mfMgr ? 1 : 0);
+  { char ok[600]; snprintf(ok, sizeof ok, "camok %s %u %u %.2f %s %d", id.c_str(), bw, bh, bf, hexOf(narrow(devs[i].name.c_str())).c_str(), g_mfMgr ? 1 : 0);
+    c->oW = W; c->oH = H; c->oF = F; c->oq = q; c->okMsg = ok; emit("%s", ok); }
   std::thread(camThread, c, rd).detach();
 }
 // audio perangkat (mis. HDMI capture card) untuk kamera native → PCM ke KLM, dicocokkan dari label Chromium

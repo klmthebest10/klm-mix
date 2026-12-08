@@ -1462,6 +1462,36 @@ function smokeTest() {
       log('fitur 6-10: ' + JSON.stringify(f2));
       if (!f2.tb || !f2.rd1 || !f2.rd2 || !f2.midiOk || !f2.midiOk2 || f2.mtTracks !== 2 || !(f2.mtBytes > 300000) || !f2.mtFiles || !f2.subOk) { fail++; log('GAGAL: fitur 6-10 (talkback/rundown/MIDI/multitrack/subtitle)'); }
     } catch (e) { fail++; log('GAGAL fitur 6-10: ' + e.message); }
+    // --- KLM Native M1: proses tampilan crash saat rekam native → mesin terus merekam, tampilan yang dipulihkan mengambil alih ---
+    try {
+      const avail = await js('KM.nengine.available === true');
+      if (avail) {
+        await js('KM.nengine.set(true); 1');
+        for (let i = 0; i < 40 && (await js('KM.nengine.state')) !== 'ready'; i++) await wait(500);
+        await js(`(() => { const c = KM.inputs.create('bars', { title: 'Bars M1' }); KM.engine.cut(c.id); KM.nengine.relaxInputs = true; return 1; })()`);
+        await wait(2500);
+        await js('KM.rec.startRecording()'); await wait(800);
+        const r0 = JSON.parse(await js('JSON.stringify({ native: KM.rec.recNative || null, why: KM.nengine.outWhy() })'));
+        log('M1 rekam sebelum crash tampilan: ' + JSON.stringify(r0));
+        const t0 = Date.now(), jsT = (c, ms) => Promise.race([js(c), wait(ms || 3000).then(() => { throw new Error('timeout'); })]);
+        await wait(2500);
+        try { mainWin.webContents.forcefullyCrashRenderer(); } catch (e) { log('crash paksa: ' + e.message); }
+        await wait(1500);
+        if (!(await jsT('!!window.KM').catch(() => false))) { try { mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`); } catch (e) {} } // sama seperti pemulihan otomatis
+        let up = false; for (let i = 0; i < 60 && !up; i++) { await wait(500); up = await jsT('!!(window.KM && KM.readyAt)').catch(() => false); }
+        let adopted = false; for (let i = 0; i < 40 && up && !adopted; i++) { await wait(500); adopted = await jsT('!!(KM.state.recording && KM.rec.recNative)').catch(() => false); }
+        const back = Date.now() - t0;
+        await wait(2000);
+        const file = adopted ? await js('(async () => { KM.rec.stopRecording(); return await KM.rec.recDone; })()') : '';
+        await wait(800);
+        const ff = server.hub.ffmpegPath();
+        const pr = file ? await new Promise((res) => { let o = ''; const q = require('child_process').spawn(ff, ['-hide_banner', '-i', file, '-map', '0', '-f', 'null', '-'], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', (c) => res({ code: c, info: o })); }) : { code: -1, info: '' };
+        const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(pr.info), dur = d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, need = (Date.now() - t0) / 1000 - 3;
+        log('M1 tampilan crash saat rekam native: tampilan kembali ' + up + ', diambil alih ' + adopted + ' (' + Math.round(back / 100) / 10 + ' dtk), file ' + file + ' durasi ' + dur.toFixed(1) + ' dtk (harus ≥ ' + need.toFixed(1) + ')');
+        if (!r0.native || !up || !adopted || pr.code !== 0 || dur < need) { fail++; log('GAGAL: rekaman native tidak bertahan saat tampilan crash'); }
+        else log('M1: OK — rekaman native tetap berjalan selama tampilan crash & dipulihkan');
+      } else log('M1: mesin native tidak tersedia — dilewati');
+    } catch (e) { fail++; log('GAGAL M1 crash tampilan: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---
     try {
       await js('KM.rec.startRecording()'); await wait(3000);

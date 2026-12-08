@@ -586,7 +586,16 @@
     else if (t === 'kok' || t === 'kerr') kEv(t, rest);
     else if (t === 'ostarted' || t === 'oerr' || t === 'ostopped') oEv(t, rest);
     else if (t === 'obr') { const a = rest.split(' '), x = outs.get(a[0]); if (x) { if (+a[1]) x.vk = +a[1]; const f = x.brWait; x.brWait = null; if (f) f(a[2] === '1'); } }
-    else if (t === 'vok' || t === 'srcok') { const a = rest.split(' '), m = media.get(a[0]); if (m) { m.ok = true; m.w = +a[1]; m.h = +a[2]; m.err = ''; if (m.onok) m.onok(); } }
+    else if (t === 'vok' || t === 'srcok') {
+      const a = rest.split(' '), m = media.get(a[0]);
+      if (m) { m.ok = true; m.w = +a[1]; m.h = +a[2]; m.err = ''; if (m.onok) m.onok(); }
+      // KLM Native: tampilan baru dipulihkan, mesin masih memutar file yang sama → video di KLM menyusul posisi mesin
+      // (bukan mesin yang mundur ke awal) — Program tidak melompat
+      if (t === 'vok' && m && a.length > 4 && +a[4] > 0.5 && KM.recoveredAt && Date.now() - KM.recoveredAt < 60000) {
+        const inp = KM.getInput(m.owner), v = inp && inp.rt && inp.rt.el;
+        if (v && v.tagName === 'VIDEO' && Math.abs((v.currentTime || 0) - +a[4]) > 1) { try { v.currentTime = Math.min(+a[4], (v.duration || +a[4] + 1) - 0.05); } catch (e) {} }
+      }
+    }
     else if (t === 'naok' || t === 'naerr') naEv(t, rest);
     else if (t === 'luterr') { console.warn('[nengine] LUT:', rest); KM.log && KM.log('mesin native LUT: ' + rest); }
     else if (t === 'uerr') { utcErr = rest.replace(/^\S+ /, '').slice(0, 80); KM.log && KM.log('mesin native UTC: ' + rest); }
