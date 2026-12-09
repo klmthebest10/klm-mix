@@ -1536,6 +1536,29 @@ function smokeTest() {
           if (!m5.pgm || !m5.pvw || !near(m5.p1, [255, 0, 0]) || !near(m5.p2, [0, 0, 255]) || !near(m5.v1, [255, 0, 0]) || m5.pages !== 2 || !m5.live) { fail++; log('GAGAL: M5 Mix input / PDF tidak tampil benar di mesin native'); }
           else log('M5: OK — Mix (Program kedua) & PDF tampil native, MixFade jalan di mesin');
         } catch (e) { fail++; log('GAGAL M5: ' + e.message); }
+        // KLM Native M6: obs-websocket v5 (seperti klien Stream Deck / Companion) + replay buffer mesin
+        try {
+          const WS = require('ws'), st = server.obs && server.obs() ? server.obs().status() : {};
+          const obsR = await new Promise((res) => {
+            const ws = new WS('ws://127.0.0.1:' + (st.port || 4455), 'obswebsocket.json'); const r = { evs: [] }; let n = 0;
+            const req = (t, d) => ws.send(JSON.stringify({ op: 6, d: { requestType: t, requestId: 'q' + (++n), requestData: d || {} } }));
+            ws.on('message', (raw) => { const m = JSON.parse(raw);
+              if (m.op === 0) ws.send(JSON.stringify({ op: 1, d: { rpcVersion: 1 } }));
+              else if (m.op === 2) { req('GetVersion'); req('GetSceneList'); }
+              else if (m.op === 7) { r[m.d.requestType] = m.d; if (m.d.requestType === 'GetSceneList' && m.d.responseData && m.d.responseData.scenes.length) req('SetCurrentPreviewScene', { sceneName: m.d.responseData.scenes[0].sceneName }); }
+              else if (m.op === 5) r.evs.push(m.d.eventType);
+            });
+            ws.on('error', (e) => { r.err = e.message; });
+            setTimeout(() => { try { ws.close(); } catch (e) {} res(r); }, 2500);
+          });
+          const o6 = { port: st.port, err: obsR.err || st.err || '', ver: obsR.GetVersion && obsR.GetVersion.responseData && obsR.GetVersion.responseData.obsWebSocketVersion, scenes: obsR.GetSceneList && obsR.GetSceneList.responseData && obsR.GetSceneList.responseData.scenes.length, setPvw: obsR.SetCurrentPreviewScene && obsR.SetCurrentPreviewScene.requestStatus.result, evs: obsR.evs };
+          const rb = JSON.parse(await js(`(async () => { const r = await KM.rbuf.start(); await new Promise((x) => setTimeout(x, 4500)); const p = await KM.rbuf.save(); KM.rbuf.stop(); return JSON.stringify({ r, p }); })()`));
+          const ff = server.hub.ffmpegPath(), info = rb.p ? await new Promise((res) => { let o = ''; const q = require('child_process').spawn(ff, ['-hide_banner', '-i', rb.p], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', () => res(o)); }) : '';
+          const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(info), dur = d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0;
+          log('M6 obs-websocket: ' + JSON.stringify(o6) + ' • replay buffer: ' + JSON.stringify(rb) + ' durasi ' + dur.toFixed(1) + ' dtk, audio ' + (/Audio:/.test(info) ? 'ada' : 'tidak'));
+          if (!o6.ver || !o6.scenes || !o6.setPvw || !o6.evs.includes('CurrentPreviewSceneChanged') || rb.r !== true || !/\.mp4$/i.test(rb.p || '') || dur < 2) { fail++; log('GAGAL: M6 obs-websocket / replay buffer'); }
+          else log('M6: OK — klien obs-websocket mengendalikan KLM, replay buffer tersimpan sebagai MP4');
+        } catch (e) { fail++; log('GAGAL M6: ' + e.message); }
         // KLM Native M4: MultiView di jendela mesin + MultiCorder (rekam ISO) native
         try {
           const m4 = JSON.parse(await js(`(async () => { const b = KM.inputs.create('bars', { title: 'ISO M4' }); await new Promise((x) => setTimeout(x, 1500));

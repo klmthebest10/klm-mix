@@ -2593,7 +2593,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
   if (c == "rbuf") { std::string a; is >> a; if (a == "stop") { rbStop(); return; } if (a == "stat") { emit("rbis %d %.0f", g_rb ? 1 : 0, g_rb ? g_rb->secs : 0.0); return; }
     if (a == "save") { std::string h; is >> h; rbSave(unhex(h)); return; }
-    UINT w = (UINT)atoi(a.c_str()), hh = 0, f = 0, vk = 0, ak = 0; double sec = 30; is >> hh >> f >> vk >> ak >> sec; // rbuf <W> <H> <fps> <kbps> <akbps> <detik> rbStart(w ? w : g_W, hh ? hh : g_H, f ? f : g_fps, vk ? vk : 8000, ak ? ak : 160, sec); return; }
+    UINT w = (UINT)atoi(a.c_str()), hh = 0, f = 0, vk = 0, ak = 0; double sec = 30; is >> hh >> f >> vk >> ak >> sec; /* rbuf <W> <H> <fps> <kbps> <akbps> <detik> */ rbStart(w ? w : g_W, hh ? hh : g_H, f ? f : g_fps, vk ? vk : 8000, ak ? ak : 160, sec); return; }
   if (c == "mon") { int n = 0, x = 0, y = 0, w = 0, h = 0; std::string a, src; is >> n >> a; if (a == "-") { monSet(n, 0, 0, 0, 0, ""); return; } x = atoi(a.c_str()); is >> y >> w >> h >> src; if (n >= 1 && n <= 8 && src.size() <= 64) monSet(n, x, y, w, h, src); return; }
   if (c == "tele") { int v = 0; is >> v; g_tele = v != 0; if (!g_tele && g_teleDown) { g_teleDown = false; ReleaseCapture(); } return; }
   if (c == "monlist") { for (auto& kv : g_mons) emit("monis %d %s %ld %ld %ld %ld", kv.first, kv.second->b.id.c_str(), kv.second->b.r.left, kv.second->b.r.top, kv.second->b.r.right - kv.second->b.r.left, kv.second->b.r.bottom - kv.second->b.r.top); emit("monlist end"); return; }
