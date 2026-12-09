@@ -209,7 +209,7 @@ static ComPtr<ID3D11DeviceContext> g_ctx;
 static ComPtr<IDXGIFactory2> g_fac;
 static ComPtr<IDXGIAdapter> g_adapter;
 static ComPtr<ID3D11VertexShader> g_vs;
-static ComPtr<ID3D11PixelShader> g_psTex, g_psDown, g_psSolid, g_psPM;
+static ComPtr<ID3D11PixelShader> g_psTex, g_psDown, g_psSolid, g_psPM, g_psUnpm;
 static ComPtr<ID3D11SamplerState> g_samp;
 static ComPtr<ID3D11BlendState> g_blend, g_blendPM;
 static ComPtr<ID3D11RasterizerState> g_rast, g_rastSc;
@@ -257,6 +257,7 @@ float4 psNV12(O i) : SV_Target {
 }
 // alpha premultiplied (tekstur lapisan UTC dari Chromium): warna sudah dikali alpha
 float4 psPM(O i) : SV_Target { return tx.Sample(sm, i.t) * col.a; }
+float4 psUnpm(O i) : SV_Target { float4 c = tx.Sample(sm, i.t); return float4(c.a > 0.0001 ? c.rgb / c.a : float3(0, 0, 0), c.a); } // Fill & Key: alfa lurus untuk NDI
 // kamera (RGB32 / X8): kanal alpha dari dekoder tidak berarti → selalu buram
 float4 psOpaque(O i) : SV_Target { return float4(tx.Sample(sm, i.t).rgb, col.a); }
 // lapisan (Fase 7): klip persegi bersudut bulat (p3 = kotak piksel, p4.x = radius, p4.y = buram, p4.z = klip aktif)
@@ -367,6 +368,8 @@ static bool initD3D(bool forceWarp) {
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psSolid);
   if (!compile("psPM", "ps_4_0", b)) return false;
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psPM);
+  if (!compile("psUnpm", "ps_4_0", b)) return false;
+  g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psUnpm);
   if (!compile("psOpaque", "ps_4_0", b)) return false;
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psOpaque);
   if (!compile("psLayer", "ps_4_0", b)) return false;
@@ -1075,6 +1078,7 @@ struct Bus {
   ComPtr<ID3D11Texture2D> rt; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> rtSrv;
   std::string id;
   UINT cw = 0, ch = 0; // ukuran khusus (mode grid Preview: rasio panel monitor, bukan rasio output); 0 = ukuran output
+  bool keyOnly = false; // KLM Native N4: Fill & Key — hanya overlay + grafis UTC di atas latar transparan
 };
 static Bus g_pvw{ "pvw" }, g_pgm{ "pgm" };
 static HWND g_parent = nullptr;
@@ -2296,8 +2300,10 @@ static void oVideo(double now) {
     ++it;
   }
 }
+static void ndiAudio(const std::vector<uint8_t>& pcm); // KLM Native N4: audio Master ke pengirim NDI mesin
 // audio ke output: src kosong = Master/bus (rekam & live biasa); src = id sumber → output ISO sumber itu
 static void oAudio(const std::vector<uint8_t>& pcm, const std::string& src = "") {
+  if (src.empty()) ndiAudio(pcm);
   if (g_out.empty() || pcm.size() < 4) return;
   const DWORD n = (DWORD)(pcm.size() & ~3u); const LONGLONG dur = (LONGLONG)(n / 4) * 10000000LL / 48000;
   double now = nowMs();
@@ -2425,6 +2431,7 @@ static void ringSave(std::shared_ptr<RBuf> rb, const std::string& path, double s
 }
 static void rbSave(const std::string& path) { ringSave(g_rb, path, g_rb ? g_rb->secs : 0, "rb", ""); }
 #include "klm-audio.inl"
+#include "klm-ndi.inl"
 
 static void camCommand(const std::string& c, std::istringstream& is) {
   if (c == "camlist") {
@@ -2601,8 +2608,9 @@ static void compose(Bus& b, bool program) {
   ID3D11ShaderResourceView* none = nullptr; g_ctx->PSSetShaderResources(0, 1, &none);
   g_ctx->OMSetRenderTargets(1, b.rtv.GetAddressOf(), nullptr);
   viewport(g_W, g_H);
-  float black[4] = { 0, 0, 0, 1 }; g_ctx->ClearRenderTargetView(b.rtv.Get(), black);
+  float black[4] = { 0, 0, 0, 1 }, clear0[4] = { 0, 0, 0, 0 }; g_ctx->ClearRenderTargetView(b.rtv.Get(), b.keyOnly ? clear0 : black);
   g_G = Aff(); clipOff();
+  if (b.keyOnly) { if (program) { drawOverlaysN(); drawUtc(); } return; } // Fill & Key: tanpa latar / input Program, tanpa FTB
   if (program && g_tr.on) drawTrans(b, ease((float)g_tr.k));
   else drawSource(b.id, 1);
   if (program) {
@@ -2749,6 +2757,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     return;
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
+  if (c == "ndi") { ndiCommand(is); return; }
   if (c == "rring") { // rring <id> <sumber|@pgm> <W> <H> <fps> <kbps> <detik> | rring <id> stop | rring <id> save <detik> <hexPath>
     std::string id, a; is >> id >> a; if (id.empty() || id.size() > 24) return;
     if (a == "stop") { ringStop(id); return; }
@@ -3004,6 +3013,7 @@ static void frame(double now) {
     compose(b, false); ++it;
   }
   oVideo(now);
+  ndiTick(now);
   present(g_pgm);
   present(g_pvw);
   for (auto& kv : g_mons) present(kv.second->b);
@@ -3491,6 +3501,20 @@ static int selftest(bool warp) {
       command("ovl gg,1,0.5,0,1"); run(2);
       chk(g_pgm, 100, 180, 255, 0, 0, 2, "Overlay geser: kiri masih Program");
       chk(g_pgm, 500, 180, 0, 255, 0, 2, "Overlay geser: kanan overlay");
+      { // KLM Native N4: Fill & Key — bus hanya overlay di atas latar transparan (alfa 0 di luar grafis)
+        Bus kb{ "key" }; kb.keyOnly = true; compose(kb, true); g_ctx->Flush();
+        auto px4 = [&](UINT x, UINT y, int o[4]) {
+          D3D11_TEXTURE2D_DESC d{}; kb.rt->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+          ComPtr<ID3D11Texture2D> st; if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &st))) return;
+          g_ctx->CopyResource(st.Get(), kb.rt.Get()); D3D11_MAPPED_SUBRESOURCE m{};
+          if (SUCCEEDED(g_ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) { const uint8_t* q = (const uint8_t*)m.pData + (size_t)y * m.RowPitch + (size_t)x * 4; o[0] = q[2]; o[1] = q[1]; o[2] = q[0]; o[3] = q[3]; g_ctx->Unmap(st.Get(), 0); } };
+        int L[4] = { -1, -1, -1, -1 }, R[4] = { -1, -1, -1, -1 }; px4(100, 180, L); px4(500, 180, R);
+        const bool kok = L[3] == 0 && R[3] > 250 && R[1] > 250 && R[0] < 5;
+        emit("  %s Fill & Key: kiri transparan (a=%d), kanan overlay hijau (%d,%d,%d,a=%d)", kok ? "OK " : "GAGAL", L[3], R[0], R[1], R[2], R[3]); if (!kok) ok = 0;
+        command(("ndi nt " + hexOf("KLM Uji") + " 640 360 pgm").c_str()); run(1); // tanpa NDI Runtime: harus ditolak dengan pesan, mesin tetap jalan
+        emit("  (info) NDI mesin: %s", g_ndi.count("nt") ? "pengirim dibuat (NDI Runtime ada)" : ("ditolak — " + g_ndiApi.err).c_str());
+        command("ndi nt -");
+      }
       command("ovl"); command("del c1"); run(1);
       // ---- Fase 8: rotasi, efek, latar AI, transisi, overlay zoom, FTB
       command("ovl gg,1,0,0,1,0.5"); run(2);
