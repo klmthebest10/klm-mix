@@ -1226,7 +1226,12 @@ onmessage = (e) => { const m = e.data || {};
       if (!s || !s.src || !s.w || !s.h) continue;
       const sc = Math.min(1, W / s.w, H / s.h), cw = Math.max(16, Math.round(s.w * sc / 2) * 2), ch = Math.max(16, Math.round(s.h * sc / 2) * 2);
       if (g.cv.width !== cw || g.cv.height !== ch) { g.cv.width = cw; g.cv.height = ch; }
-      try { g.g.fillStyle = '#000'; g.g.fillRect(0, 0, cw, ch); g.g.drawImage(s.src, 0, 0, cw, ch); g.track.requestFrame && g.track.requestFrame(); g.last = now; } catch (e) {}
+      try {
+        g.g.fillStyle = '#000'; g.g.fillRect(0, 0, cw, ch); g.g.drawImage(s.src, 0, 0, cw, ch); g.last = now;
+        // isi tidak berubah (tulisan "menunggu tamu", grafis diam) → cukup 1 frame/detik; data NV12 tidak membanjiri pipa mesin
+        const sg = canvasSig(g.cv) + ':' + cw + 'x' + ch;
+        if (sg !== g.sig || now - (g.sentAt || 0) > 1000) { g.sig = sg; g.sentAt = now; g.track.requestFrame && g.track.requestFrame(); }
+      } catch (e) {}
     }
   }
   KM.on('frame', () => { try { gTick(); } catch (e) { if (!N._gWarn) { N._gWarn = 1; console.warn('[nengine] jembatan universal', e); } } });
