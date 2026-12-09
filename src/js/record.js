@@ -545,7 +545,7 @@
         const folder = await KM.defaultFolder('rec'), st = KM.stamp(); R.mcNat = [];
         for (const inp of ok) {
           const name = 'MC-' + st + '-' + KM.inputNum(inp) + '-' + inp.title.replace(/[^\w-]+/g, '_') + '.mp4', path = KM.joinPath(folder, name);
-          try { const x = await N.outStart('iso', { path, src: N.isoSrc(inp), vk: KM.settings.recVideoKbps * R.fpsScale(), ak: KM.settings.recAudioKbps }); x.path = path; x.onEnd = mcEnd; R.mcNat.push(x); }
+          try { const x = await N.outStart('iso', { path, src: N.isoSrc(inp), inputId: inp.id, vk: KM.settings.recVideoKbps * R.fpsScale(), ak: KM.settings.recAudioKbps }); x.path = path; x.onEnd = mcEnd; R.mcNat.push(x); }
           catch (e) { KM.toast('MultiCorder native "' + inp.title + '": ' + e.message, 'warn', 6000); }
         }
         if (R.mcNat.length) { R.mcNative = true; R.mc = []; S.multicorder = true; R.mcT0 = Date.now(); KM.toast('MultiCorder merekam ' + R.mcNat.length + ' input (mesin native, tetap merekam walau tampilan macet)', 'rec'); KM.changed('mc'); return; }

@@ -508,8 +508,16 @@
     const need = new Map();
     // kamera native: id mesin = id kamera (sudah dibuka lewat camOpen, tidak dikirim sebagai "src")
     const eid = (i) => (hasLayers(i) ? 'C' + nid(i) : rawEid(i));
-    const add = (id) => { const i = id && KM.getInput(id); const s = i && spec(i); if (s) need.set(eid(i), s); };
+    // input yang dipakai (langsung, isi Mix, MultiView / monitor luar / rekam ISO di mesin) → sumbernya harus terbuka di mesin
+    const addI = (i, d) => {
+      if (!i || d > 4) return; const s = spec(i); if (!s) return; need.set(eid(i), s);
+      if (d > 0 && hasLayers(i)) addCompSrcs(i, need, 0);
+      if (i.type === 'mix' && KM.mix) { const t = KM.mix.state(i); addI(KM.getInput(t.from), d + 1); if (t.to) addI(KM.getInput(t.to), d + 1); }
+    };
+    const add = (id) => addI(id && KM.getInput(id), 0);
     add(S.previewId); add(S.programId); if (S.trans) { add(S.trans.fromId); add(S.trans.toId); }
+    if (mons.size) { if ([...mons.values()].some((m) => m.src === 'MV')) S.inputs.slice(0, 8).forEach((i) => addI(i, 1)); for (const m of mons.values()) if (m.inp) addI(KM.getInput(m.inp), 1); }
+    for (const x of outs.values()) if (x.isoInp) addI(KM.getInput(x.isoInp), 1);
     for (const [k, s] of need) if (s !== 'cam' && s !== 'media' && s !== 'comp' && srcSent.get(k) !== s) { srcSent.set(k, s); cmd('src ' + k + ' ' + s); }
     // overlay & sumbernya
     { const ov = ovlState(); if (ov.line) { for (const ch of S.overlays || []) { const i = ch && ch.phase !== 'off' && KM.getInput(ch.inputId); if (i && !hasLayers(i)) { const sp = rawSpec(i); if (sp && sp !== 'cam' && sp !== 'media' && srcSent.get(rawEid(i)) !== sp) { srcSent.set(rawEid(i), sp); cmd('src ' + rawEid(i) + ' ' + sp); } need.set(rawEid(i), sp || 'x'); } } if (ov.line !== ovlSent) { ovlSent = ov.line; cmd(ov.line); } } }
@@ -945,7 +953,7 @@
     const id = 'o' + (++oSeq) + 't' + (Date.now() % 46656).toString(36);
     const st = KM.settings, W = st.width, H = st.height, F = st.fps;
     const hx = o.path ? hexStr(o.path) : '-';
-    const x = { id, kind, err: '', frames: 0, bus: o.bus || 'M', vk: Math.round(o.vk || 6000), iso: o.src || '' };
+    const x = { id, kind, err: '', frames: 0, bus: o.bus || 'M', vk: Math.round(o.vk || 6000), iso: o.src || '', isoInp: o.inputId || '' };
     outs.set(id, x);
     cmd(['ostart', id, kind, W, H, F, Math.round(o.vk || 6000), Math.round(o.ak || 160), o.cbr ? 1 : 0, hx].concat(o.src ? [o.src] : []).join(' '));
     return new Promise((res, rej) => {
@@ -1265,7 +1273,7 @@ onmessage = (e) => { const m = e.data || {};
     if (!d) return null;
     let n = 1; while (mons.has(n) && n < 8) n++;
     const src = mode === 'multiview' ? 'MV' : /^src:[\w.-]{1,64}$/.test(mode) ? mode.slice(4) : '@pgm'; // src:<id> = input apa pun (mis. Mix = Program kedua)
-    const m = { n, src, display, ok: false, err: '', mode };
+    const m = { n, src, display, ok: false, err: '', mode, inp: (KM.state.inputs.find((i) => src !== '@pgm' && src !== 'MV' && eidOf(i) === src) || {}).id || '' };
     mons.set(n, m);
     cmd('mon ' + n + ' ' + d.x + ' ' + d.y + ' ' + d.w + ' ' + d.h + ' ' + src);
     return await new Promise((res) => { m.wait = res; setTimeout(() => { if (m.wait) { m.wait = null; mons.delete(n); res(null); } }, 4000); });
