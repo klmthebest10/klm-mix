@@ -283,7 +283,7 @@ const dur = (ms) => { const s = Math.round(ms / 1000); return (s >= 3600 ? Math.
 // tampilan menyambung lagi (maks. 120 dtk). Dulu koneksi tampilan putus = ffmpeg langsung dimatikan = live di
 // YouTube/Facebook berhenti beberapa menit setelah mulai (saat tampilan dipulihkan otomatis).
 const streams = new Map(); let sSeq = 0, nativeStop = null;
-const DETACH_MS = +process.env.KLM_DETACH_MS || 120000;
+const DETACH_MS = +process.env.KLM_DETACH_MS || 600000; // siaran native tetap jalan maks. 10 menit menunggu tampilan kembali
 // Tiap tujuan live (akun) = proses ffmpeg sendiri yang menyalin MPEG-TS dari satu sumber (sekali encode). Jadi akun bisa
 // DITAMBAH / DIUBAH / DILEPAS saat live tanpa mengganggu tujuan lain, dan tujuan yang putus (server live memutus,
 // internet sesaat hilang) disambung ulang sendiri — dulu satu ffmpeg (tee) untuk semua: putus = seluruh live berhenti.
