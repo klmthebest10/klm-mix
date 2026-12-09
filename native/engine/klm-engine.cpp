@@ -3056,7 +3056,7 @@ static int selftest(bool warp) {
       if (!g_out.count("o3") || !g_out["o3"]->iso) { emit("  GAGAL rekam ISO tidak mulai"); ok = 0; }
       else {
         realtime(30); int px[3] = { -1, -1, -1 }; readPixel(*g_out["o3"]->iso, 320, 180, px); int pp[3] = { -1, -1, -1 }; readPixel(g_pgm, 320, 180, pp);
-        const bool iok = px[2] > 200 && px[0] < 40 && !(pp[2] > 200 && pp[0] < 40);
+        const bool iok = px[0] < 12 && px[1] < 12 && px[2] > 243 && (std::abs(pp[0] - px[0]) > 30 || std::abs(pp[1] - px[1]) > 30 || std::abs(pp[2] - px[2]) > 30);
         emit("  %s rekam ISO menggambar inputnya sendiri: ISO (%d,%d,%d), Program (%d,%d,%d)", iok ? "OK " : "GAGAL", px[0], px[1], px[2], pp[0], pp[1], pp[2]); if (!iok) ok = 0;
         realtime(20); command("ostop o3"); verify(isof, "rekam ISO native", 30);
       }
