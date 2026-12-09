@@ -27,7 +27,7 @@ function findExe() {
   return c.find((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || '';
 }
 // hanya perintah yang dikenal mesin, tanpa baris baru / karakter kendali (perintah utex/utk/ublob hanya dari proses utama)
-const OK = /^(parent|out|rect|src|del|pvw|pgm|trans|tbar|stats|quit|ulay|probe|cam|camtest|camoff|camexp|camlist|kdecoff|ostart|ostop|obr|vt|naud|camaud|avoff|comp|ovl|ftb|ipos|fx|seg|bsize|szoom|card|cardoff|amix|aset|abus|aout|ain|adel|mon|monlist)( [\w.,=@\- ]{0,4000})?$/;
+const OK = /^(parent|out|rect|src|del|pvw|pgm|trans|tbar|stats|quit|ulay|probe|cam|camtest|camoff|camexp|camlist|kdecoff|ostart|ostop|obr|vt|naud|camaud|avoff|comp|ovl|ftb|ipos|fx|seg|bsize|szoom|card|cardoff|amix|aset|abus|aout|ain|adel|mon|monlist|tele)( [\w.,=@\- ]{0,4000})?$/;
 
 // DuplicateHandle (kernel32) lewat koffi: handle NT tekstur lapisan UTC → disalin ke proses klm-engine
 let K = null;

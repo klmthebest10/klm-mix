@@ -1085,8 +1085,16 @@ static const char* kTrNames[] = { "fade", "merge", "wipe", "wipeup", "slide", "s
 static int trType(const std::string& s) { for (int i = 0; i < 16; i++) if (s == kTrNames[i]) return i; return 0; }
 static double g_ftb = 0; // Fade To Black (alpha hitam di atas semuanya)
 
+static bool g_tele = false, g_teleDown = false; static double g_teleAt = 0; // KLM Native M5: Telestrator — coretan di monitor Program
 static LRESULT CALLBACK monProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
   Bus* b = (Bus*)GetWindowLongPtrW(h, GWLP_USERDATA);
+  if (g_tele && b == &g_pgm && b->scW && b->scH) {
+    const double fx = std::max(0.0, std::min(1.0, (short)LOWORD(lp) / (double)b->scW)), fy = std::max(0.0, std::min(1.0, (short)HIWORD(lp) / (double)b->scH));
+    if (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK) { SetCapture(h); g_teleDown = true; g_teleAt = nowMs(); emit("tdown pgm %.4f %.4f", fx, fy); return 0; }
+    if (m == WM_MOUSEMOVE && g_teleDown) { if (nowMs() - g_teleAt >= 8) { g_teleAt = nowMs(); emit("tmove pgm %.4f %.4f", fx, fy); } return 0; }
+    if (m == WM_LBUTTONUP && g_teleDown) { g_teleDown = false; ReleaseCapture(); emit("tup pgm"); return 0; }
+    if (m == WM_SETCURSOR) { SetCursor(LoadCursor(nullptr, IDC_CROSS)); return TRUE; }
+  }
   switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE; // jangan merebut fokus keyboard dari KLM
     case WM_ERASEBKGND: return 1;
@@ -2519,6 +2527,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
   if (c == "mon") { int n = 0, x = 0, y = 0, w = 0, h = 0; std::string a, src; is >> n >> a; if (a == "-") { monSet(n, 0, 0, 0, 0, ""); return; } x = atoi(a.c_str()); is >> y >> w >> h >> src; if (n >= 1 && n <= 8 && src.size() <= 64) monSet(n, x, y, w, h, src); return; }
+  if (c == "tele") { int v = 0; is >> v; g_tele = v != 0; if (!g_tele && g_teleDown) { g_teleDown = false; ReleaseCapture(); } return; }
   if (c == "monlist") { for (auto& kv : g_mons) emit("monis %d %s %ld %ld %ld %ld", kv.first, kv.second->b.id.c_str(), kv.second->b.r.left, kv.second->b.r.top, kv.second->b.r.right - kv.second->b.r.left, kv.second->b.r.bottom - kv.second->b.r.top); emit("monlist end"); return; }
   if (c == "obr") { // obr <id> <kbps> — ubah bitrate video encoder yang sedang berjalan (tanpa menghentikan siaran) → "obr <id> <kbps> <1 berhasil|0 ditolak encoder>"
     std::string id; UINT kb = 0; is >> id >> kb;

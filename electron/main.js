@@ -335,6 +335,39 @@ ipcMain.handle('dialog:folder', async (e, opts) => {
 });
 
 ipcMain.handle('file:read-text', (e, p) => fs.readFileSync(p, 'utf8'));
+// KLM Native M5 — Data Source: ambil CSV / JSON / RSS / Google Sheets dari internet lewat proses utama (tanpa batasan CORS)
+ipcMain.handle('net:get-text', async (e, url) => {
+  const u = String(url || ''); if (!/^https?:\/\//i.test(u)) throw new Error('alamat harus http(s)://');
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await session.defaultSession.fetch(u, { signal: ac.signal, headers: { 'User-Agent': 'KLM-DataSource/1.0' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const b = Buffer.from(await r.arrayBuffer()); if (b.length > 8 * 1024 * 1024) throw new Error('data terlalu besar (> 8 MB)');
+    return { text: b.toString('utf8'), type: r.headers.get('content-type') || '' };
+  } finally { clearTimeout(t); }
+});
+// KLM Native M5 — input PowerPoint: diekspor ke PDF lewat PowerPoint (bila terpasang) atau LibreOffice, lalu ditayangkan seperti PDF
+ipcMain.handle('doc:ppt2pdf', async (e, src) => {
+  const p = String(src || ''); if (!/\.(pptx?|ppsx?|odp)$/i.test(p) || !fs.existsSync(p)) throw new Error('file presentasi tidak ditemukan');
+  const st = fs.statSync(p), dir = path.join(app.getPath('temp'), 'klm-ppt'); fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, require('crypto').createHash('sha1').update(p + '|' + st.mtimeMs + '|' + st.size).digest('hex').slice(0, 16) + '.pdf');
+  if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
+  const run = (exe, args, ms) => new Promise((res) => { try { require('child_process').execFile(exe, args, { windowsHide: true, timeout: ms }, (er, so, se) => res(er ? String(se || er.message).slice(0, 300) : '')); } catch (x) { res(x.message); } });
+  let why = '';
+  if (process.platform === 'win32') {
+    const ps = "$ErrorActionPreference='Stop'; $a = New-Object -ComObject PowerPoint.Application; try { $d = $a.Presentations.Open($env:KLM_IN, $true, $false, $false); $d.SaveAs($env:KLM_OUT, 32); $d.Close() } finally { if ($a.Presentations.Count -eq 0) { $a.Quit() } }";
+    why = await new Promise((res) => { try { require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 180000, env: Object.assign({}, process.env, { KLM_IN: p, KLM_OUT: out }) }, (er, so, se) => res(er ? String(se || er.message).slice(0, 300) : '')); } catch (x) { res(x.message); } });
+    if (fs.existsSync(out)) return out;
+  }
+  const lo = [process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'LibreOffice', 'program', 'soffice.exe'), process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'LibreOffice', 'program', 'soffice.exe'), '/usr/bin/soffice', '/usr/bin/libreoffice'].filter((x) => x && fs.existsSync(x))[0];
+  if (lo) {
+    const why2 = await run(lo, ['--headless', '--convert-to', 'pdf', '--outdir', dir, p], 180000);
+    const conv = path.join(dir, path.basename(p).replace(/\.[^.]+$/, '') + '.pdf');
+    if (fs.existsSync(conv)) { fs.renameSync(conv, out); return out; }
+    why = why2 || why;
+  }
+  throw new Error('PowerPoint / LibreOffice tidak ditemukan di PC ini — simpan presentasi sebagai PDF lalu tambahkan sebagai input PDF' + (why ? ' (' + why.trim().split('\n')[0] + ')' : ''));
+});
 ipcMain.handle('file:write-text', (e, p, txt) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); return true; });
 ipcMain.handle('file:write-binary', (e, p, ab) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.from(ab)); return true; });
 ipcMain.handle('file:exists', (e, p) => fs.existsSync(p));
@@ -1479,6 +1512,22 @@ function smokeTest() {
           if (!g.pgm || !g.pvw || g.why || g.st.length < 2 || !g.st.every((x) => x.ok)) { fail++; log('GAGAL: jembatan universal — input Replay/Call tidak tampil native'); }
           else log('M3: OK — Replay & Call tampil di monitor native, output tetap native');
         } catch (e) { fail++; log('GAGAL M3 jembatan: ' + e.message); }
+        // KLM Native M5: Mix input (Program kedua) & PDF tampil native; Mix fade di mesin
+        try {
+          const pdfF = path.join(out, 'uji-slide.pdf'); fs.writeFileSync(pdfF, Buffer.from('JVBERi0xLjcKJYGBgYEKCjUgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCA1NAo+PgpzdHJlYW0KeJwr5DJUMADConQuA4VyruhYIDsFKgYhk3MJcEEUiDQxNVDI4bIwQGaB6AyuNK5ALgA4DxQjCmVuZHN0cmVhbQplbmRvYmoKCjcgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCA1Nwo+PgpzdHJlYW0KeJwr5DJQMFAwVChKBzLKuaJjgbwULkMFiCiITM4lwAVRINLE1EAhh8vCAJkFojO40rgCuQA4CxQjCmVuZHN0cmVhbQplbmRvYmoKCjggMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL1R5cGUgL09ialN0bQovTiA1Ci9GaXJzdCAyNgovTGVuZ3RoIDMxMwo+PgpzdHJlYW0KeJzVUsFOwzAMvecrfIRT3LRNWzRNGmvLAU1MYwcE4lDaaBpCDeoyafw9L0vZxAFxBVWvie3n2q5fREyKUqaY8oQSSuOcNOm8oMlEyPXHuyG5bDZmJ+TtttvREzhMK3D8+1nIud33jpSYTsU5Y9645s1uREilyJO/GMvBdvvWDDSpq7pmzphZJ4BmViXOOVAACjZiKscdyJIR8GUxczxDrA7QWcjx8SM3HfMrnOBqzykDN8mDfarra1XhG+q3foqpkAvblY0zdFFeKVY6UlywijOlHy/xOwbTOPt/hzv2v7X9jxN+27Nfr1/yYKCBsGW5Mju7H1qs3fNqiwguSJMPdy+vpj2Z1cHd3DtfJzi8b2G6bXNtD9AZ48E0lECc0Nms763z+jtqrneo6K101OEfays7t/UJzVzN1wplbmRzdHJlYW0KZW5kb2JqCgo5IDAgb2JqCjw8Ci9TaXplIDEwCi9Sb290IDIgMCBSCi9JbmZvIDMgMCBSCi9GaWx0ZXIgL0ZsYXRlRGVjb2RlCi9UeXBlIC9YUmVmCi9MZW5ndGggNDMKL1cgWyAxIDIgMiBdCi9JbmRleCBbIDAgMTAgXQo+PgpzdHJlYW0KeJwlyDEWABAQQ8GfUOg4uaO44pKnmWKAKjMgKDg0sf51sUGaDx+4b4kDnQplbmRzdHJlYW0KZW5kb2JqCgpzdGFydHhyZWYKNjg2CiUlRU9G', 'base64'));
+          const m5 = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms));
+            const r = KM.inputs.create('colour', { title: 'R5', opts: { color: '#ff0000' } }), b = KM.inputs.create('colour', { title: 'B5', opts: { color: '#0000ff' } });
+            const m = KM.inputs.create('mix', { title: 'Mix5', opts: { pgm: r.id } }), pd = KM.inputs.create('pdf', { title: 'PDF5', opts: { path: ${JSON.stringify(pdfF)}, url: KM.fileUrl(${JSON.stringify(pdfF)}) } });
+            KM.engine.cut(m.id); KM.engine.setPreview(pd.id); let t = 0; while (t++ < 40 && !(KM.nengine.pgm && KM.nengine.pvw)) await w(250);
+            await w(600); const p1 = await KM.nengine.probe('pgm', 0.5, 0.5), v1 = await KM.nengine.probe('pvw', 0.5, 0.5);
+            await KM.api.exec('MixFade', { Input: m.id, Value: b.id, Duration: 400 }); await w(1500); const p2 = await KM.nengine.probe('pgm', 0.5, 0.5);
+            const o = { pgm: KM.nengine.pgm, pvw: KM.nengine.pvw, why: KM.nengine.why, p1, v1, p2, pages: pd.opts.pages, err: pd.rt.err, live: KM.engine.isLive(b) };
+            [m, r, b, pd].forEach((i) => KM.inputs.remove(i)); return JSON.stringify(o); })()`));
+          log('M5 Mix & PDF native: ' + JSON.stringify(m5));
+          const near = (p, c) => p && c.every((v, i) => Math.abs(p[i] - v) <= 20);
+          if (!m5.pgm || !m5.pvw || !near(m5.p1, [255, 0, 0]) || !near(m5.p2, [0, 0, 255]) || !near(m5.v1, [255, 0, 0]) || m5.pages !== 2 || !m5.live) { fail++; log('GAGAL: M5 Mix input / PDF tidak tampil benar di mesin native'); }
+          else log('M5: OK — Mix (Program kedua) & PDF tampil native, MixFade jalan di mesin');
+        } catch (e) { fail++; log('GAGAL M5: ' + e.message); }
         // KLM Native M4: MultiView di jendela mesin + MultiCorder (rekam ISO) native
         try {
           const m4 = JSON.parse(await js(`(async () => { const b = KM.inputs.create('bars', { title: 'ISO M4' }); await new Promise((x) => setTimeout(x, 1500));

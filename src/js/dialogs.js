@@ -42,11 +42,11 @@
   D.qr = (text) => h('div.qr', { html: window.KMQR ? KMQR.svg(text, { border: 2 }) : '' });
 
   // =================== TAMBAH INPUT ===================
-  const ORDER = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
+  const ORDER0 = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'pdf', 'mix', 'draw', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
   D.addInput = function (preset) {
     const form = h('div', { style: { marginTop: '12px' } });
     let creator = null;
-    const tiles = h('div.tiles', ORDER.map((t) => {
+    const tiles = h('div.tiles', ORDER0.filter((t) => KM.inputTypes[t]).map((t) => {
       const T = KM.inputTypes[t];
       const lock = KM.license && KM.license.locked(t);
       return h('button.tile' + (lock ? '.locked' : ''), { 'data-t': t, onclick: () => pick(t), title: lock ? 'Memerlukan lisensi KLM' : '' }, h('b', T.icon), h('span', T.label), lock ? h('i.lic-lock', '🔒') : null);
@@ -55,7 +55,7 @@
       if (KM.license && KM.license.require(t)) return;
       KM.$$('.tile', tiles).forEach((b) => b.classList.toggle('on', b.dataset.t === t));
       form.innerHTML = '';
-      creator = (FORMS[t] || (() => () => KM.inputs.create(t)))(form);
+      creator = (FORMS[t] || KM.inputTypes[t].addForm || (() => () => KM.inputs.create(t)))(form);
     }
     const m = UI.modal('Tambah Input', h('div', tiles, form), [
       { label: 'Batal' },
@@ -397,7 +397,7 @@
           m && m.duration ? h('div.row', h('label', 'Posisi'), (() => { const r = h('input.grow', { type: 'range', min: 0, max: m.duration, step: 0.1, value: m.currentTime, oninput: () => { m.currentTime = +r.value; } }); return r; })()) : null));
         function show() { const dlg = box.closest('.modal'); if (dlg) dlg.querySelector('.tabs button.on').click(); }
       }
-      const extra = INPUT_EXTRA[inp.type]; if (extra) box.append(extra(inp));
+      const extra = INPUT_EXTRA[inp.type] || KM.inputTypes[inp.type].settings; if (extra) box.append(extra(inp));
       return box;
     },
     posisi(inp) {
@@ -964,7 +964,7 @@
     if (KM.isElectron) { const info = await window.klm.invoke('app:info'); displays = [{ index: 0, label: 'Jendela biasa (dapat dipindah)' }].concat(info.displays.filter((d) => d.index > 0).map((d) => ({ index: d.index, label: 'Layar penuh di ' + d.label }))); }
     let disp = displays[displays.length - 1].index, md = mode || 'program';
     UI.modal('🖥️ Output Eksternal', h('div',
-      row('Konten', sel([['program', 'Program (output utama)'], ['multiview', 'Multiview (preview + program + 8 input)']], md, (v) => { md = v; })),
+      row('Konten', sel([['program', 'Program (output utama)'], ['multiview', 'Multiview (preview + program + 8 input)']].concat(S.inputs.filter((i) => i.type === 'mix').map((i) => ['mix:' + i.id, 'Mix: ' + i.title + ' (Program kedua)'])), md, (v) => { md = v; })),
       row('Tampilkan di', sel(displays.map((d) => [d.index, d.label]), disp, (v) => { disp = +v; })),
       h('p.muted', 'Untuk proyektor/TV/LED: sambungkan sebagai monitor ke-2 (extend). Output juga bisa ditangkap OBS lewat Window Capture.'),
       S.externalOn ? h('button.btn.red', { onclick: () => KM.engine.closeOutputs() }, 'Tutup semua output') : null),

@@ -19,20 +19,20 @@ N17,inti-native,MultiCorder / ISO rekam per input dari mesin,vMix Pro,must,ada (
 N18,inti-native,Rekam multitrack audio (bus terpisah per track) native,OBS,should,ada (JS),tidak,
 N19,inti-native,Mesin pulih sendiri tanpa memutus output (watchdog; output dipegang proses lain bila perlu),KLM,must,sebagian,sebagian,
 N20,inti-native,Tampilan ringan saat mesin native: tidak ada komposit/encode di tampilan,KLM,must,sebagian,sebagian,
-V01,vmix-pro,Mix Input (Program terpisah tambahan; sampai 16) + Flatten Layers,vMix Pro,must,belum,tidak,
+V01,vmix-pro,Mix Input (Program terpisah tambahan; sampai 16) + Flatten Layers,vMix Pro,must,ada,tidak,M5: input Mix + MixCut/MixFade/MixPreview; komposisi mesin; ke monitor lain & MultiCorder
 V02,vmix-pro,Bus audio A–G (7 bus) + Master; routing per input; output bus ke perangkat,vMix Pro,must,sebagian,tidak,sekarang Master/A/B
 V03,vmix-pro,Instant Replay 8 kamera (A/B channel; kecepatan 5–400%; event & highlight),vMix Pro,must,sebagian,tidak,
 V04,vmix-pro,4 output SRT / tujuan live bersamaan,vMix Pro,must,ada,ya,beta.12 satu ffmpeg per tujuan
-V05,vmix-pro,KLM Call 8 tamu dengan mix-minus otomatis,vMix Pro,must,sebagian,tidak,
-V06,vmix-pro,Telestrator (gambar di atas Program),vMix Pro,should,belum,tidak,
-V07,vmix-pro,Data Source (CSV/Excel/Google Sheets/RSS/JSON) mengisi title,vMix,must,belum,tidak,
+V05,vmix-pro,KLM Call 8 tamu dengan mix-minus otomatis,vMix Pro,must,ada,tidak,slot tamu tidak dibatasi; mix-minus per tamu
+V06,vmix-pro,Telestrator (gambar di atas Program),vMix Pro,should,ada,tidak,M5: input Gambar/Telestrator; coret di monitor Program native (tele) & KLM
+V07,vmix-pro,Data Source (CSV/Excel/Google Sheets/RSS/JSON) mengisi title,vMix,must,ada,tidak,M5: CSV/Google Sheets/JSON/RSS/file → field Title; baris maju otomatis; API DataSource*
 V08,vmix-pro,Trigger input (TransitionIn/Out/Completion/OnDuration),vMix,must,ada,—,
 V09,vmix-pro,Scripting (VB.NET di vMix; JS di KLM),vMix Pro,must,ada,—,
 V10,vmix-pro,PTZ fisik & virtual (8 posisi),vMix Pro,must,ada,sebagian,
 V11,vmix-pro,4 overlay channel + preview overlay,vMix,must,ada,ya,
 V12,vmix-pro,GT Title animasi (keyframe; impor PSD) & ticker,vMix 4K/Pro,should,sebagian,sebagian,Title Designer & 16 template
 V13,vmix-pro,Video Delay input,vMix,should,belum,tidak,
-V14,vmix-pro,Input PowerPoint / PDF slide,vMix,should,belum,tidak,
+V14,vmix-pro,Input PowerPoint / PDF slide,vMix,should,ada,tidak,M5: PDF (pdf.js) & PowerPoint via PowerPoint/LibreOffice → PDF; NextItem/PreviousItem/GoToPage
 V15,vmix-pro,Vertical HD 1080×1920 sebagai output kedua,vMix,must,ada,sebagian,
 V16,vmix-pro,Fill & Key keluar (alpha) ke NDI/kartu output,vMix,could,belum,tidak,
 V17,vmix-pro,Tally lampu (web/HP/serial),vMix,should,ada,—,

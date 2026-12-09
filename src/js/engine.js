@@ -354,6 +354,7 @@
     if (!inp || depth > 4 || set.has(inp.id)) return;
     set.add(inp.id);
     inp.layers.forEach((l) => { if (l.on) collectLive(set, KM.getInput(l.inputId), depth + 1); });
+    const t = KM.inputTypes[inp.type]; if (t && t.liveRefs) t.liveRefs(inp).forEach((id) => collectLive(set, KM.getInput(id), depth + 1)); // Mix input: isinya ikut LIVE
   }
   function updateLive() {
     const set = new Set();
@@ -708,6 +709,11 @@
   E.openOutput = function (mode, display) {
     // KLM Native M4: layar penuh di monitor lain → jendela milik mesin native (tetap tayang walau tampilan KLM macet / crash)
     const N = KM.nengine;
+    if (/^mix:/.test(mode)) { // Mix (Program kedua) ke monitor lain: hanya lewat mesin native
+      const mi = KM.getInput(mode.slice(4)), eid = mi && N && N.eidOf ? N.eidOf(mi) : '';
+      if (!(display > 0 && N && N.monUsable && N.monUsable() && eid)) { KM.toast('Mix ke monitor lain butuh mesin native aktif & monitor ke-2 (pilih monitor, bukan jendela)', 'warn', 6000); return; }
+      mode = 'src:' + eid;
+    }
     if (display > 0 && N && N.monUsable && N.monUsable()) {
       N.monOpen(mode, display).then((m) => {
         if (m) { E.extSync(); KM.toast('🖥️ ' + (mode === 'multiview' ? 'Multiview' : 'Program') + ' tampil di monitor ' + (display + 1) + ' — digambar mesin native, tetap tayang walau tampilan KLM macet', 'ok', 5000); }

@@ -70,8 +70,8 @@
     LoopOff: (p) => { KM.inputs.setLoop(need(inp(p, true)), false); return true; },
     SetPosition: (p) => { const i = need(inp(p, true)); if (KM.inputs.pos(i)) KM.inputs.seek(i, num(p.Value, 0) / 1000); else { const m = KM.inputs.media(i); if (m) m.currentTime = num(p.Value, 0) / 1000; } return true; },
     SetRate: (p) => { const i = need(inp(p, true)); i.opts.speed = num(p.Value, 1); const m = KM.inputs.media(i); if (m) m.playbackRate = i.opts.speed; return true; },
-    NextItem: (p) => { const i = need(inp(p, true)); if (i.type === 'list') KM.inputTypes.list.next(i); return true; },
-    PreviousItem: (p) => { const i = need(inp(p, true)); if (i.type === 'list') KM.inputTypes.list.prev(i); return true; },
+    NextItem: (p) => { const i = need(inp(p, true)), t = KM.inputTypes[i.type]; if (t && t.next) t.next(i); return true; }, // daftar putar, PDF/PowerPoint
+    PreviousItem: (p) => { const i = need(inp(p, true)), t = KM.inputTypes[i.type]; if (t && t.prev) t.prev(i); return true; },
 
     // ---- title UTC Acara ----
     SetText: (p) => { const i = need(inp(p)); if (i.type !== 'title') throw new Error('Bukan input title'); KM.titles.setField(i, p.SelectedName != null ? p.SelectedName : (p.SelectedIndex != null ? p.SelectedIndex : 0), p.Value || ''); return true; },
@@ -250,6 +250,8 @@
 
   KM.api = {
     functions: F,
+    /** fungsi tambahan dari modul lain (mis. vmixpro.js) */
+    add(fns) { Object.assign(F, fns); Object.keys(fns).forEach((k) => { lookup[k.toLowerCase()] = fns[k]; }); },
     list: () => Object.keys(F).sort(),
     // fungsi yang memakai durasi transisi (ms) — untuk editor shortcut
     usesDuration: (fn) => /^(Fade|Merge|Wipe|Slide|Fly|Zoom|CrossZoom|Circle|BarnDoor|CubeZoom|Cube|FadeToBlackTransition|Dip|Blur|VerticalWipe|VerticalSlide|Transition[1-4]|VirtualPTZPreset)$/.test(fn) || String(F[fn] || '').includes('p.Duration'),
