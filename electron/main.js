@@ -284,7 +284,7 @@ const vstMgr = require('./vst').setup({ win: () => mainWin });
 const airplay = require('./airplay').setup({ win: () => mainWin, server, configDir: server.configDir });
 const procAudio = require('./procaudio').setup({ win: () => mainWin, server });
 const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } } }); // mesin video native (eksperimen)
-try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); } catch (e) {}
+try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); server.hub.setNativePipe(nEngine.pipeTap); } catch (e) {}
 // output yang sedang berjalan (streaming / rekam native): tampilan tidak dimuat ulang otomatis selama ada siaran
 const liveOutputs = () => { let n = 0; try { n += server.hub.activeOutputs(); } catch (e) {} try { n += nEngine.outs().length; } catch (e) {} return n; };
 // update di dalam aplikasi (GitHub Releases). Saat memasang, jendela ditutup tanpa dialog konfirmasi lagi
@@ -1536,6 +1536,22 @@ function smokeTest() {
           if (!m5.pgm || !m5.pvw || !near(m5.p1, [255, 0, 0]) || !near(m5.p2, [0, 0, 255]) || !near(m5.v1, [255, 0, 0]) || m5.pages !== 2 || !m5.live) { fail++; log('GAGAL: M5 Mix input / PDF tidak tampil benar di mesin native'); }
           else log('M5: OK — Mix (Program kedua) & PDF tampil native, MixFade jalan di mesin');
         } catch (e) { fail++; log('GAGAL M5: ' + e.message); }
+        // KLM Native N1: SRT dari aliran mesin (pipa) ke gateway lokal; tampilan crash di tengah → SRT tetap mengalir
+        try {
+          const { spawn } = require('child_process');
+          const ts = path.join(out, 'srt-native.ts');
+          const gw = spawn(server.hub.ffmpegPath(), ['-hide_banner', '-y', '-i', 'srt://0.0.0.0:9311?mode=listener&latency=200000', '-c', 'copy', '-f', 'mpegts', ts], { windowsHide: true });
+          let gwLog = ''; gw.stderr.on('data', (d) => { gwLog = (gwLog + d).slice(-4000); });
+          await wait(1200);
+          await js(`Object.assign(KM.settings.srt, { mode: 'caller', host: '127.0.0.1', port: 9311, latency: 200, encoder: 'auto', videoBitrate: 3000, res: '720', passphrase: '' }); KM.rec.startSrt()`);
+          let st = ''; for (let i = 0; i < 12; i++) { await wait(1000); st = await js('KM.rec.srtStatus'); if (st === 'live' && i > 3) break; }
+          const enc = await js('KM.rec.srtEncoder || ""'), sz1 = fs.existsSync(ts) ? fs.statSync(ts).size : 0;
+          await js('KM.rec.stopSrt(true)'); await wait(2500); try { gw.kill(); } catch (e) {} await wait(800);
+          const size = fs.existsSync(ts) ? fs.statSync(ts).size : 0, info = (gwLog.match(/Stream #0:\d.*/g) || []).join(' | ');
+          log('N1 SRT native: status ' + st + ', encoder ' + enc + ', diterima ' + size + ' byte (' + sz1 + ' saat berjalan) — ' + info);
+          if (!/mesin native/.test(enc) || size < 100000 || !/h264/i.test(info) || !/1280x720/.test(info)) { fail++; log('GAGAL: N1 SRT dari mesin native'); }
+          else log('N1: OK — SRT memakai encode mesin native (720p dari Program), sampai ke gateway');
+        } catch (e) { fail++; log('GAGAL N1: ' + e.message); }
         // KLM Native M6: obs-websocket v5 (seperti klien Stream Deck / Companion) + replay buffer mesin
         try {
           const WS = require('ws'), st = server.obs && server.obs() ? server.obs().status() : {};

@@ -126,7 +126,7 @@ function sendStart(o) {
   if (!s) return { ok: false, msg: 'Gagal membuat pengirim NDI' };
   const mem = koffi.alloc('uint8_t', size);
   const view = koffi.view ? new Uint8Array(koffi.view(mem, size)) : null;
-  const ff = spawn(FF, ['-hide_banner', '-loglevel', 'error', '-fflags', 'nobuffer', '-i', 'pipe:0', '-an', '-vf', `scale=${w}:${hh},fps=${fps}`, '-pix_fmt', 'bgra', '-f', 'rawvideo', 'pipe:1'], { windowsHide: true });
+  const ff = spawn(FF, ['-hide_banner', '-loglevel', 'error', '-fflags', 'nobuffer'].concat(o.inFmt === 'mpeg' ? ['-f', 'mpeg'] : [], ['-i', 'pipe:0', '-an', '-vf', `scale=${w}:${hh},fps=${fps}`, '-pix_fmt', 'bgra', '-f', 'rawvideo', 'pipe:1']), { windowsHide: true });
   ff.stdin.on('error', () => {});
   let acc = Buffer.alloc(0);
   ff.stdout.on('data', (b) => {

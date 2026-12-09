@@ -67,6 +67,29 @@ function setup({ win, log = () => {} }) {
     else if (a[0] === 'obr' && +a[2] && a[3] === '1') o.vk = +a[2];
   }
   let tsBytes = 0;
+  // ---- KLM Native N1: output lewat pipa bernama (SRT / NDI / kamera virtual) — tiap output aliran MPEG sendiri ----
+  // Kepala aliran (pack + PSM) disimpan; penerima baru (sesi SRT/NDI di hub, termasuk setelah tampilan dimuat ulang)
+  // menerima kepala dulu lalu data langsung. Sambungan pipa putus → disambung lagi selama output masih ada.
+  const pipes = new Map(); // id output → { name, sock, hdr, taps:Set, bytes, alive }
+  function pipeOpen(id, name) {
+    if (!/^\w{1,64}$/.test(id) || !/^\\\\\.\\pipe\\klm-engine-[\w-]+$/.test(name)) return;
+    const p = { name, sock: null, hdr: [], hdrLen: 0, taps: new Set(), bytes: 0, alive: true, tries: 0 };
+    pipes.set(id, p);
+    const connect = () => {
+      if (!p.alive) return;
+      const s = require('net').connect(name); p.sock = s;
+      s.on('connect', () => { p.tries = 0; log('[nengine] pipa ' + id + ' tersambung'); });
+      s.on('data', (b) => {
+        p.bytes += b.length;
+        if (p.hdrLen < 8192) { p.hdr.push(b.subarray(0, 8192 - p.hdrLen)); p.hdrLen += Math.min(b.length, 8192 - p.hdrLen); }
+        for (const f of p.taps) { try { f(b); } catch (e) {} }
+      });
+      s.on('error', () => {});
+      s.on('close', () => { p.sock = null; if (p.alive && ++p.tries < 50) setTimeout(connect, 200); });
+    };
+    setTimeout(connect, 30);
+  }
+  function pipeEnd(id) { const p = pipes.get(id); if (!p) return; p.alive = false; pipes.delete(id); try { p.sock && p.sock.destroy(); } catch (e) {} for (const f of p.taps) { try { f(null); } catch (e) {} } }
   // ---- Fase 3: kamera native → tekstur bersama → mixer (VideoFrame, tanpa salinan CPU) ----
   const sharedTexture = require('electron').sharedTexture;
   const camBuf = new Map(); // "id/gen/slot" → { h (handle di proses ini), buf, w, h }
@@ -221,7 +244,8 @@ function setup({ win, log = () => {} }) {
           if (utcOn) { resendTk(); if (onUtcWant) onUtcWant(); }
           const sm = segModelPath(); if (sm) write('segmodel ' + sm); else log('[nengine] model Latar AI tidak ditemukan — Latar AI memakai jalur biasa');
         }
-        else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel|luterr|obr) /.test(s)) { log('[nengine] ' + s); if (/^(oerr|ostarted|ostopped|obr) /.test(s)) outEv(s); }
+        else if (/^opipe /.test(s)) pipeOpen(s.split(' ')[1], unhex(s.split(' ')[2]));
+        else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel|luterr|obr) /.test(s)) { log('[nengine] ' + s); if (/^(oerr|ostarted|ostopped|obr) /.test(s)) outEv(s); if (/^ostopped /.test(s)) pipeEnd(s.split(' ')[1]); }
         toWin(s);
       }
     });
@@ -357,6 +381,8 @@ function setup({ win, log = () => {} }) {
     utcWants: () => utcOn && !!P && st.state === 'ready', utcPush, utcTk, onUtcWant: (fn) => { onUtcWant = fn; },
     // dipakai hub.js (streaming output native): terima potongan MPEG-TS dari mesin
     tsTap: (fn) => { tsTaps.add(fn); return () => tsTaps.delete(fn); },
+    // KLM Native N1: aliran output pipa (SRT/NDI); fn(null) = output berhenti. Kepala aliran dikirim dulu.
+    pipeTap: (id, fn) => { const p = pipes.get(id); if (!p) return null; if (p.hdrLen) try { fn(Buffer.concat(p.hdr), true); } catch (e) {} p.taps.add(fn); return () => p.taps.delete(fn); },
     extPush, ready: () => !!P && st.state === 'ready', kstats: () => Object.assign({}, kst),
     // output yang sedang berjalan (rekam/streaming) & hentikan output yatim (siaran yang tampilannya tidak kembali)
     outs: () => [...outsM.values()].filter((o) => o.ok && !o.stopping), ostop: (id) => { if (/^\w{1,64}$/.test(String(id)) && outsM.has(id)) { outTrack('ostop ' + id); write('ostop ' + id); } }

@@ -46,7 +46,7 @@ function buildSrtArgs(c) {
   const fps = c.fps || 30, gop = Math.max(1, Math.round(fps * (+c.gop || 1)));
   const vbk = +c.videoBitrate || 6000, abk = +c.audioBitrate || 192;
   const vb = vbk + 'k', ab = abk + 'k';
-  const a = ['-hide_banner', '-loglevel', 'info', '-stats_period', '1', '-fflags', '+genpts+nobuffer', '-flags', 'low_delay', '-thread_queue_size', '1024', '-i', 'pipe:0'];
+  const a = ['-hide_banner', '-loglevel', 'info', '-stats_period', '1', '-fflags', '+genpts+nobuffer', '-flags', 'low_delay', '-thread_queue_size', '1024'].concat(c.inFmt === 'mpeg' ? ['-f', 'mpeg'] : [], ['-i', 'pipe:0']); // inFmt mpeg = aliran mesin native (KLM Native N1)
   const enc = c.encoder || 'x264';
   if (enc === 'copy') a.push('-c:v', 'copy');
   else {

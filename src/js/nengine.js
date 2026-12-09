@@ -953,7 +953,7 @@
   N.outStart = function (kind, o) {
     // id unik per pemuatan tampilan: output lama (rekam/streaming yang tetap berjalan saat tampilan dimuat ulang) tidak bertabrakan
     const id = 'o' + (++oSeq) + 't' + (Date.now() % 46656).toString(36);
-    const st = KM.settings, W = st.width, H = st.height, F = st.fps;
+    const st = KM.settings, W = o.w || st.width, H = o.h || st.height, F = st.fps; // o.w/o.h: output berukuran lain (mis. SRT 720p) — mesin menskalakan dari Program
     const hx = o.path ? hexStr(o.path) : '-';
     const x = { id, kind, err: '', frames: 0, bus: o.bus || 'M', vk: Math.round(o.vk || 6000), iso: o.src || '', isoInp: o.inputId || '' };
     outs.set(id, x);

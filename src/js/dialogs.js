@@ -715,6 +715,7 @@
             chk('Mic ikut ditangkap mesin (bila mixer audio native aktif; mic dengan peredam gema tetap lewat KLM)', st.nativeMic !== false, (v) => { st.nativeMic = !!v; KM.saveSettings(); }),
             chk('Monitor luar (layar penuh di monitor ke-2) digambar mesin — tetap tayang walau tampilan macet', st.nativeMon !== false, (v) => { st.nativeMon = !!v; KM.saveSettings(); }),
             chk('Jembatan native: KLM Call, Mirroring, Replay, UTC di Program dikirim ke mesin (rekam & live selalu lewat mesin)', st.nativeBridge !== false, (v) => { st.nativeBridge = !!v; KM.saveSettings(); }),
+            chk('SRT, NDI & kamera virtual memakai encode mesin native (tetap jalan walau tampilan macet)', st.nativeNetOut !== false, (v) => { st.nativeNetOut = !!v; KM.saveSettings(); }),
             h('div.row', h('label', { title: 'Penyelarasan suara & gambar untuk rekam / streaming. Positif = suara ditunda (suara lebih cepat dari gambar). Negatif = gambar ditunda (suara terlambat) — khusus output native.' }, 'Penyelarasan suara–gambar output: '),
               h('input', { type: 'range', min: -1000, max: 1000, step: 10, value: +st.avOffset || 0, oninput: (e) => { st.avOffset = +e.target.value; e.target.nextSibling.textContent = (st.avOffset > 0 ? '+' : '') + st.avOffset + ' ms'; }, onchange: () => { KM.saveSettings(); if (KM.audio && KM.audio.setOutDelay) KM.audio.setOutDelay(Math.max(0, +st.avOffset || 0)); } }),
               h('span', ((+st.avOffset || 0) > 0 ? '+' : '') + (+st.avOffset || 0) + ' ms')),
