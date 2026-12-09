@@ -1552,6 +1552,26 @@ function smokeTest() {
           if (!/mesin native/.test(enc) || size < 800000 || !/h264/i.test(info) || !/1280x720/.test(info) || st !== 'live') { fail++; log('GAGAL: N1 SRT dari mesin native (harus mengalir ±2 Mbps & berstatus live)'); }
           else log('N1: OK — SRT memakai encode mesin native (720p dari Program), sampai ke gateway');
         } catch (e) { fail++; log('GAGAL N1: ' + e.message); }
+        // KLM Native N2: ffmpeg baru — live HEVC (Enhanced RTMP/FLV) dari aliran mesin, info AV1/WHIP
+        try {
+          const enc = JSON.parse(await js('KM.rec.detectEncoders().then((e) => JSON.stringify(e))'));
+          log('N2 ffmpeg ' + enc.version + ' • HEVC ' + (enc.hevc || '-') + ' • AV1 ' + (enc.av1 || '-') + ' • WHIP ' + (enc.whip ? 'ada' : 'tidak'));
+          if (!enc.hevc) log('N2: lewati uji HEVC (tidak ada encoder HEVC di PC uji)');
+          else {
+            const flvH = path.join(out, 'native-hevc.flv'); try { fs.unlinkSync(flvH); } catch (e) {}
+            const r = await js(`new Promise(async (res) => {
+              const ws = new WebSocket('ws://' + location.host + '/hub/out'); ws.binaryType = 'arraybuffer'; window.__hws = ws;
+              ws.onopen = () => ws.send(JSON.stringify({ kind: 'stream', native: true, cfg: { encoder: 'copy', inputFormat: 'mpeg', vcodecEnc: ${JSON.stringify(enc.hevc)}, videoBitrate: 2500, audioBitrate: 128, fps: KM.settings.fps, destinations: [{ enabled: true, url: ${JSON.stringify(flvH)} }] } }));
+              ws.onmessage = async (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'started') { try { const x = await KM.nengine.outStart('ts', { vk: 4000, ak: 128, cbr: true }); window.__hts = x.id; ws.send(JSON.stringify({ kind: 'bind', out: x.id })); res('ok'); } catch (er) { res('gagal ' + er.message); } } else if (m.t === 'error') res('error ' + m.msg); };
+              setTimeout(() => res('waktu habis'), 8000); })`);
+            await wait(7000);
+            await js('(async () => { if (window.__hts) await KM.nengine.outStop(window.__hts); setTimeout(() => { try { window.__hws.send(JSON.stringify({ kind: "stop", why: "uji selesai" })); } catch (e) {} window.__hws.close(); }, 1500); return 1; })()');
+            await wait(4000);
+            const ph = fs.existsSync(flvH) ? await new Promise((res) => { let o = ''; const q = require('child_process').spawn(server.hub.ffmpegPath(), ['-hide_banner', '-i', flvH], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', () => res({ code: 0, info: (o.match(/Stream #0:\d.*/g) || []).join(' | ') })); }) : { code: -1, info: 'tidak ada file' };
+            log('N2 live HEVC (' + r + '): ' + (fs.existsSync(flvH) ? fs.statSync(flvH).size : 0) + ' byte — ' + ph.info);
+            if (!/hevc/i.test(ph.info)) { fail++; log('GAGAL: N2 live HEVC tidak menghasilkan HEVC di FLV'); } else log('N2: OK — live HEVC (Enhanced RTMP/FLV) dari aliran mesin');
+          }
+        } catch (e) { fail++; log('GAGAL N2: ' + e.message); }
         // KLM Native M6: obs-websocket v5 (seperti klien Stream Deck / Companion) + replay buffer mesin
         try {
           const WS = require('ws'), st = server.obs && server.obs() ? server.obs().status() : {};

@@ -2284,20 +2284,33 @@ struct RBuf { std::mutex mx; std::deque<std::pair<double, std::vector<uint8_t>>>
 static std::shared_ptr<RBuf> g_rb;
 static const char* RB_ID = "rbuf";
 static void rbStop() { if (g_out.count(RB_ID)) oStop(RB_ID); g_rb.reset(); emit("rbis 0 0"); }
-static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
-  if (g_rb) rbStop();
-  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(5.0, std::min(600.0, secs));
+static std::function<void(const char*, ULONG)> ringSink(const std::shared_ptr<RBuf>& rb) {
   std::weak_ptr<RBuf> wk = rb;
-  auto sink = [wk](const char* p, ULONG n) {
+  return [wk](const char* p, ULONG n) {
     auto r = wk.lock(); if (!r || !n) return; const double t = nowMs();
     std::lock_guard<std::mutex> l(r->mx);
     if (r->hdr.size() < 8192) r->hdr.insert(r->hdr.end(), (const uint8_t*)p, (const uint8_t*)p + std::min<size_t>(n, 8192 - r->hdr.size())); // kepala aliran (pack + system header + PSM)
     r->q.emplace_back(t, std::vector<uint8_t>(p, p + n)); r->bytes += n;
     while (!r->q.empty() && (r->q.front().first < t - (r->secs + 4) * 1000 || r->bytes > 600u * 1024 * 1024)) { r->bytes -= r->q.front().second.size(); r->q.pop_front(); }
   };
+}
+static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
+  if (g_rb) rbStop();
+  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(5.0, std::min(600.0, secs));
   g_rb = rb;
-  if (!oStart(RB_ID, true, W, H, F, vk, ak, false, "", INVALID_HANDLE_VALUE, "", false, sink)) { g_rb.reset(); emit("rberr encoder replay buffer tidak bisa dimulai"); return; }
+  if (!oStart(RB_ID, true, W, H, F, vk, ak, false, "", INVALID_HANDLE_VALUE, "", false, ringSink(rb))) { g_rb.reset(); emit("rberr encoder replay buffer tidak bisa dimulai"); return; }
   emit("rbis 1 %.0f", rb->secs);
+}
+// ---- KLM Native N3: replay multi-kamera — tiap kamera / Program dienkode terus ke penyangga memori sendiri ("rr<id>");
+// tandai event = potong N detik terakhir semua sudut ke file → diputar (slow-motion, ganti sudut) seperti file video biasa
+static std::map<std::string, std::shared_ptr<RBuf>> g_rings;
+static void ringStop(const std::string& id) { const std::string o = "rr" + id; if (g_out.count(o)) oStop(o); g_rings.erase(id); emit("rris %s 0", id.c_str()); }
+static void ringStart(const std::string& id, const std::string& src, UINT W, UINT H, UINT F, UINT vk, double secs) {
+  if (g_rings.count(id)) ringStop(id);
+  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(3.0, std::min(300.0, secs));
+  g_rings[id] = rb;
+  if (!oStart("rr" + id, true, W, H, F, vk, 128, false, "", INVALID_HANDLE_VALUE, src == "@pgm" ? "" : src, false, ringSink(rb))) { g_rings.erase(id); emit("rrerr %s encoder sudut replay tidak bisa dimulai", id.c_str()); return; }
+  emit("rris %s 1 %.0f", id.c_str(), rb->secs);
 }
 /** potongan TS → mulai dari PAT terakhir sebelum frame kunci video pertama; -1 bila tidak ada frame kunci */
 static std::string g_rbDiag;
@@ -2339,18 +2352,19 @@ static long long rbCutPS(const std::vector<uint8_t>& b, const std::vector<uint8_
   }
   return -1;
 }
-static void rbSave(const std::string& path) {
-  auto rb = g_rb; if (!rb) { emit("rberr replay buffer belum aktif"); return; }
+static void ringSave(std::shared_ptr<RBuf> rb, const std::string& path, double secs, const std::string& tag, const std::string& rid) {
+#define RB_ERR(...) do { char m_[300]; snprintf(m_, sizeof m_, __VA_ARGS__); if (rid.empty()) emit("%serr %s", tag.c_str(), m_); else emit("%serr %s %s", tag.c_str(), rid.c_str(), m_); } while (0)
+  if (!rb) { RB_ERR("replay buffer belum aktif"); return; }
   std::vector<uint8_t> all; double t0 = 0, t1 = 0;
-  { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - rb->secs * 1000;
+  { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - std::min(secs, rb->secs) * 1000;
     for (auto& c : rb->q) { if (c.first < cut && &c != &rb->q.back()) continue; if (!t0) t0 = c.first; t1 = c.first; all.insert(all.end(), c.second.begin(), c.second.end()); } }
   std::vector<uint8_t> pre, hdr; { std::lock_guard<std::mutex> l(rb->mx); hdr = rb->hdr; }
   const bool ps = hdr.size() > 4 && hdr[0] == 0 && hdr[1] == 0 && hdr[2] == 1 && hdr[3] == 0xBA;
   const long long st = ps ? rbCutPS(all, hdr, pre) : rbCut(all, pre);
-  if (st < 0) { emit("rberr belum ada frame kunci di penyangga (tunggu 2 detik) [%s]", g_rbDiag.c_str()); return; }
+  if (st < 0) { RB_ERR("belum ada frame kunci di penyangga (tunggu 2 detik) [%s]", g_rbDiag.c_str()); return; }
   std::wstring wp = widen(path); for (size_t i = 3; i < wp.size(); i++) if (wp[i] == L'\\' || wp[i] == L'/') CreateDirectoryW(wp.substr(0, i).c_str(), nullptr);
   HANDLE f = CreateFileW(wp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (f == INVALID_HANDLE_VALUE) { emit("rberr tidak bisa menulis file (%lu)", GetLastError()); return; }
+  if (f == INVALID_HANDLE_VALUE) { RB_ERR("tidak bisa menulis file (%lu)", GetLastError()); return; }
   DWORD w = 0; bool ok = true;
   if (!pre.empty()) ok = WriteFile(f, pre.data(), (DWORD)pre.size(), &w, nullptr) != 0;
   // TS: paket 188 byte standar (tanpa cap waktu M2TS); PS: apa adanya mulai pack header
@@ -2360,9 +2374,12 @@ static void rbSave(const std::string& path) {
   const size_t n = outb.size();
   if (ok) ok = WriteFile(f, outb.data(), (DWORD)n, &w, nullptr) != 0;
   CloseHandle(f);
-  if (!ok) { emit("rberr menulis file gagal"); return; }
-  emit("rbsaved %s %.1f %zu", hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
+  if (!ok) { RB_ERR("menulis file gagal"); return; }
+  if (rid.empty()) emit("%ssaved %s %.1f %zu", tag.c_str(), hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
+  else emit("%ssaved %s %s %.1f %zu", tag.c_str(), rid.c_str(), hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
+#undef RB_ERR
 }
+static void rbSave(const std::string& path) { ringSave(g_rb, path, g_rb ? g_rb->secs : 0, "rb", ""); }
 #include "klm-audio.inl"
 
 static void camCommand(const std::string& c, std::istringstream& is) {
@@ -2688,6 +2705,12 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     return;
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
+  if (c == "rring") { // rring <id> <sumber|@pgm> <W> <H> <fps> <kbps> <detik> | rring <id> stop | rring <id> save <detik> <hexPath>
+    std::string id, a; is >> id >> a; if (id.empty() || id.size() > 24) return;
+    if (a == "stop") { ringStop(id); return; }
+    if (a == "save") { double sec = 8; std::string hp; is >> sec >> hp; auto it = g_rings.find(id); ringSave(it == g_rings.end() ? nullptr : it->second, unhex(hp), sec, "rr", id); return; }
+    UINT w = 0, h = 0, f = 0, vk = 0; double sec = 20; is >> w >> h >> f >> vk >> sec; ringStart(id, a, w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 8000, sec); return;
+  }
   if (c == "rbuf") { std::string a; is >> a; if (a == "stop") { rbStop(); return; } if (a == "stat") { emit("rbis %d %.0f", g_rb ? 1 : 0, g_rb ? g_rb->secs : 0.0); return; }
     if (a == "save") { std::string h; is >> h; rbSave(unhex(h)); return; }
     UINT w = (UINT)atoi(a.c_str()), hh = 0, f = 0, vk = 0, ak = 0; double sec = 30; is >> hh >> f >> vk >> ak >> sec; /* rbuf <W> <H> <fps> <kbps> <akbps> <detik> */ rbStart(w ? w : g_W, hh ? hh : g_H, f ? f : g_fps, vk ? vk : 8000, ak ? ak : 160, sec); return; }
@@ -3248,6 +3271,24 @@ static int selftest(bool warp) {
         command("rbuf stop"); emit("  %s replay buffer berhenti", g_rb || g_out.count("rbuf") ? "GAGAL" : "OK "); if (g_rb || g_out.count("rbuf")) ok = 0;
       }
       DeleteFileW(rbf.c_str());
+    }
+    { // KLM Native N3: replay multi-kamera — dua sudut (Program & satu input) direkam ke memori, lalu dipotong ke file
+      command("src rrA colour 0 200 0 0 0 0 0");
+      command("rring p @pgm 640 360 30 2000 5"); command("rring k rrA 640 360 30 2000 5");
+      if (!g_rings.count("p") || !g_rings.count("k")) { emit("  GAGAL replay multi-kamera tidak mulai"); ok = 0; }
+      else {
+        realtime(80);
+        for (const char* r : { "p", "k" }) {
+          const std::wstring f = mp4 + L".rr-" + widen(r) + L".mpg"; DeleteFileW(f.c_str());
+          command((std::string("rring ") + r + " save 4 " + hexOf(narrow(f.c_str()))).c_str());
+          WIN32_FILE_ATTRIBUTE_DATA fa{}; const bool ex = GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &fa) && fa.nFileSizeLow > 5000;
+          emit("  %s sudut replay %s tersimpan: %lu KB", ex ? "OK " : "GAGAL", r, fa.nFileSizeLow / 1024); if (!ex) ok = 0; else verify(f, "sudut replay", 20);
+          DeleteFileW(f.c_str());
+        }
+        command("rring p stop"); command("rring k stop");
+        emit("  %s replay multi-kamera berhenti", g_rings.empty() && !g_out.count("rrp") && !g_out.count("rrk") ? "OK " : "GAGAL"); if (!g_rings.empty()) ok = 0;
+      }
+      command("del rrA");
     }
     { // KLM Native N1: output lewat pipa bernama (SRT / NDI) — dua kali tersambung, tiap kali mulai dari kepala + frame kunci; ukuran 320x180 (skala dari Program)
       command("ostart o5 pipe 320 180 30 1500 128 0 -");
