@@ -42,7 +42,7 @@
   D.qr = (text) => h('div.qr', { html: window.KMQR ? KMQR.svg(text, { border: 2 }) : '' });
 
   // =================== TAMBAH INPUT ===================
-  const ORDER0 = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'pdf', 'mix', 'draw', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
+  const ORDER0 = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'pdf', 'mix', 'delay', 'draw', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
   D.addInput = function (preset) {
     const form = h('div', { style: { marginTop: '12px' } });
     let creator = null;

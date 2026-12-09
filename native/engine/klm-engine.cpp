@@ -1201,7 +1201,16 @@ struct SrcView { ComPtr<ID3D11ShaderResourceView> srv; UINT w = 0, h = 0; bool o
 struct Rc { double x = 0, y = 0, w = 0, h = 0; };
 struct Mask { bool on = false; Rc r; double rad = 0; };
 static bool ulSrv(const std::string& id, SrcView& v); // tekstur bersama dari KLM (didefinisikan di bagian UTC)
+// ---- KLM Native N3: Video Delay — sumber lain ditunda N detik (penyangga tekstur GPU). Anggaran memori ±512 MB: resolusi
+// & jarak simpan menyesuaikan lama tunda (mis. 1080p sampai ±2 dtk penuh, tunda panjang disimpan lebih kecil / lebih jarang).
+struct Delay {
+  std::string src; double ms = 2000; UINT w = 0, h = 0, cap = 0; double gapMs = 0, lastAt = 0;
+  std::vector<ComPtr<ID3D11Texture2D>> tex; std::vector<ComPtr<ID3D11ShaderResourceView>> srv; std::vector<double> at; UINT head = 0, n = 0;
+  std::unique_ptr<struct Bus> bus; int show = -1;
+};
+static std::map<std::string, std::unique_ptr<Delay>> g_delays;
 static bool getSrv(const std::string& id, SrcView& v) {
+  { auto d = g_delays.find(id); if (d != g_delays.end()) { const Delay& D = *d->second; if (D.show < 0 || !D.srv[D.show]) return false; v.srv = D.srv[D.show].Get(); v.w = D.w; v.h = D.h; v.opaque = true; return true; } }
   if (id.size() == 4 && id[0] == '@') { // KLM Native M4: monitor Program / Preview sebagai sumber (MultiView, monitor luar)
     Bus& b = id == "@pgm" ? g_pgm : g_pvw; if ((id != "@pgm" && id != "@pvw") || !b.rtSrv || !b.rt) return false;
     D3D11_TEXTURE2D_DESC d{}; b.rt->GetDesc(&d); v.srv = b.rtSrv; v.w = d.Width; v.h = d.Height; v.opaque = true; return true;
@@ -2200,6 +2209,41 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
   return true;
 }
 static void compose(Bus& b, bool program);
+static void delayTick(double now) {
+  for (auto& kv : g_delays) {
+    Delay& D = *kv.second;
+    if (!D.bus) { D.bus = std::make_unique<Bus>(); D.bus->name = "dly"; D.bus->cw = D.w; D.bus->ch = D.h; }
+    D.bus->id = D.src;
+    if (now - D.lastAt >= D.gapMs - 1) {
+      D.lastAt = now; compose(*D.bus, false);
+      if (D.bus->rt) {
+        auto& t = D.tex[D.head];
+        if (!t) { D3D11_TEXTURE2D_DESC d{}; D.bus->rt->GetDesc(&d); d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.MiscFlags = 0; d.CPUAccessFlags = 0; d.Usage = D3D11_USAGE_DEFAULT;
+          if (SUCCEEDED(g_dev->CreateTexture2D(&d, nullptr, &t))) g_dev->CreateShaderResourceView(t.Get(), nullptr, &D.srv[D.head]); }
+        if (t) { g_ctx->CopyResource(t.Get(), D.bus->rt.Get()); D.at[D.head] = now; D.head = (D.head + 1) % D.cap; if (D.n < D.cap) D.n++; }
+      }
+    }
+    // tampilkan frame tersimpan terakhir yang usianya ≥ lama tunda (belum cukup lama → hitam)
+    int best = -1; double bt = -1;
+    for (UINT i = 0; i < D.n; i++) if (D.at[i] <= now - D.ms && D.at[i] > bt) { bt = D.at[i]; best = (int)i; }
+    D.show = best;
+  }
+}
+static void delaySet(const std::string& id, const std::string& src, double ms) {
+  ms = std::max(100.0, std::min(120000.0, ms));
+  auto it = g_delays.find(id);
+  if (it != g_delays.end() && it->second->src == src && std::fabs(it->second->ms - ms) < 1) return;
+  auto D = std::make_unique<Delay>(); D->src = src; D->ms = ms;
+  const double budget = 512.0 * 1024 * 1024, fps = g_fps ? g_fps : 30;
+  UINT w = g_W, h = g_H; double frames = ms / 1000.0 * fps + 2;
+  while ((double)w * h * 4 * frames > budget && w > 640) { w = (UINT)(w * 0.75) & ~1u; h = (UINT)(h * 0.75) & ~1u; }
+  D->w = std::max(64u, w); D->h = std::max(36u, h);
+  D->cap = (UINT)std::max(4.0, std::min(frames, budget / ((double)D->w * D->h * 4)));
+  D->gapMs = std::max(1000.0 / fps, ms / std::max(1.0, D->cap - 2.0)); // tunda panjang: simpan lebih jarang
+  D->tex.resize(D->cap); D->srv.resize(D->cap); D->at.assign(D->cap, -1e18);
+  emit("srcok %s %u %u", id.c_str(), D->w, D->h); emit("dlyinfo %s %u %u %u %.0f", id.c_str(), D->w, D->h, D->cap, D->gapMs);
+  g_delays[id] = std::move(D);
+}
 // output ISO: input digambar sendiri (pas ukuran output), tidak bergantung pada Program
 static void isoCompose() { for (auto& kv : g_out) if (kv.second->iso) compose(*kv.second->iso, false); }
 static void oVideo(double now) {
@@ -2786,10 +2830,11 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
       if (!openWin(*s, id, (HWND)(uintptr_t)hv)) return;
     } else if (kind == "video" || kind == "live") {
       std::string ph; is >> ph; vOpen(id, unhex(ph), kind == "live"); return; // ditampilkan lewat jalur kamera (tekstur dekoder)
+    } else if (kind == "delay") { std::string src; double ms = 2000; is >> src >> ms; if (src.empty() || src == id) return; delaySet(id, src, ms); return; }
     } else { emit("srcerr %s jenis tidak didukung", id.c_str()); return; }
     g_src[id] = std::move(s);
   } else if (c == "del") {
-    std::string id; is >> id; g_src.erase(id); vClose(id); g_comp.erase(id);
+    std::string id; is >> id; g_src.erase(id); vClose(id); g_comp.erase(id); g_delays.erase(id);
   } else if (c == "srcimg") { // gambar yang sudah dirender KLM (RGBA lurus) → BGRA
     std::string id; UINT w = 0, h = 0; size_t n = 0; is >> id >> w >> h >> n;
     if (id.empty() || id.size() > 64 || !w || !h || w > 8192 || h > 8192 || data.size() < (size_t)w * h * 4) return;
@@ -2953,6 +2998,7 @@ static void frame(double now) {
   if (g_pgm.want || !g_parent || !g_out.empty() || !g_mons.empty()) compose(g_pgm, true);
   if (g_pvw.want || !g_parent || !g_mons.empty()) compose(g_pvw, false); // monitor luar / MultiView memakai @pvw
   isoCompose();
+  delayTick(now);
   for (auto it = g_mons.begin(); it != g_mons.end();) { // jendela ditutup pengguna (Alt+F4) → lepas
     Bus& b = it->second->b; if (!IsWindow(b.hwnd)) { emit("monoff %d", it->first); it = g_mons.erase(it); continue; }
     compose(b, false); ++it;
@@ -3406,6 +3452,16 @@ static int selftest(bool warp) {
         { const float r = g_amix.bus[0].pk[0]; emit("  %s sumber remote tidak dicampur ganda: Master %.3f", r < 0.05f ? "OK " : "GAGAL", r); if (r >= 0.05f) ok = 0; }
         { std::lock_guard<std::mutex> l(g_qMx); g_q.clear(); }
         command("amix 0"); command("adel tA"); command("adel tB");
+      }
+      // ---- KLM Native N3: Video Delay — merah, lalu biru; keluaran tertunda ±600 ms
+      {
+        auto runFor = [&](double ms) { const double e = nowMs() + ms; while (nowMs() < e) { pump(); frame(nowMs()); Sleep(10); } g_ctx->Flush(); };
+        command("src dA colour 255 0 0 0 0 0 0"); command("src dly delay dA 600"); command("pgm dly");
+        runFor(250); chk(g_pgm, g_W / 2, g_H / 2, 0, 0, 0, 3, "Video Delay: belum cukup lama → hitam");
+        runFor(600); chk(g_pgm, g_W / 2, g_H / 2, 255, 0, 0, 3, "Video Delay: sumber merah muncul setelah ±600 ms");
+        command("src dA colour 0 0 255 0 0 0 0"); runFor(250); chk(g_pgm, g_W / 2, g_H / 2, 255, 0, 0, 3, "Video Delay: ganti biru belum terlihat (masih tertunda)");
+        runFor(600); chk(g_pgm, g_W / 2, g_H / 2, 0, 0, 255, 3, "Video Delay: biru muncul setelah ±600 ms");
+        command("pgm -"); command("del dly"); command("del dA");
       }
       // ---- KLM Native M4: monitor luar (jendela mesin) + MultiView (@pvw / @pgm di dalam komposisi)
       {
