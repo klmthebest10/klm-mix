@@ -143,6 +143,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.3 — KLMCAM & Call di proses terpisah
+Versi uji (beta, PC):
+- **KLMCAM dan KLM Call kini ditangani proses terpisah.** Kalau tampilan KLM dimuat ulang atau crash, HP kamera dan tamu Call tetap tersambung. Gambar dan suaranya tetap tayang di Program, rekaman, dan siaran (lewat mesin native). Setelah tampilan pulih, kamera langsung dipakai lagi tanpa menyambung ulang.
+- Talkback ke operator kamera dan return feed (Program + mix-minus) ke tamu Call tetap jalan.
+- Butuh mesin native aktif. Kamera yang tersambung sebelum mesin siap dipindahkan otomatis saat tidak sedang tayang. HP lewat internet (NetLink) tetap ditangani tampilan KLM.
+- Bisa dimatikan di Pengaturan → Performa ("KLMCAM & KLM Call di proses terpisah"). Saat dimatikan, kamera diambil alih tampilan KLM (menyambung ulang sekali).
+
 ### Baru di v1.22.0-beta.2 — KLM Native lanjutan
 Versi uji (beta, PC). Semua fitur baru memakai mesin native (Pengaturan → Performa → KLM Native) dan bisa dimatikan:
 - **SRT, NDI, dan kamera virtual memakai encode mesin native**, jadi tetap mengalir walau tampilan KLM macet. Bisa dimatikan di Pengaturan → Performa ("SRT, NDI & kamera virtual memakai encode mesin native").

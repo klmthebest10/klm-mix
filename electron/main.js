@@ -40,6 +40,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 let mainWin = null;
 let utcOsr = null;
+let camHost = null; // KLM N6: proses kamera terpisah
 let netInfo = { ports: {}, ips: [] };
 const writers = new Map();
 let writerSeq = 1;
@@ -656,6 +657,7 @@ app.whenReady().then(async () => {
   T.server = Date.now() - T0;
   await Promise.race([netProxy.ready, new Promise((r) => setTimeout(r, 2000))]); // biasanya <0,1 dtk (baca registry)
   T.proxy = Date.now() - T0;
+  camHost = require('./camhost').setup({ server, nEngine, mainWin: () => mainWin, port: () => netInfo.ports.http, log: (m) => { try { console.log(m); if (global.__smokeLog) global.__smokeLog(m); } catch (e) {} } });
   utcOsr = setupUtcOsr({ native: nEngine, logDir: process.env.KLM_CONFIG_DIR, port: () => netInfo.ports.http, scorePort: () => { const sc = server.score(); return sc ? sc.port() : 0; } });
   if (mainWin && !mainWin.isDestroyed()) mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/`).catch((e) => console.warn('loadURL', e.message));
   T.window2 = Date.now() - T0;
@@ -673,6 +675,7 @@ let quitting = false;
 function hardQuit(why) {
   if (quitting) return; quitting = true;
   if (process.env.KLM_SMOKE) { try { fs.appendFileSync(path.join(process.env.KLM_SMOKE, 'smoke.log'), new Date().toISOString() + ' hardQuit ' + why + '\n'); } catch (e) {} }
+  try { if (camHost) camHost.destroy(); } catch (e) {}
   for (const w of browsers.values()) { try { w.destroy(); } catch (e) {} }
   try { vstMgr.shutdown(); } catch (e) {}
   try { airplay.shutdown(); } catch (e) {}
@@ -1616,6 +1619,64 @@ function smokeTest() {
           if (!m4.mv.ok || m4.mv.n !== 1 || !m4.mv.ext || !m4.mv.closed || !m4.nat || dur < 2.5) { fail++; log('GAGAL: M4 monitor/MultiView mesin atau MultiCorder native'); }
           else log('M4: OK — MultiView tampil di jendela mesin, MultiCorder merekam input lewat mesin native');
         } catch (e) { fail++; log('GAGAL M4: ' + e.message); }
+        // KLM N6: KLMCAM di proses terpisah — HP (tiruan) tetap tersambung & frame tetap sampai ke mesin saat tampilan crash
+        let ph = null;
+        try {
+          const jsW = (c, ms) => Promise.race([js(c), wait(ms || 3000).then(() => { throw new Error('timeout'); })]);
+          await js(`(() => { KM.settings.camProcess = true; KM.link.hostEnsure(); return 1; })()`);
+          let hs = null; for (let i = 0; i < 30; i++) { await wait(500); hs = camHost ? camHost.status() : null; if (hs && hs.connected) break; }
+          const iid = JSON.parse(await js(`(() => { const i = KM.inputs.create('klmcam', { title: 'KLMCAM N6', opts: { slot: 7, quality: '720p30' } }); KM.engine.cut(i.id); return JSON.stringify(i.id); })()`));
+          ph = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+          await ph.loadURL('about:blank');
+          await ph.webContents.executeJavaScript(`(() => { const P = window.__ph = { starts: 0, gone: 0, state: '', pc: null };
+            const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; const g = cv.getContext('2d');
+            setInterval(() => { g.fillStyle = 'rgb(224,96,32)'; g.fillRect(0, 0, 640, 360); g.fillStyle = '#fff'; g.fillRect((Date.now() / 5) % 600, 20, 40, 40); }, 33);
+            const vs = cv.captureStream(30), ac = new AudioContext(), o = ac.createOscillator(), d = ac.createMediaStreamDestination(); o.frequency.value = 440; o.connect(d); o.start();
+            const ws = new WebSocket('ws://127.0.0.1:${netInfo.ports.http}/ws'), send = (m) => ws.send(JSON.stringify(m));
+            ws.onopen = () => send({ t: 'hello', role: 'camera', name: 'HP uji N6', slot: 7, meta: {} });
+            ws.onmessage = async (e) => { const m = JSON.parse(e.data);
+              if (m.t === 'mixer-gone') { P.gone++; if (P.pc) { P.pc.close(); P.pc = null; P.state = 'closed'; } }
+              if (m.t === 'cam-start') { P.starts++; if (P.pc) P.pc.close(); const pc = P.pc = new RTCPeerConnection({ iceServers: [] });
+                pc.addTransceiver(vs.getVideoTracks()[0], { direction: 'sendonly' }); pc.addTransceiver(d.stream.getAudioTracks()[0], { direction: 'sendonly' }); pc.addTransceiver('audio', { direction: 'recvonly' });
+                pc.onicecandidate = (x) => { if (x.candidate) send({ t: 'signal', data: { ice: x.candidate } }); };
+                pc.onconnectionstatechange = () => { if (P.pc === pc) P.state = pc.connectionState; };
+                const of = await pc.createOffer(); await pc.setLocalDescription(of); send({ t: 'signal', data: { sdp: pc.localDescription } }); }
+              if (m.t === 'signal' && P.pc) { try { if (m.data.sdp) await P.pc.setRemoteDescription(m.data.sdp); else if (m.data.ice) await P.pc.addIceCandidate(m.data.ice); } catch (x) {} }
+            }; return 1; })()`);
+          const phSt = () => ph.webContents.executeJavaScript('JSON.stringify({ starts: __ph.starts, gone: __ph.gone, state: __ph.state })').then(JSON.parse);
+          const rSt = () => jsW(`(() => { const i = KM.getInput(${JSON.stringify(iid)}); if (!i) return JSON.stringify({ none: 1 }); const k = KM.nengine.kcams.get('k' + String(i.id).replace(/[^\\w]/g, '').slice(0, 30)), p = KM.link.peers.get(i.rt.camId) || {};
+            return JSON.stringify({ host: !!i.rt.host, st: p.state || '', ok: !!(k && k.ok), aud: !!i.rt.nAudio, avail: KM.link.host.avail }); })()`).then(JSON.parse);
+          let r1 = null; for (let i = 0; i < 40; i++) { await wait(500); r1 = await rSt().catch(() => null); if (r1 && r1.host && r1.st === 'connected' && r1.ok && r1.aud) break; }
+          await wait(1000);
+          const px1 = await js(`KM.nengine.probe('pgm', 0.1, 0.75).then((p) => JSON.stringify(p))`);
+          const p1 = await phSt(), k1 = nEngine.kstats().raw, pcm1 = camHost.status().pcm;
+          log('N6 sebelum crash: proses kamera ' + JSON.stringify(hs) + ' • input ' + JSON.stringify(r1) + ' • HP ' + JSON.stringify(p1) + ' • Program ' + px1);
+          await js('KM.ui.autosave(true)');
+          mainWin.webContents.forcefullyCrashRenderer();
+          await wait(1200);
+          const k2 = nEngine.kstats().raw, pcm2 = camHost.status().pcm, p2 = await phSt(); // tampilan sedang mati / memuat ulang
+          let up = false; for (let i = 0; i < 60 && !up; i++) { await wait(500); up = await jsW('!!(window.KM && KM.readyAt && !KM.restoring)').catch(() => false); }
+          if (!up) { try { mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`); } catch (e) {} for (let i = 0; i < 60 && !up; i++) { await wait(500); up = await jsW('!!(window.KM && KM.readyAt && !KM.restoring)').catch(() => false); } }
+          let r3 = null; for (let i = 0; i < 40; i++) { await wait(500); r3 = await rSt().catch(() => null); if (r3 && r3.host && r3.st === 'connected' && r3.ok) break; }
+          await wait(1500);
+          const p3 = await phSt(), px3 = await js(`(async () => { const i = KM.getInput(${JSON.stringify(iid)}); if (i) KM.engine.cut(i.id); await new Promise((x) => setTimeout(x, 1200)); return JSON.stringify(await KM.nengine.probe('pgm', 0.1, 0.75)); })()`);
+          log('N6 selama crash: frame ke mesin ' + k1 + '→' + k2 + ', suara ' + pcm1 + '→' + pcm2 + ', HP ' + JSON.stringify(p2) + ' • sesudah pulih: input ' + JSON.stringify(r3) + ' • HP ' + JSON.stringify(p3) + ' • Program ' + px3);
+          const orange = (p) => { try { const a = JSON.parse(p); return a && Math.abs(a[0] - 224) < 30 && Math.abs(a[1] - 96) < 30 && Math.abs(a[2] - 32) < 30; } catch (e) { return false; } };
+          if (!hs || !hs.connected || !r1 || !r1.host || !r1.ok || !r1.aud) { fail++; log('GAGAL: N6 KLMCAM tidak dipegang proses kamera / tidak tayang native'); }
+          else if (!orange(px1)) { fail++; log('GAGAL: N6 gambar KLMCAM (proses kamera) tidak tampil di Program native'); }
+          else if (k2 <= k1 || pcm2 <= pcm1 || p2.state !== 'connected' || p2.gone) { fail++; log('GAGAL: N6 KLMCAM terputus saat tampilan crash'); }
+          else if (!r3 || !r3.host || !r3.ok || p3.starts !== 1 || p3.gone || p3.state !== 'connected' || !orange(px3)) { fail++; log('GAGAL: N6 KLMCAM tidak diambil kembali tanpa sambung ulang sesudah tampilan pulih'); }
+          else log('N6: OK — KLMCAM tetap tersambung & frame/suara tetap ke mesin selama tampilan crash, diambil kembali tanpa sambung ulang');
+          // proses kamera dimatikan → tampilan KLM mengambil alih HP (sambung ulang sekali)
+          await js(`(() => { KM.settings.camProcess = false; KM.link.hostEnsure(); return 1; })()`);
+          let r4 = null; for (let i = 0; i < 30; i++) { await wait(500); r4 = await rSt().catch(() => null); if (r4 && !r4.host && r4.st === 'connected') break; }
+          const p4 = await phSt();
+          log('N6 proses kamera dimatikan: input ' + JSON.stringify(r4) + ' • HP ' + JSON.stringify(p4));
+          if (!r4 || r4.host || r4.st !== 'connected' || p4.starts < 2) { fail++; log('GAGAL: N6 tampilan KLM tidak mengambil alih KLMCAM saat proses kamera dimatikan'); }
+          else log('N6: OK — proses kamera dimatikan, KLMCAM diambil alih tampilan KLM');
+          await js(`(() => { const i = KM.getInput(${JSON.stringify(iid)}); if (i) KM.inputs.remove(i); KM.settings.camProcess = true; KM.link.hostEnsure(); return 1; })()`);
+        } catch (e) { fail++; log('GAGAL N6: ' + e.message); }
+        try { if (ph) ph.destroy(); } catch (e) {}
         await js(`(() => { const c = KM.inputs.create('bars', { title: 'Bars M1' }); KM.engine.cut(c.id); KM.nengine.relaxInputs = true; return 1; })()`);
         await wait(2500);
         await js('KM.rec.startRecording()'); await wait(800);

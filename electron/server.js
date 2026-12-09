@@ -74,6 +74,14 @@ function makeCert() {
 let nextId = 1;
 const clients = new Map(); // id -> {ws, role, name, slot}
 let mixerId = null;
+// KLM N6: proses kamera terpisah (jendela tersembunyi "camhost") memegang koneksi WebRTC KLMCAM/Call. Pesan sinyal HP diteruskan ke
+// PEMILIK koneksinya (yang terakhir mengirim cam-start/call-start: mixer atau camhost). Tampilan KLM dimuat ulang → HP milik camhost
+// tidak diberi "mixer-gone" (videonya tetap mengalir ke mesin native); camhost berhenti → HP-nya diberi "mixer-gone" & mixer mengambil alih.
+let camhostId = null;
+const CAMHOST_TOKEN = require('crypto').randomBytes(18).toString('hex');
+const camOwner = new Map(); // id HP → id pemilik koneksi (mixerId / camhostId)
+const camhost = () => { const c = camhostId && clients.get(camhostId); return c ? c.ws : null; };
+const isCam = (c) => c && (c.role === 'camera' || c.role === 'guest');
 const pending = new Map(); // reqId -> {resolve, timer}
 let reqSeq = 1;
 let tallyStr = '';
@@ -111,23 +119,41 @@ function onWsConnection(ws, req) {
         send(ws, { t: 'locked', feature: 'KLMCAM', msg: 'KLMCAM memerlukan lisensi KLM. Aktifkan di komputer KLM: Bantuan → Lisensi.' });
         return setTimeout(() => { try { ws.close(4003, 'license'); } catch (e) {} }, 300);
       }
+      if (msg.role === 'camhost') {
+        if (!isLoopback(req) || msg.token !== CAMHOST_TOKEN) { try { ws.close(4003, 'camhost'); } catch (e) {} return; } // hanya proses kamera KLM sendiri
+        if (camhostId && camhostId !== id) { const old = clients.get(camhostId); if (old) try { old.ws.close(4000, 'camhost baru'); } catch (e) {} }
+        camhostId = id;
+        for (const [cid, c] of clients) if (cid !== id && isCam(c)) send(ws, { t: 'peer-join', id: cid, role: c.role, name: c.name, slot: c.slot, ip: c.ip, meta: c.meta });
+        const m = mixer(); if (m) send(m, { t: 'camhost', on: true });
+        send(ws, { t: 'welcome', id, mixer: !!mixer() });
+        return;
+      }
       if (msg.role === 'mixer') {
         mixerId = id;
+        if (camhost()) send(ws, { t: 'camhost', on: true, owned: [...camOwner].filter(([, o]) => o === camhostId).map(([p]) => p) }); // SEBELUM peer-join: HP milik camhost tidak direbut
         if (utc) setTimeout(() => { utc.onMixerState(); send(ws, { t: 'utc-status', status: utc.status() }); }, 50);
         setTimeout(() => send(ws, { t: 'score-status', status: scoreStatus() }), 60);
         // beri tahu mixer semua klien yang sudah ada
-        for (const [cid, c] of clients) if (cid !== id && c.role !== 'unknown')
+        for (const [cid, c] of clients) if (cid !== id && c.role !== 'unknown' && c.role !== 'camhost')
           send(ws, { t: 'peer-join', id: cid, role: c.role, name: c.name, slot: c.slot, ip: c.ip, meta: c.meta });
       } else {
         const m = mixer();
         if (m) send(m, { t: 'peer-join', id, role: info.role, name: info.name, slot: info.slot, ip: info.ip, meta: info.meta });
+        const h = camhost(); if (h && isCam(info)) send(h, { t: 'peer-join', id, role: info.role, name: info.name, slot: info.slot, ip: info.ip, meta: info.meta });
         if (lastState && info.role === 'remote') send(ws, lastState);
       }
-      send(ws, { t: 'welcome', id, mixer: !!mixer(), ips: localIPs() });
+      send(ws, { t: 'welcome', id, mixer: !!mixer() || (isCam(info) && !!camhost()), ips: localIPs() });
+      return;
+    }
+    if (id === camhostId) { // pesan dari proses kamera terpisah
+      if (msg.t === 'ch-ev') { const m = mixer(); if (m) send(m, msg); return; }
+      if (msg.to) { const c = clients.get(msg.to); if (c) { if (msg.t === 'cam-start' || msg.t === 'call-start') camOwner.set(msg.to, id); send(c.ws, msg); } return; }
       return;
     }
     if (id === mixerId) {
       // pesan dari mixer
+      if (msg.t === 'ch-cmd') { const h = camhost(); if (h) send(h, msg); else if (msg.reqId) send(ws, { t: 'ch-ev', reqId: msg.reqId, err: 'camhost tidak aktif' }); return; }
+      if (msg.to && (msg.t === 'cam-start' || msg.t === 'call-start')) camOwner.set(msg.to, id);
       if (msg.t === 'tv-state') { tvOn = !!msg.on; return; }
       if (msg.t === 'obs-ev') { if (obs) obs.event(msg.type, msg.data, msg.intent); return; } // obs-websocket v5 (KLM Native M6)
       if (msg.t === 'fn-res' || msg.t === 'xml-res' || msg.t === 'utc-res' || msg.t === 'tv-res' || msg.t === 'obs-res') {
@@ -147,6 +173,8 @@ function onWsConnection(ws, req) {
       if (msg.bcast) { for (const [cid, c] of clients) if (cid !== id && (msg.bcast === 'all' || c.role === msg.bcast)) send(c.ws, msg); return; }
       return;
     }
+    // pesan sinyal WebRTC HP → pemilik koneksinya (camhost); lainnya → mixer
+    if (msg.t === 'signal' && isCam(info) && camOwner.get(id) === camhostId && camhost()) { msg.from = id; send(camhost(), msg); return; }
     // pesan dari klien lain → mixer
     const m = mixer();
     if (!m) { if (msg.reqId) send(ws, { t: 'fn-res', reqId: msg.reqId, ok: false, msg: 'Mixer belum siap' }); return; }
@@ -155,11 +183,18 @@ function onWsConnection(ws, req) {
   });
   ws.on('close', () => {
     clients.delete(id);
+    if (info.role === 'camhost') {
+      for (const [p, o] of [...camOwner]) if (o === id) { camOwner.delete(p); const c = clients.get(p); if (c) send(c.ws, { t: 'mixer-gone' }); } // HP menunggu cam-start dari mixer
+      if (id === camhostId) { camhostId = null; const m = mixer(); if (m) send(m, { t: 'camhost', on: false }); }
+      return;
+    }
+    camOwner.delete(id);
     if (id === mixerId) {
       mixerId = null; lastState = null; tvOn = false;
       if (utc) utc.onMixerState();
-      for (const c of clients.values()) send(c.ws, { t: 'mixer-gone' });
-    } else { const m = mixer(); if (m) send(m, { t: 'peer-leave', id }); }
+      for (const [cid, c] of clients) if (!(camhost() && camOwner.get(cid) === camhostId)) send(c.ws, { t: 'mixer-gone' }); // KLMCAM milik camhost tetap tersambung
+      for (const [p, o] of [...camOwner]) if (o === id) camOwner.delete(p);
+    } else { const m = mixer(); if (m) send(m, { t: 'peer-leave', id }); const h = camhost(); if (h && isCam(info)) send(h, { t: 'peer-leave', id }); }
   });
 }
 
@@ -511,7 +546,7 @@ async function start(opts) {
   return { ports, ips: localIPs() };
 }
 
-module.exports = { start, localIPs, loadConfig, saveConfig, configDir, hub, mirror, license, utc: () => utc, score: () => score, obs: () => obs, bootT };
+module.exports = { camhostToken: () => CAMHOST_TOKEN, camhostOn: () => !!camhost(), start, localIPs, loadConfig, saveConfig, configDir, hub, mirror, license, utc: () => utc, score: () => score, obs: () => obs, bootT };
 
 function cleanup() { try { hub.shutdown(); } catch (e) {} try { if (utc) utc.shutdown(); } catch (e) {} try { if (score) score.shutdown(); } catch (e) {} }
 process.on('exit', cleanup);

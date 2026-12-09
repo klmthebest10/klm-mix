@@ -337,9 +337,9 @@
     source(inp) {
       const v = vSrc(inp);
       if (v) { const z = dzEase(inp.rt); if (z > 1.001) return digitalZoom(inp, v, z); }
-      return v || placeholder(inp, '📱 KLMCAM #' + inp.opts.slot, inp.rt.camId ? 'Menyambung…' : 'Menunggu HP dengan slot ' + inp.opts.slot);
+      return v || placeholder(inp, '📱 KLMCAM #' + inp.opts.slot, inp.rt.host ? 'Tayang lewat mesin native (proses kamera terpisah)' : inp.rt.camId ? 'Menyambung…' : 'Menunggu HP dengan slot ' + inp.opts.slot);
     },
-    hasAudio: (inp) => !!(inp.rt.stream && inp.rt.stream.getAudioTracks().length)
+    hasAudio: (inp) => !!(inp.rt.stream && inp.rt.stream.getAudioTracks().length) || !!(inp.rt.host && inp.rt.nAudio)
   };
 
   T.call = {
@@ -350,8 +350,8 @@
       KM.link && KM.link.bindCams();
     },
     setStream(inp, stream) { KM.inputTypes.klmcam.setStream(inp, stream); },
-    source(inp) { return vSrc(inp) || placeholder(inp, '📞 KLM Call #' + inp.opts.slot, inp.rt.camId ? 'Menyambung…' : 'Menunggu tamu (link /call)'); },
-    hasAudio: (inp) => !!(inp.rt.stream && inp.rt.stream.getAudioTracks().length)
+    source(inp) { return vSrc(inp) || placeholder(inp, '📞 KLM Call #' + inp.opts.slot, inp.rt.host ? 'Tayang lewat mesin native (proses kamera terpisah)' : inp.rt.camId ? 'Menyambung…' : 'Menunggu tamu (link /call)'); },
+    hasAudio: (inp) => !!(inp.rt.stream && inp.rt.stream.getAudioTracks().length) || !!(inp.rt.host && inp.rt.nAudio)
   };
 
   T.title = {

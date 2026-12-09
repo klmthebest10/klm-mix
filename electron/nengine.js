@@ -323,12 +323,13 @@ function setup({ win, log = () => {} }) {
     P.stdin.write('aud ' + b.length + '\n'); P.stdin.write(b);
   });
   // KLM Native M2: PCM sumber dari KLM (bus tampilan, input ber-efek) → mixer audio native
-  ipcMain.on('nengine:apcm', (e, id, data) => {
+  function apcm(id, data) {
     if (!P || st.state !== 'ready' || !P.stdin.writable || !/^[\w.-]{1,64}$/.test(String(id || ''))) return;
     const b = Buffer.isBuffer(data) ? data : data instanceof ArrayBuffer ? Buffer.from(data) : ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : null;
     if (!b || !b.length || b.length > 1024 * 1024 || P.stdin.writableLength > 32 * 1024 * 1024) return;
     P.stdin.write('apcm ' + id + ' 48000 2 ' + b.length + '\n'); P.stdin.write(b);
-  });
+  }
+  ipcMain.on('nengine:apcm', (e, id, data) => apcm(id, data));
   // Fase 4a/10: frame H.264 KLMCAM (dari WebRTC di mixer) → dekoder GPU mesin native. ts = cap waktu RTP (satuan 100 ns)
   const kst = { port: 0, ipc: 0, written: 0, skipped: 0, ports: 0, raw: 0 };
   function kencWrite(id, key, ts, data) {
@@ -384,6 +385,7 @@ function setup({ win, log = () => {} }) {
     // KLM Native N1: aliran output pipa (SRT/NDI); fn(null) = output berhenti. Kepala aliran dikirim dulu.
     pipeTap: (id, fn) => { const p = pipes.get(id); if (!p) return null; if (p.hdrLen) try { fn(Buffer.concat(p.hdr), true); } catch (e) {} p.taps.add(fn); return () => p.taps.delete(fn); },
     extPush, ready: () => !!P && st.state === 'ready', kstats: () => Object.assign({}, kst),
+    apcm, write: (l) => { if (typeof l === 'string' && OK.test(l)) write(l); }, // KLM N6: proses kamera terpisah
     // output yang sedang berjalan (rekam/streaming) & hentikan output yatim (siaran yang tampilannya tidak kembali)
     outs: () => [...outsM.values()].filter((o) => o.ok && !o.stopping), ostop: (id) => { if (/^\w{1,64}$/.test(String(id)) && outsM.has(id)) { outTrack('ostop ' + id); write('ostop ' + id); } }
   };
