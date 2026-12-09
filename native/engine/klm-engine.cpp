@@ -574,7 +574,7 @@ static bool sampleToCam(Cam& c, IMFSample* smp, UINT mw, UINT mh) {
 // ---- file video (Fase 5): dekode GPU, posisi mengikuti elemen video KLM
 struct VPlay {
   std::string id; std::wstring path; std::shared_ptr<Cam> cam; std::mutex mx; std::condition_variable cv; std::atomic<bool> stop{ false };
-  double aT = 0, aWall = 0, rate = 1; bool playing = false; bool have = false;
+  double aT = 0, aWall = 0, rate = 1; bool playing = false; bool have = false, loop = false; // loop: jam mesin mengulang sendiri (tampilan macet/crash)
   bool live = false; double livePts0 = -1, liveWall0 = 0; // aliran langsung: jam dari frame pertama + latensi
   std::atomic<bool> audOn{ false }, audRun{ false };
   std::atomic<bool> okd{ false }; UINT ow = 0, oh = 0; double odur = 0; // sudah tampil (untuk dipertahankan saat tampilan dimuat ulang)
@@ -582,7 +582,9 @@ struct VPlay {
 static std::map<std::string, std::shared_ptr<VPlay>> g_vplay;
 static double vClock(VPlay& v) {
   if (v.live) return v.livePts0 < 0 ? -1 : v.livePts0 + (nowMs() - v.liveWall0) / 1000.0 - 0.15;
-  return v.playing ? v.aT + (nowMs() - v.aWall) / 1000.0 * v.rate : v.aT;
+  double c = v.playing ? v.aT + (nowMs() - v.aWall) / 1000.0 * v.rate : v.aT;
+  if (v.loop && v.odur > 0.5 && c >= v.odur) c = std::fmod(c, v.odur); // KLM Native M3: video loop tetap berulang walau KLM berhenti mengirim posisi
+  return c;
 }
 // audio file video / aliran (Fase 6): dekode sendiri, dikirim mengikuti jam yang sama dengan gambar
 static void vAudThread(std::shared_ptr<VPlay> v) {
@@ -731,10 +733,10 @@ static void vAudio(const std::string& id, bool on) {
   auto v = it->second; v->audOn = on; v->cv.notify_all();
   if (on && !v->audRun) std::thread(vAudThread, v).detach();
 }
-static void vTime(const std::string& id, double t, bool play, double rate) {
+static void vTime(const std::string& id, double t, bool play, double rate, int loop) {
   auto it = g_vplay.find(id); if (it == g_vplay.end()) return;
   VPlay& v = *it->second;
-  { std::lock_guard<std::mutex> l(v.mx); v.aT = t; v.aWall = nowMs(); v.playing = play; v.rate = rate > 0 ? rate : 1; v.have = true; }
+  { std::lock_guard<std::mutex> l(v.mx); v.aT = t; v.aWall = nowMs(); v.playing = play; v.rate = rate > 0 ? rate : 1; v.have = true; if (loop >= 0) v.loop = loop != 0; }
   v.cv.notify_all();
 }
 // ---- gambar (Fase 5): WIC → BGRA, diperkecil bila > 4096 px
@@ -2591,7 +2593,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   } else if (c == "avoff") {
     int ms = 0; is >> ms; g_avOff = std::max(-2000, std::min(2000, ms));
   } else if (c == "vt") {
-    std::string id; double t = 0, rate = 1; int play = 0; is >> id >> t >> play >> rate; vTime(id, t, play != 0, rate);
+    std::string id; double t = 0, rate = 1; int play = 0, loop = -1; is >> id >> t >> play >> rate; if (!(is >> loop)) loop = -1; vTime(id, t, play != 0, rate, loop);
   } else if (c == "pvw" || c == "pgm") {
     std::string id; is >> id; (c == "pvw" ? g_pvw : g_pgm).id = id == "-" ? "" : id;
     // KLM menetapkan Program = transisi otomatis sudah selesai / dibatalkan di KLM (mis. stinger berakhir lebih cepat, cut baru) → hentikan di sini juga
@@ -3065,6 +3067,8 @@ static int selftest(bool warp) {
       { std::lock_guard<std::mutex> l(g_fd4Mx); g_testPcmCapture = false; pb = g_testPcm.size();
         if (pb > 10) { uint8_t il = g_testPcm[4]; id0.assign((const char*)&g_testPcm[5], il); memcpy(&rate0, &g_testPcm[5 + il], 4); } }
       emit("  %s audio file video native: %zu byte PCM (id=%s, %u Hz)", pb > 48000 && id0 == "v2" ? "OK " : "GAGAL", pb, id0.c_str(), rate0); if (!(pb > 48000 && id0 == "v2")) ok = 0;
+      { VPlay vl; vl.odur = 2; vl.loop = true; vl.playing = true; vl.rate = 1; vl.aT = 1.5; vl.aWall = nowMs() - 1000; const c = vClock(vl);
+        emit("  %s jam video loop di mesin: %.2f (harap ±0,50)", std::fabs(c - 0.5) < 0.05 ? "OK " : "GAGAL", c); if (std::fabs(c - 0.5) >= 0.05) ok = 0; }
       command("avoff 120"); emit("  %s geser A/V output native = %d ms", g_avOff == 120 ? "OK " : "GAGAL", g_avOff); if (g_avOff != 120) ok = 0; command("avoff 0");
       // ---- KLM Native M2: mixer audio native (sumber → DSP → bus Master/A, PCM KLM lewat apcm)
       {

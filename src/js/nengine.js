@@ -145,7 +145,8 @@
       return 'colour ' + a.join(' ') + ' ' + b.join(' ') + ' ' + ({ linear: 1, radial: 2 }[o.grad] || 0);
     }
     if (inp.type === 'bars') return 'bars';
-    if (inp.type === 'camera') { const c = inp.rt.ncam && cams.get(inp.rt.ncam); return c && c.frames > 0 ? 'cam' : null; }
+    if (inp.type === 'camera' && inp.rt.ncam) { const c = cams.get(inp.rt.ncam); return c && c.frames > 0 ? 'cam' : null; }
+    if (bridgeOf(inp)) return gSpec(inp); // M3: jembatan universal (Call, Mirroring, Replay, UTC/Score, kamera/layar jalur biasa)
     if (MEDIA_TYPES.has(inp.type)) { const id = mediaIdOf(inp), m = id && media.get(id); return m && m.ok ? 'media' : null; }
     if (inp.type === 'browser' && inp.rt.osr) return inp.rt.winId && wready.has('w' + inp.rt.winId) ? 'media' : null; // offscreen: tekstur GPU langsung
     if (inp.type === 'browser' || inp.type === 'title') { const m = media.get(nid(inp)); return m && m.ok ? 'media' : null; }
@@ -164,7 +165,7 @@
   const label = (inp) => (inp ? (KM.inputTypes[inp.type] && KM.inputTypes[inp.type].label) || inp.type : '');
 
   // ---------- apakah monitor bisa ditampilkan native sekarang ----------
-  const rawEid = (i) => (i.type === 'browser' && i.rt.osr ? 'w' + i.rt.winId : i.type === 'camera' && i.rt.ncam ? i.rt.ncam : i.type === 'klmcam' ? kidOf(i) : MEDIA_TYPES.has(i.type) ? (mediaIdOf(i) || nid(i)) : nid(i));
+  const rawEid = (i) => (i.type === 'browser' && i.rt.osr ? 'w' + i.rt.winId : i.type === 'camera' && i.rt.ncam ? i.rt.ncam : i.type === 'klmcam' ? kidOf(i) : bridgeOf(i) ? gidOf(i) : MEDIA_TYPES.has(i.type) ? (mediaIdOf(i) || nid(i)) : nid(i));
   const eidOf = (i) => (hasLayers(i) ? 'C' + nid(i) : rawEid(i));
   // ---- komposisi berlapis (Fase 7): Virtual Set & input dengan kotak PiP
   const comps = new Map(); // id komposisi → string perintah terakhir
@@ -763,7 +764,7 @@
         const t = v.currentTime || 0, play = !v.paused && !v.ended, rate = v.playbackRate || 1, o = m.vt;
         const pred = o ? (o.play ? o.t + (now - o.at) / 1000 * o.rate : o.t) : -1;
         if (!o || o.play !== play || o.rate !== rate || Math.abs(pred - t) > 0.25 || now - o.at > 1000) {
-          m.vt = { t, play, rate, at: now }; cmd('vt ' + id + ' ' + t.toFixed(3) + ' ' + (play ? 1 : 0) + ' ' + rate.toFixed(3));
+          m.vt = { t, play, rate, at: now }; cmd('vt ' + id + ' ' + t.toFixed(3) + ' ' + (play ? 1 : 0) + ' ' + rate.toFixed(3) + ' ' + (v.loop ? 1 : 0)); // loop: mesin mengulang sendiri bila tampilan macet
         }
       }
     }
@@ -1062,7 +1063,9 @@ async function pump(id, readable) {
     const f = x.value, now = performance.now();
     if (c.lastAt && now - c.lastAt > 300) c.gaps.push(now); c.lastAt = now; c.n++;
     if (f.displayWidth !== c.lsw || f.displayHeight !== c.lsh) { if (c.lsw) c.rch.push(now); c.lsw = f.displayWidth; c.lsh = f.displayHeight; } // HP mengubah resolusi (WebRTC menyesuaikan jaringan)
-    if (!c.on || !port || c.busy >= 2) { f.close(); if (c.on) c.drop++; continue; } // salinan sebelumnya belum selesai → lewati (frame mandiri, aman)
+    if (!c.on || !port || c.busy >= 2) { f.close(); if (c.on) c.drop++; continue; }
+    if (c.gap && now - c.sentAt < c.gap) { f.close(); continue; } // jembatan universal: input yang tidak tampil cukup ±5 fps
+    c.sentAt = now; // salinan sebelumnya belum selesai → lewati (frame mandiri, aman)
     c.busy++; const seq = ++c.seq;
     (async () => { try {
       const vr = f.visibleRect || { x: 0, y: 0, width: f.displayWidth, height: f.displayHeight };
@@ -1118,10 +1121,11 @@ onmessage = (e) => { const m = e.data || {};
   if (m.port) port = m.port;
   if (m.out && m.out[0] > 0 && m.out[1] > 0) OUT = [m.out[0], m.out[1]];
   if (m.add) { const old = cams.get(m.add); if (old && old.reader) try { old.reader.cancel(); } catch (er) {} if (old && old.track) try { old.track.stop(); } catch (er) {}
-    const c = { eid: m.add, on: !!m.on, busy: 0, n: 0, sent: 0, drop: 0, gaps: [], rch: [], cch: [], lsw: 0, lsh: 0, ck: '', mx: null, fullSeen: false, fullEv: 0, seq: 0, posted: 0, ooo: 0, lastAt: 0, fmt: '', w: 0, h: 0, err: '', track: m.track || null }; cams.set(m.add, c);
+    const c = { eid: m.add, on: !!m.on, busy: 0, n: 0, sent: 0, drop: 0, gaps: [], rch: [], cch: [], lsw: 0, lsh: 0, ck: '', mx: null, fullSeen: false, fullEv: 0, seq: 0, posted: 0, ooo: 0, lastAt: 0, fmt: '', w: 0, h: 0, err: '', track: m.track || null, gap: 0, sentAt: 0 }; cams.set(m.add, c);
     let rd = m.readable; if (!rd && m.track) { try { rd = new MediaStreamTrackProcessor({ track: m.track, maxBufferSize: 2 }).readable; } catch (er) { c.err = 'MediaStreamTrackProcessor: ' + er.message; } }
     if (rd) pump(m.add, rd); }
   if (m.on) { const c = cams.get(m.on); if (c) c.on = true; }
+  if (m.gap) { const c = cams.get(m.gap[0]); if (c) c.gap = m.gap[1]; }
   if (m.off) { const c = cams.get(m.off); if (c) c.on = false; }
   if (m.del) { const c = cams.get(m.del); if (c) { c.on = false; if (c.reader) try { c.reader.cancel(); } catch (er) {} if (c.track) try { c.track.stop(); } catch (er) {} } cams.delete(m.del); } };`;
   function kw() {
@@ -1156,9 +1160,10 @@ onmessage = (e) => { const m = e.data || {};
     if (!kWorker) return;
     kOut();
     for (const [id] of kcams) {
-      const inp = KM.state.inputs.find((i) => i.type === 'klmcam' && kidOf(i) === id);
-      if (!inp) { kWorker.postMessage({ del: id }); cmd('kdecoff ' + id); kcams.delete(id); continue; }
-      kWorker.postMessage(N.kWant() ? { on: id } : { off: id });
+      const k = kcams.get(id);
+      const inp = k.bridge ? KM.getInput(k.bridge) : KM.state.inputs.find((i) => i.type === 'klmcam' && kidOf(i) === id);
+      if (!inp || (k.bridge && !bridgeOf(inp))) { kWorker.postMessage({ del: id }); cmd('kdecoff ' + id); kcams.delete(id); if (k.bridge) gDrop(k.bridge); continue; }
+      kWorker.postMessage((k.bridge ? gWant() : N.kWant()) ? { on: id } : { off: id });
     }
   }
   N.kSync = kSync;
@@ -1167,6 +1172,63 @@ onmessage = (e) => { const m = e.data || {};
     if (t === 'kok') { k.ok = true; k.err = ''; k.w = +a[1]; k.h = +a[2]; k.dxva = a[3] === '1'; k.last = Date.now(); } // frame tayang → galat lama tidak berlaku lagi
     else if (t === 'kerr') { k.err = rest.slice(a[0].length + 1); }
   }
+  // ---------- KLM Native M3: jembatan universal ----------
+  // Input yang belum punya jalur native sendiri (KLM Call, Mirroring HP/AirPlay, Instant Replay, UTC Acara / UTC Score sebagai
+  // input, kamera / tangkap layar yang jatuh ke jalur biasa) dikirim ke mesin sebagai frame jadi lewat pekerja KLMCAM (NV12,
+  // diperkecil di GPU). Hasilnya SEMUA input bisa tampil di monitor native → rekam & streaming selalu lewat mesin native
+  // (tidak lagi jatuh ke jalur kanvas KLM karena ada satu input yang "belum didukung"). Input yang tidak sedang tampil di
+  // Program/Preview dikirim ±5 fps (cukup untuk kartu input & MultiView), yang tampil dengan fps penuh.
+  const BRIDGE_TYPES = new Set(['call', 'mirror', 'replay', 'utc', 'score']);
+  const gidOf = (inp) => 'g' + String(inp.id).replace(/\W/g, '').slice(0, 30);
+  const gWant = () => el() && running && ready && KM.settings.nativeEngine === true && KM.settings.nativeBridge !== false && !!window.MediaStreamTrackProcessor;
+  const gs = new Map(); // inp.id → { kind:'track'|'canvas', track, cv, g, src, last, full }
+  /** cara menjembatani input ini: 'track' (punya trek video WebRTC/kamera), 'canvas' (sumber digambar KLM), atau '' */
+  function bridgeOf(inp) {
+    if (!inp || !gWant()) return '';
+    const t = KM.inputTypes[inp.type]; if (!t || t.noVideo || hasLayers(inp)) return '';
+    const vt = inp.rt.stream && inp.rt.stream.getVideoTracks().find((x) => x.readyState === 'live');
+    if (inp.type === 'call') return vt ? 'track' : 'canvas';
+    if (BRIDGE_TYPES.has(inp.type)) return 'canvas';
+    if ((inp.type === 'camera' && !inp.rt.ncam) || (inp.type === 'screen' && !/^(screen|window):/.test((inp.opts || {}).sourceId || ''))) return vt ? 'track' : '';
+    return '';
+  }
+  N.bridgeOf = bridgeOf;
+  function gDrop(iid) { const g = gs.get(iid); if (!g) return; gs.delete(iid); try { g.track && g.track.stop(); } catch (e) {} }
+  function gSpec(inp) { const k = kcams.get(gidOf(inp)); return k && k.bridge && k.ok && !k.err ? 'cam' : null; }
+  function gAttach(inp, kind) {
+    const id = gidOf(inp), w = kw(); gDrop(inp.id);
+    let k = kcams.get(id); if (!k) { k = { ok: false, err: '', last: 0, n: 0, bridge: inp.id }; kcams.set(id, k); }
+    k.err = ''; kOut();
+    const g = { kind, track: null, cv: null, g: null, last: 0, full: null, vt: null };
+    if (kind === 'track') { g.vt = inp.rt.stream.getVideoTracks().find((x) => x.readyState === 'live'); g.track = g.vt.clone(); }
+    else { g.cv = document.createElement('canvas'); g.cv.width = 16; g.cv.height = 16; g.g = g.cv.getContext('2d'); g.track = g.cv.captureStream(0).getVideoTracks()[0]; }
+    gs.set(inp.id, g);
+    const t2 = g.track.clone(); // salinan dipindah ke pekerja; aslinya dipakai requestFrame() (kanvas)
+    try { w.postMessage({ add: id, on: true, track: t2 }, [t2]); }
+    catch (e) { try { const rd = new MediaStreamTrackProcessor({ track: t2, maxBufferSize: 2 }).readable; w.postMessage({ add: id, on: true, readable: rd }, [rd]); } catch (e2) { k.err = 'jembatan native: ' + e2.message; } }
+  }
+  // tiap frame mesin JS KLM: sumber digambar (Replay / UTC / Mirroring hanya menggambar saat diminta) & frame dikirim
+  function gTick() {
+    const want = gWant(), now = performance.now(), W = +KM.settings.width || 1920, H = +KM.settings.height || 1080;
+    for (const iid of [...gs.keys()]) if (!want || !KM.getInput(iid)) { const id = 'g' + String(iid).replace(/\W/g, '').slice(0, 30); gDrop(iid); if (kcams.has(id)) { if (kWorker) kWorker.postMessage({ del: id }); cmd('kdecoff ' + id); kcams.delete(id); } }
+    if (!want) return;
+    for (const inp of KM.state.inputs) {
+      const kind = bridgeOf(inp); let g = gs.get(inp.id);
+      if (!kind) { if (g) { gDrop(inp.id); const id = gidOf(inp); if (kWorker) kWorker.postMessage({ del: id }); cmd('kdecoff ' + id); kcams.delete(id); } continue; }
+      if (!g || g.kind !== kind || (kind === 'track' && (!g.vt || g.vt.readyState !== 'live' || !inp.rt.stream.getVideoTracks().includes(g.vt)))) { gAttach(inp, kind); g = gs.get(inp.id); if (!g) continue; }
+      const full = inp.id === KM.state.programId || inp.id === KM.state.previewId || KM.engine.isLive(inp);
+      if (kind === 'track') { if (g.full !== full && kWorker) { g.full = full; kWorker.postMessage({ gap: [gidOf(inp), full ? 0 : 200] }); } continue; }
+      if (!full && now - g.last < 200) continue;
+      let s = null; try { s = KM.inputTypes[inp.type].source(inp); } catch (e) {}
+      if (!s || !s.src || !s.w || !s.h) continue;
+      const sc = Math.min(1, W / s.w, H / s.h), cw = Math.max(16, Math.round(s.w * sc / 2) * 2), ch = Math.max(16, Math.round(s.h * sc / 2) * 2);
+      if (g.cv.width !== cw || g.cv.height !== ch) { g.cv.width = cw; g.cv.height = ch; }
+      try { g.g.fillStyle = '#000'; g.g.fillRect(0, 0, cw, ch); g.g.drawImage(s.src, 0, 0, cw, ch); g.track.requestFrame && g.track.requestFrame(); g.last = now; } catch (e) {}
+    }
+  }
+  KM.on('frame', () => { try { gTick(); } catch (e) { if (!N._gWarn) { N._gWarn = 1; console.warn('[nengine] jembatan universal', e); } } });
+  N.gStats = () => [...gs].map(([iid, g]) => { const k = kcams.get('g' + String(iid).replace(/\W/g, '').slice(0, 30)) || {}; return { inp: iid, kind: g.kind, ok: !!k.ok, err: k.err || '', raw: k.raw || null }; });
+
   /** berapa kali gambar KLMCAM ini tersendat > 0,3 dtk (tidak ada frame dari WebRTC) dalam 60 detik terakhir */
   N.kPauses = (inp) => { const k = inp && kcams.get(kidOf(inp)); return k && k.raw ? k.raw.gaps || 0 : 0; };
 

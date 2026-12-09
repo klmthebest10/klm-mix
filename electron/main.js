@@ -1468,6 +1468,16 @@ function smokeTest() {
       if (avail) {
         await js('KM.nengine.set(true); 1');
         for (let i = 0; i < 40 && (await js('KM.nengine.state')) !== 'ready'; i++) await wait(500);
+        // KLM Native M3: jembatan universal — input tanpa jalur native sendiri (Instant Replay, KLM Call) tetap tampil native
+        try {
+          const g = JSON.parse(await js(`(async () => { KM.nengine.relaxInputs = true; const r = KM.inputs.create('replay', { title: 'Replay M3' }), c = KM.inputs.create('call', { title: 'Call M3' });
+            KM.engine.cut(r.id); KM.engine.setPreview(c.id); let t = 0; while (t++ < 40 && !(KM.nengine.pgm && KM.nengine.pvw && !KM.nengine.outWhy())) await new Promise((x) => setTimeout(x, 250));
+            const o = { pgm: KM.nengine.pgm, pvw: KM.nengine.pvw, why: KM.nengine.outWhy(), whyM: KM.nengine.why, st: KM.nengine.gStats().map((x) => ({ k: x.kind, ok: x.ok, err: x.err, n: x.raw && x.raw.sent })) };
+            KM.inputs.remove(r); KM.inputs.remove(c); return JSON.stringify(o); })()`));
+          log('M3 jembatan universal (Replay di Program, Call di Preview): ' + JSON.stringify(g));
+          if (!g.pgm || !g.pvw || g.why || g.st.length < 2 || !g.st.every((x) => x.ok)) { fail++; log('GAGAL: jembatan universal — input Replay/Call tidak tampil native'); }
+          else log('M3: OK — Replay & Call tampil di monitor native, output tetap native');
+        } catch (e) { fail++; log('GAGAL M3 jembatan: ' + e.message); }
         await js(`(() => { const c = KM.inputs.create('bars', { title: 'Bars M1' }); KM.engine.cut(c.id); KM.nengine.relaxInputs = true; return 1; })()`);
         await wait(2500);
         await js('KM.rec.startRecording()'); await wait(800);
