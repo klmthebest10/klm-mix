@@ -1253,7 +1253,7 @@ onmessage = (e) => { const m = e.data || {};
   N.monCloseAll = function () { for (const n of [...mons.keys()]) N.monClose(n); };
   function monEv(t, rest) {
     const a = rest.split(' '), n = +a[0];
-    if (t === 'monok') { const m = mons.get(n); if (m) { m.ok = true; if (m.wait) { m.wait(m); m.wait = null; } } }
+    if (t === 'monok') { const m = mons.get(n); if (m) { m.ok = true; if (m.wait) { m.wait(m); m.wait = null; } if (KM.engine.extSync) KM.engine.extSync(); } }
     else if (t === 'monerr') { const m = mons.get(n); if (m) { m.err = rest; if (m.wait) { m.wait(null); m.wait = null; } mons.delete(n); } }
     else if (t === 'monoff') { if (mons.delete(n) && KM.engine.extSync) KM.engine.extSync(); }
     else if (t === 'monis') { if (!mons.has(n)) { mons.set(n, { n, src: a[1], display: -1, ok: true, err: '', mode: a[1] === 'MV' ? 'multiview' : 'program', adopted: true }); if (KM.engine.extSync) KM.engine.extSync(); } } // tetap tayang dari sebelum tampilan dimuat ulang
