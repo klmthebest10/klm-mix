@@ -2839,7 +2839,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
       if (!openWin(*s, id, (HWND)(uintptr_t)hv)) return;
     } else if (kind == "video" || kind == "live") {
       std::string ph; is >> ph; vOpen(id, unhex(ph), kind == "live"); return; // ditampilkan lewat jalur kamera (tekstur dekoder)
-    } else if (kind == "delay") { std::string src; double ms = 2000; is >> src >> ms; if (src.empty() || src == id) return; delaySet(id, src, ms); return; }
+    } else if (kind == "delay") { std::string src; double ms = 2000; is >> src >> ms; if (src.empty() || src == id) return; delaySet(id, src, ms); return;
     } else { emit("srcerr %s jenis tidak didukung", id.c_str()); return; }
     g_src[id] = std::move(s);
   } else if (c == "del") {
