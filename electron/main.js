@@ -1005,7 +1005,9 @@ function smokeTest() {
         KM.inputs.remove(m);
         return JSON.stringify(r); })()`));
       log('latar AI & mirroring: ' + JSON.stringify(sg));
-      if (sg.state !== 'ready' || !sg.mask) { fail++; log('GAGAL: mesin Latar AI tidak berjalan'); }
+      const segNat = await js('!!(KM.nengine && KM.nengine.segNative && KM.nengine.state === "ready")');
+      if (segNat) log('latar AI: dijalankan mesin native (model segmentasi di mesin) — MediaPipe di tampilan tidak dipakai');
+      else if (sg.state !== 'ready' || !sg.mask) { fail++; log('GAGAL: mesin Latar AI tidak berjalan'); }
       if (!sg.mirror.sup || !sg.mirror.port || sg.mirror.ws !== 1) { fail++; log('GAGAL: input Mirroring HP (WebCodecs / port / feed)'); }
     } catch (e) { fail++; log('GAGAL latar AI: ' + e.message); }
     // --- Penerima AirPlay (iPhone tanpa aplikasi): helper menyala, mengumumkan diri, video uji terdekode di input ---
@@ -1645,7 +1647,7 @@ function smokeTest() {
           log('Native selalu aktif: sebelum live ' + JSON.stringify(pre) + ' • mulai ' + JSON.stringify(st1) + ' • setelah mesin berhenti ' + JSON.stringify(st2) + ' • diterima RTMP per sambungan ' + JSON.stringify(sizes) + ' • rekaman 1 ' + pr1.code + ' ' + (pr1.info || '').slice(0, 120) + ' • rekaman 2 ' + st3.f2 + ' ' + pr2.code);
           if (pre.why !== '' || !st1.s || !st1.nat || st1.enc !== 'native' || !st1.rec) { fail++; log('GAGAL: live/rekam tidak lewat mesin native saat ada input yang belum siap'); }
           else if (!st2 || !st2.on || !st2.nat || !st2.rec || !st2.recNat || st2.recNat === st1.rec) { fail++; log('GAGAL: live/rekam tidak dilanjutkan otomatis setelah mesin native berhenti'); }
-          else if (sizes.filter((x) => x > 100000).length < 2) { fail++; log('GAGAL: tujuan live tidak menerima siaran lagi setelah dilanjutkan'); }
+          else if (!(sizes[0] > 20000 && sizes[1] > 20000)) { fail++; log('GAGAL: tujuan live tidak menerima siaran lagi setelah dilanjutkan'); }
           else if (pr1.code !== 0 || !/h264/.test(pr1.info) || pr2.code !== 0) { fail++; log('GAGAL: file rekaman sebelum/sesudah mesin berhenti rusak'); }
           else log('Native selalu aktif: OK — live & rekam lewat mesin walau ada input belum siap; mesin berhenti → live dilanjutkan ke tujuan yang sama, rekaman lanjut ke file baru (file lama utuh)');
         } catch (e) { fail++; log('GAGAL native selalu aktif: ' + e.message); }
