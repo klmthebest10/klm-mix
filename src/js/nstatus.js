@@ -15,7 +15,7 @@
       pgm: !!n.pgm, pvw: !!n.pvw, why: n.why || {},
       mix: !!(n.mixOn && n.mixOn()), natStrips: strips.filter((x) => x.nat).length, strips: strips.length,
       rec: outs.filter((x) => x.kind === 'file').length, str: outs.filter((x) => x.kind === 'ts').length, iso: outs.filter((x) => x.iso).length,
-      outWhy: n.outWhy ? n.outWhy() : '', mons: n.mons ? n.mons.size : 0, rb: !!(KM.rbuf && KM.rbuf.on()), rbSecs: KM.rbuf ? KM.rbuf.secs : 0,
+      outWhy: n.outWhy ? n.outWhy() : '', outWarn: n.outWarn ? n.outWarn() : '', mons: n.mons ? n.mons.size : 0, rb: !!(KM.rbuf && KM.rbuf.on()), rbSecs: KM.rbuf ? KM.rbuf.secs : 0,
       bridge: n.gStats ? n.gStats().length : 0, restarts: n.restarts || 0
     };
   }
@@ -41,13 +41,12 @@
         row(s.on, 'Mesin video native', s.on ? s.adapter + ' • ' + KM.settings.width + '×' + KM.settings.height + ' ' + KM.settings.fps + 'p • ' + s.fps + ' fps • ' + (+s.ms).toFixed(1) + ' ms/frame' + (s.restarts ? ' • dimulai ulang ' + s.restarts + '×' : '') : 'Status: ' + s.state),
         row(s.on ? s.pgm : null, 'Program & Preview di GPU', s.pgm && s.pvw ? 'Program ✓ Preview ✓' : why || (s.pgm ? 'Program ✓ • Preview lewat KLM' : 'lewat tampilan KLM')),
         row(s.on ? s.mix : null, 'Mixer audio di mesin', s.mix ? s.natStrips + ' dari ' + s.strips + ' strip dicampur mesin (sisanya — efek/VST, KLMCAM, Call — diproses KLM lalu dikirim ke mesin)' : KM.settings.nativeMix === false ? 'dimatikan di Pengaturan' : (KM.settings.masterFx || []).some((x) => x.on !== false) ? 'rak efek Master aktif → Master dicampur KLM' : 'mati'),
-        row(s.on ? !s.outWhy : null, 'Rekam, live, MultiCorder lewat mesin', !s.outWhy ? 'siap' + (s.rec || s.str || s.iso ? ' • aktif: ' + [s.rec && 'rekam', s.str && 'live', s.iso && s.iso + ' ISO'].filter(Boolean).join(', ') : '') : s.outWhy),
+        row(s.on ? !s.outWhy : null, 'Rekam, live, MultiCorder lewat mesin', !s.outWhy ? (s.outWarn ? 'siap • catatan: ' + s.outWarn + ' (tampil kosong sampai siap)' : 'siap') + (s.rec || s.str || s.iso ? ' • aktif: ' + [s.rec && 'rekam', s.str && 'live', s.iso && s.iso + ' ISO'].filter(Boolean).join(', ') : '') : s.outWhy),
         row(s.on ? s.mons > 0 : null, 'Monitor luar milik mesin', s.mons ? s.mons + ' layar tayang' : 'tidak ada (Output → Output Eksternal → pilih monitor)'),
         row(s.on ? s.rb : null, 'Replay buffer', s.rb ? s.rbSecs + ' detik terakhir siap disimpan (hotkey ReplayBufferSave)' : 'mati'),
         s.bridge ? row(true, 'Jembatan native', s.bridge + ' input (Call / Mirroring / Replay / UTC di Program) dikirim ke mesin sebagai frame') : null,
         h('div.row', { style: { marginTop: '10px', flexWrap: 'wrap', gap: '6px' } },
-          h('button.btn' + (s.on ? '' : '.pri'), { onclick: () => { KM.nengine.set(!s.on); setTimeout(draw, 1500); } }, s.on ? 'Matikan mesin native' : 'Nyalakan mesin native'),
-          s.on ? h('button.btn', { onclick: () => { KM.settings.nativeMix = KM.settings.nativeMix === false; KM.saveSettings(); setTimeout(draw, 300); } }, KM.settings.nativeMix === false ? 'Nyalakan mixer audio mesin' : 'Matikan mixer audio mesin') : null,
+          s.on ? null : h('button.btn.pri', { onclick: () => { KM.nengine.set(true); setTimeout(draw, 1500); } }, 'Nyalakan lagi mesin native'), // mesin selalu aktif — tidak bisa dimatikan
           s.on ? h('button.btn', { onclick: () => { KM.rbuf.toggle(); setTimeout(draw, 1200); } }, s.rb ? 'Hentikan replay buffer' : 'Mulai replay buffer') : null,
           h('button.btn', { onclick: () => { if (KM.health && KM.health.open) KM.health.open(); } }, 'Kesehatan sistem')));
     };

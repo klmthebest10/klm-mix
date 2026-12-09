@@ -1005,7 +1005,9 @@ function smokeTest() {
         KM.inputs.remove(m);
         return JSON.stringify(r); })()`));
       log('latar AI & mirroring: ' + JSON.stringify(sg));
-      if (sg.state !== 'ready' || !sg.mask) { fail++; log('GAGAL: mesin Latar AI tidak berjalan'); }
+      const segNat = await js('!!(KM.nengine && KM.nengine.segNative && KM.nengine.state === "ready")');
+      if (segNat) log('latar AI: dijalankan mesin native (model segmentasi di mesin) — MediaPipe di tampilan tidak dipakai');
+      else if (sg.state !== 'ready' || !sg.mask) { fail++; log('GAGAL: mesin Latar AI tidak berjalan'); }
       if (!sg.mirror.sup || !sg.mirror.port || sg.mirror.ws !== 1) { fail++; log('GAGAL: input Mirroring HP (WebCodecs / port / feed)'); }
     } catch (e) { fail++; log('GAGAL latar AI: ' + e.message); }
     // --- Penerima AirPlay (iPhone tanpa aplikasi): helper menyala, mengumumkan diri, video uji terdekode di input ---
@@ -1406,7 +1408,7 @@ function smokeTest() {
           await post('/utc/api/klm/cmd', { cmd: 'hideall' }); await wait(2500);
           log('mesin native setelah grafis disembunyikan: ' + await js('JSON.stringify({ pgm: KM.nengine.pgm, why: KM.nengine.why.pgm, ulay: KM.nengine.utcState().ulay })'));
         } catch (e) { fail++; log('GAGAL mesin native + UTC: ' + e.message); }
-        await js('KM.nengine.set(false)'); await wait(800);
+        await js('KM.nengine.stop()'); await wait(800); // (uji jalur cadangan: mesin dihentikan paksa — pengguna tidak bisa mematikannya)
         const off = await js('JSON.stringify({ pvw: KM.nengine.pvw, state: KM.nengine.state })');
         log('mesin native dimatikan: ' + off);
         if (JSON.parse(off).pvw) { fail++; log('GAGAL: monitor Preview tidak kembali ke tampilan biasa'); }
@@ -1619,6 +1621,36 @@ function smokeTest() {
           if (!m4.mv.ok || m4.mv.n !== 1 || !m4.mv.ext || !m4.mv.closed || !m4.nat || dur < 2.5) { fail++; log('GAGAL: M4 monitor/MultiView mesin atau MultiCorder native'); }
           else log('M4: OK — MultiView tampil di jendela mesin, MultiCorder merekam input lewat mesin native');
         } catch (e) { fail++; log('GAGAL M4: ' + e.message); }
+        // KLM Native selalu aktif: (1) input yang belum siap (KLMCAM tanpa HP) tidak lagi membuat live/rekam jatuh ke jalur tampilan;
+        // (2) mesin native berhenti di tengah live & rekam → mesin dinyalakan lagi, live dilanjutkan ke tujuan yang sama, rekaman ke file baru
+        try {
+          const { spawn } = require('child_process'), ffp = server.hub.ffmpegPath();
+          const probe = (file) => new Promise((res) => { let o = ''; const q = spawn(ffp, ['-hide_banner', '-i', file, '-map', '0', '-f', 'null', '-'], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', (c) => res({ code: c, info: (o.match(/Duration: [^,]+|Stream #[^\n]+/g) || []).join(' | ').slice(0, 400) })); q.on('error', (e) => res({ code: -1, info: e.message })); });
+          const parts = []; let rxOn = true, rxN = 0;
+          const rxLoop = () => { if (!rxOn) return; const f = path.join(out, 'tahan-' + (++rxN) + '.flv'); parts.push(f); try { fs.unlinkSync(f); } catch (e) {}
+            const p = spawn(server.hub.ffmpegPath(), ['-hide_banner', '-y', '-listen', '1', '-i', 'rtmp://127.0.0.1:19361/live/kunci7', '-c', 'copy', '-f', 'flv', f], { windowsHide: true }); p.stderr.on('data', () => {}); p.on('exit', () => setTimeout(rxLoop, 200)); rxLoop.p = p; };
+          rxLoop(); await wait(1000);
+          const pre = JSON.parse(await js(`(() => { const k = KM.inputs.create('klmcam', { title: 'KLMCAM tanpa HP', opts: { slot: 11 } }); const b = KM.inputs.create('bars', { title: 'Bars tahan' }); KM.engine.cut(b.id); KM.engine.setPreview(k.id);
+            const c = KM.live.cfg(); c.accounts = [{ id: 'accTahan', platform: 'custom', name: 'RTMP tahan', url: 'rtmp://127.0.0.1:19361/live', key: 'kunci7', mode: 'key', on: true }]; KM.saveSettings();
+            window.__tahan = [k.id, b.id]; return JSON.stringify({ why: KM.nengine.outWhy(), warn: KM.nengine.outWarn() }); })()`));
+          await wait(1500);
+          const st1 = await js(`(async () => { const s = await KM.rec.startStreaming(); const r = await KM.rec.startRecording(); await new Promise((x) => setTimeout(x, 300)); return JSON.stringify({ s, r, enc: KM.rec.streamEncoder, nat: !!KM.rec.streamNative, rec: KM.rec.recNative || null, file: (KM.nengine.outs.get(KM.rec.recNative) || {}).path || '' }); })()`).then(JSON.parse);
+          await wait(6000);
+          nEngine.write('quit'); // mesin native berhenti mendadak di tengah live & rekam
+          let st2 = null; for (let i = 0; i < 60; i++) { await wait(1000); st2 = await js(`JSON.stringify({ on: KM.state.streaming, nat: !!KM.rec.streamNative, busy: KM.rec.autoRes.busy, why: KM.rec.autoRes.last, rec: KM.state.recording, recNat: KM.rec.recNative || null, eng: KM.nengine.state })`).then(JSON.parse); if (st2.on && st2.nat && st2.rec && st2.recNat && st2.recNat !== st1.rec) break; }
+          await wait(6000);
+          const st3 = await js(`(async () => { const f2 = (KM.nengine.outs.get(KM.rec.recNative) || {}).path || ''; KM.rec.stopRecording(); await KM.rec.recDone; await KM.rec.stopStreaming(true); return JSON.stringify({ f2 }); })()`).then(JSON.parse);
+          await wait(3000); rxOn = false; try { rxLoop.p.kill(); } catch (e) {}
+          await js(`(() => { for (const id of window.__tahan || []) { const i = KM.getInput(id); if (i) KM.inputs.remove(i); } KM.live.cfg().accounts = []; KM.saveSettings(); return 1; })()`);
+          const sizes = parts.map((f) => (fs.existsSync(f) ? fs.statSync(f).size : 0));
+          const pr1 = st1.file ? await probe(st1.file) : { code: -1, info: '' }, pr2 = st3.f2 ? await probe(st3.f2) : { code: -1, info: '' };
+          log('Native selalu aktif: sebelum live ' + JSON.stringify(pre) + ' • mulai ' + JSON.stringify(st1) + ' • setelah mesin berhenti ' + JSON.stringify(st2) + ' • diterima RTMP per sambungan ' + JSON.stringify(sizes) + ' • rekaman 1 ' + pr1.code + ' ' + (pr1.info || '').slice(0, 120) + ' • rekaman 2 ' + st3.f2 + ' ' + pr2.code);
+          if (pre.why !== '' || !st1.s || !st1.nat || st1.enc !== 'native' || !st1.rec) { fail++; log('GAGAL: live/rekam tidak lewat mesin native saat ada input yang belum siap'); }
+          else if (!st2 || !st2.on || !st2.nat || !st2.rec || !st2.recNat || st2.recNat === st1.rec) { fail++; log('GAGAL: live/rekam tidak dilanjutkan otomatis setelah mesin native berhenti'); }
+          else if (!(sizes[0] > 20000 && sizes[1] > 20000)) { fail++; log('GAGAL: tujuan live tidak menerima siaran lagi setelah dilanjutkan'); }
+          else if (pr1.code !== 0 || !/h264/.test(pr1.info) || pr2.code !== 0) { fail++; log('GAGAL: file rekaman sebelum/sesudah mesin berhenti rusak'); }
+          else log('Native selalu aktif: OK — live & rekam lewat mesin walau ada input belum siap; mesin berhenti → live dilanjutkan ke tujuan yang sama, rekaman lanjut ke file baru (file lama utuh)');
+        } catch (e) { fail++; log('GAGAL native selalu aktif: ' + e.message); }
         // KLM N6: KLMCAM di proses terpisah — HP (tiruan) tetap tersambung & frame tetap sampai ke mesin saat tampilan crash
         let ph = null;
         try {

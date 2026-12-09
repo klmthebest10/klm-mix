@@ -25,12 +25,13 @@
 (function (KM) {
   const N = KM.nengine = { segNative: false, segInfo: '', pvw: false, pgm: false, state: 'off', adapter: '', fps: 0, mem: 0, ms: 0, why: { pvw: '', pgm: '' }, available: false };
   const el = () => !!(window.klm && window.klm.isElectron && window.klm.send);
-  // KLM Native (M1): mesin native = inti siaran → menyala bawaan, juga sekali untuk pengguna lama (masih bisa dimatikan di
-  // Pengaturan → Performa). PC tanpa dukungan mesin native otomatis tetap memakai jalur lama.
-  if (KM.settings.nativeV2 !== 1) { KM.settings.nativeEngine = true; KM.settings.nativeAuto = true; KM.settings.nativeV2 = 1; try { KM.saveSettings(); } catch (e) {} }
-  if (KM.settings.nativeCam == null) KM.settings.nativeCam = true; // berlaku hanya bila mesin native menyala
-  if (KM.settings.nativeKlmcam == null) KM.settings.nativeKlmcam = true;
-  if (KM.settings.nativeOut == null) KM.settings.nativeOut = true; // rekam/streaming lewat mesin native bila semua sumber didukung
+  // KLM Native = inti siaran → SELALU aktif (tidak ada lagi pilihan mematikannya). Semua bagiannya dipaksa menyala, juga untuk
+  // pengguna lama yang pernah mematikannya dan preset lama yang membawa nilai mati. PC tanpa mesin native (file mesin tidak ada /
+  // mesin tidak bisa berjalan) otomatis memakai jalur cadangan.
+  const NATIVE_KEYS = ['nativeEngine', 'nativeCam', 'nativeKlmcam', 'nativeOut', 'nativeAudio', 'nativeMix', 'nativeMic', 'nativeMon', 'nativeBridge', 'nativeNetOut', 'nativeCards', 'nativeNdi'];
+  function forceNative() { let ch = false; for (const k of NATIVE_KEYS) if (KM.settings[k] !== true) { KM.settings[k] = true; ch = true; } KM.settings.nativeAuto = false; KM.settings.nativeV2 = 3; return ch; }
+  if (forceNative()) { try { KM.saveSettings(); } catch (e) {} }
+  KM.on('settings', () => { if (forceNative()) { try { KM.saveSettings(); } catch (e) {} } });
 
   let running = false, ready = false, frameN = 0;
   const srcSent = new Map();   // id native → spesifikasi terakhir
@@ -178,7 +179,7 @@
   }
 
   // ---------- apakah monitor bisa ditampilkan native sekarang ----------
-  const rawEid = (i) => (i.type === 'browser' && i.rt.osr ? 'w' + i.rt.winId : i.type === 'camera' && i.rt.ncam ? i.rt.ncam : i.type === 'klmcam' || (i.type === 'call' && i.rt.host) ? kidOf(i) : i.type === 'mix' ? 'X' + nid(i) : bridgeOf(i) ? gidOf(i) : MEDIA_TYPES.has(i.type) ? (mediaIdOf(i) || nid(i)) : nid(i));
+  const rawEid = (i) => (i.type === 'browser' && i.rt.osr ? 'w' + i.rt.winId : i.type === 'camera' && i.rt.ncam ? i.rt.ncam : i.type === 'klmcam' || (i.type === 'call' && i.rt.host) ? (bridgeOf(i) ? gidOf(i) : kidOf(i)) : i.type === 'mix' ? 'X' + nid(i) : bridgeOf(i) ? gidOf(i) : MEDIA_TYPES.has(i.type) ? (mediaIdOf(i) || nid(i)) : nid(i));
   const eidOf = (i) => (hasLayers(i) ? 'C' + nid(i) : rawEid(i));
   // ---- komposisi berlapis (Fase 7): Virtual Set & input dengan kotak PiP
   const comps = new Map(); // id komposisi → string perintah terakhir
@@ -941,12 +942,17 @@
   const outs = new Map(); // oid → { kind, enc, hw, wait, stopWait, err, frames }
   N.outs = outs;
   let oSeq = 0, warnedWhy = '';
+  // Rekam / live / SRT / NDI SELALU lewat mesin native selama mesin siap. Dulu satu input yang belum didukung (mis. KLMCAM yang HP-nya
+  // belum tersambung, file yang masih dimuat) membuat SELURUH siaran jatuh ke jalur tampilan (MediaRecorder): bitrate tidak patuh,
+  // kecepatan < 1× (YouTube buffering) dan siaran ikut berhenti saat tampilan dimuat ulang. Sekarang hal itu hanya peringatan (outWarn).
   N.outWhy = function () {
     if (!el() || !running || !ready) return 'mesin native mati';
-    if (KM.settings.nativeOut === false) return 'dimatikan di pengaturan';
+    return '';
+  };
+  N.outWarn = function () {
+    if (!el() || !running || !ready) return '';
     const base = pgmBaseWhy(); if (base) return base;
-    for (const i of KM.state.inputs) {
-      if (N.relaxInputs && i.id !== KM.state.programId && i.id !== KM.state.previewId) continue; // (uji otomatis)
+    for (const i of usedInputs()) { // hanya yang sedang tayang / di Preview / overlay
       const t = KM.inputTypes[i.type]; if (!t || t.noVideo) continue;
       if (KM.utc && ((KM.utc.input && KM.utc.input() === i) || (KM.utc.score && KM.utc.score.input && KM.utc.score.input() === i)) && i.id !== KM.state.programId) continue; // grafis UTC → lapisan DSK
       if (!spec(i)) return 'input "' + i.title + '" (' + label(i) + ') belum didukung mesin native';
@@ -1181,6 +1187,8 @@
     const t = KM.inputTypes[inp.type]; if (!t || t.noVideo || hasLayers(inp)) return '';
     const vt = inp.rt.stream && inp.rt.stream.getVideoTracks().find((x) => x.readyState === 'live');
     if (inp.type === 'call') return vt ? 'track' : 'canvas';
+    // KLMCAM yang HP-nya belum tersambung / frame-nya belum tiba: gambar "menunggu HP" dari KLM dikirim ke mesin (bukan hitam di rekaman/live)
+    if (inp.type === 'klmcam') { const k = kcams.get(kidOf(inp)); return k && k.ok && !k.err && Date.now() - k.last < 30000 ? '' : 'canvas'; }
     // UTC Acara / Score sebagai input: grafisnya sudah tayang native sebagai lapisan DSK → dijembatani hanya saat input itu sendiri
     // di Program (output tetap native); di Preview/daftar input digambar KLM seperti dulu (beban tampilan tidak bertambah)
     if (inp.type === 'utc' || inp.type === 'score') return inp.id === KM.state.programId || KM.engine.isLive(inp) ? 'canvas' : '';
@@ -1388,6 +1396,8 @@
   // dinyalakan otomatis (KLM Native) tetapi PC tanpa GPU (hanya penggambar perangkat lunak Windows): mesin native justru
   // lebih berat → kembali ke jalur biasa. Masih bisa dinyalakan manual di Pengaturan → Performa.
   function autoOff(adapter) {
+    return false; // mesin native selalu aktif, juga di PC tanpa GPU (penggambar perangkat lunak Windows) — siaran stabil lebih penting
+    // eslint-disable-next-line no-unreachable
     if (!KM.settings.nativeAuto || !/basic render|warp/i.test(adapter || '')) return false;
     running = false; ready = false; N.pvw = N.pgm = false; N.state = 'off'; N.adapter = adapter || '';
     KM.settings.nativeEngine = false; KM.settings.nativeAuto = false; KM.saveSettings();
@@ -1424,7 +1434,7 @@
   const probeWait = [];
   N.probe = (bus, fx, fy) => new Promise((res) => { if (!running) return res(null); probeWait.push(res); cmd('probe ' + bus + ' ' + (+fx).toFixed(4) + ' ' + (+fy).toFixed(4)); setTimeout(() => { const i = probeWait.indexOf(res); if (i >= 0) { probeWait.splice(i, 1); res(null); } }, 2000); });
   N.utcState = () => ({ want: utcWant, err: utcErr, ready: [...uready], ulay: ulaySent });
-  N.set = (on) => { KM.settings.nativeEngine = !!on; KM.settings.nativeAuto = false; KM.saveSettings(); if (on) N.start(); else N.stop(); };
+  N.set = () => { forceNative(); KM.saveSettings(); N.start(); }; // tidak bisa dimatikan lagi (mesin native = inti siaran)
   N.status = () => (el() ? window.klm.invoke('nengine:status').catch(() => null) : Promise.resolve(null));
 
   if (el()) {

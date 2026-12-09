@@ -255,8 +255,8 @@ function setup({ win, log = () => {} }) {
       if (P !== p) return; P = null; log('[nengine] mesin berhenti, kode ' + code); outsM.clear();
       dropUtc(); camDropAll(); if (hProc && k32()) { try { k32().CloseHandle(hProc); } catch (e) {} } hProc = 0;
       toWin('exit ' + code);
-      if (want && restarts < 3) { restarts++; st = { state: 'restarting' }; setTimeout(() => { if (want) { start(); toWin('restart'); } }, 800 * restarts); }
-      else if (want) st = { state: 'error', msg: 'mesin native berhenti (kode ' + code + ')' };
+      // mesin native = inti siaran → selalu dinyalakan lagi (jeda bertambah sampai maks. 10 dtk bila gagal berulang)
+      if (want) { restarts++; st = { state: 'restarting', msg: 'mesin native berhenti (kode ' + code + ')' }; setTimeout(() => { if (want && !P) { start(); toWin('restart'); } }, Math.min(10000, 800 * restarts)); }
       else st = { state: 'off' };
     });
     return st;

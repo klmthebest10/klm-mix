@@ -45,8 +45,16 @@
   // ---------- REKAM ----------
   // output native (mesin video native): Program dikodekan langsung di GPU, kanvas Program JS tidak perlu dicat
   const nativeOk = () => !!(KM.nengine && KM.nengine.outWhy && KM.isElectron && KM.nengine.outWhy() === '');
-  R.startRecording = async function () {
+  // mesin native sedang menyala / mulai ulang saat tombol ditekan → tunggu sebentar (maks. 12 dtk) supaya tetap lewat mesin
+  async function nativeWait() {
+    const N = KM.nengine; if (!KM.isElectron || !N || N.available === false || nativeOk() || N.state === 'off' || /^gagal/.test(N.state || '')) return;
+    KM.toast('Menunggu mesin native siap…', 'info', 3000);
+    for (let i = 0; i < 48 && !nativeOk(); i++) await new Promise((r) => setTimeout(r, 250));
+  }
+  R.startRecording = async function (opt) {
     if (S.recording) return true;
+    if (!(opt && opt.nativeOnly)) await nativeWait();
+    if (opt && opt.nativeOnly && !nativeOk()) return false;
     if (nativeOk()) {
       try {
         const name = 'KLM-' + KM.stamp() + '.mp4', folder = await KM.defaultFolder('rec'), path = KM.joinPath(folder, name);
@@ -57,13 +65,16 @@
         }
         if (!x) x = await KM.nengine.outStart('file', oo);
         x.path = path;
-        x.onEnd = (y) => { if (R.recNative !== y.id) return; R.recNative = null; S.recording = false; KM.toast('Rekaman native berhenti' + (y.err ? ': ' + y.err : '') + ' — tersimpan: ' + path, y.err ? 'warn' : 'ok', 7000); R.lastRecording = path; KM.changed('rec'); };
+        x.onEnd = (y) => { if (R.recNative !== y.id) return; R.recNative = null; S.recording = false; R.lastRecording = path; KM.changed('rec');
+          // berhenti tanpa diminta (mis. mesin native mulai ulang): file sejauh ini aman (MP4 terfragmentasi) → lanjut otomatis ke file baru
+          KM.toast('⚠ Rekaman terputus' + (y.err ? ' (' + y.err + ')' : '') + ' — tersimpan: ' + path + '. Melanjutkan ke file baru…', 'warn', 8000);
+          recResume(); };
         R.recNative = x.id; R.recT0 = Date.now(); S.recording = true;
         R.recDone = new Promise((r) => { R.recDoneRes = r; });
         KM.toast('● Merekam (mesin native, ' + (x.hw ? 'GPU ' : '') + (x.enc || 'H.264') + ') ke ' + name, 'rec');
         KM.changed('rec');
         return true;
-      } catch (e) { R.nativeErr = e.message; KM.toast('Rekam native gagal (' + e.message + ') — memakai perekam biasa', 'warn', 6000); }
+      } catch (e) { R.nativeErr = e.message; if (opt && opt.nativeOnly) return false; KM.toast('Rekam native gagal (' + e.message + ') — memakai perekam biasa', 'warn', 6000); }
     }
     const mime = pickMime(KM.settings.recFormat);
     if (!mime) { KM.toast('Browser tidak mendukung perekaman', 'err'); return false; }
@@ -80,7 +91,22 @@
     KM.changed('rec');
     return true;
   };
+  // rekaman yang terputus sendiri dilanjutkan ke file baru (tunggu mesin native siap ±15 dtk; bila tidak kembali → perekam biasa)
+  let recResBusy = false;
+  async function recResume() {
+    if (recResBusy) return; recResBusy = true; R.recResuming = true;
+    try {
+      for (let n = 0; n < 8 && R.recResuming && !S.recording; n++) {
+        const okEng = await engineSettled(() => !R.recResuming);
+        if (!R.recResuming || S.recording) break;
+        if (await R.startRecording({ nativeOnly: okEng && n < 5 })) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    } catch (e) { KM.toast('Rekaman tidak bisa dilanjutkan otomatis: ' + e.message, 'err', 8000); }
+    finally { recResBusy = false; R.recResuming = false; }
+  }
   R.stopRecording = function () {
+    R.recResuming = false; // operator menekan stop saat rekaman sedang dilanjutkan
     if (!S.recording) return true;
     if (R.recNative) {
       const id = R.recNative, x = KM.nengine.outs.get(id), path = x && x.path; R.recNative = null; S.recording = false; KM.changed('rec');
@@ -91,7 +117,7 @@
     R.recorder = null; S.recording = false; KM.changed('rec');
     return true;
   };
-  R.toggleRecording = () => (S.recording ? R.stopRecording() : R.startRecording());
+  R.toggleRecording = () => (S.recording || R.recResuming ? R.stopRecording() : R.startRecording());
 
   // ---------- ENCODER HARDWARE (dideteksi sekali) ----------
   R.encoders = null;
@@ -106,7 +132,7 @@
   /** KLM Native N1: output mesin lewat pipa (SRT / NDI) bila mesin native siap & semua input bisa native; null = jalur biasa */
   async function natOut(w, h, vk, ak) {
     const N = KM.nengine;
-    if (!KM.isElectron || !N || !N.outStart || !N.outWhy || N.outWhy() || KM.settings.nativeNetOut === false) return null;
+    if (!KM.isElectron || !N || !N.outStart || !N.outWhy || N.outWhy()) return null;
     const ww = w ? w & ~1 : 0, hh = h ? h & ~1 : 0;
     try { return await N.outStart('pipe', { vk, ak, cbr: true, w: ww, h: hh }); } catch (e) { console.warn('[rec] output pipa native', e); return null; }
   }
@@ -174,6 +200,8 @@
       dests = sc.destinations.filter((d) => d.enabled && (d.url || '').trim()).map((d) => ({ enabled: true, url: joinKey(d.url.trim(), (d.key || '').trim()) }));
       if (!dests.length) { KM.toast('Isi URL & stream key dulu di Pengaturan Streaming', 'warn'); KM.ui && KM.ui.openSettings('stream'); return false; }
     }
+    if (!(opt && opt.nativeOnly)) await nativeWait();
+    if (opt && opt.nativeOnly && !nativeOk()) return false;
     if (nativeOk()) { // output native: MPEG-TS H.264+AAC dari mesin native → ffmpeg -c copy
       const cfgN = { encoder: 'copy', inputFormat: 'mpeg', videoBitrate: sc.videoBitrate, audioBitrate: sc.audioBitrate, fps: KM.settings.fps, destinations: dests };
       // KLM Native N2: live HEVC / AV1 (Enhanced RTMP — YouTube): video mesin dienkode ulang dengan encoder GPU yang tersedia
@@ -197,7 +225,9 @@
         return true;
       } catch (e) {
         try { if (rN && rN.ws) { if (rN.ws.readyState === 1) rN.ws.send(JSON.stringify({ kind: 'stop', why: 'output native gagal dimulai' })); rN.ws.close(); } } catch (x) {}
-        R.nativeErr = e.message; KM.toast('Streaming native gagal (' + e.message + ') — memakai jalur biasa', 'warn', 6000);
+        R.nativeErr = e.message;
+        if (opt && opt.nativeOnly) return false; // dilanjutkan otomatis: coba lagi lewat mesin, jangan jatuh ke jalur tampilan
+        KM.toast('Streaming native gagal (' + e.message + ') — memakai jalur biasa', 'warn', 6000);
       }
     }
     const h264 = H264_WEBM.find((m) => MediaRecorder.isTypeSupported(m));
@@ -228,9 +258,68 @@
     else if (m.t === 'net') brNet(m);
     else if (m.t === 'stats') { m.bitrate = (BR.out || BR.cur + (sc.audioBitrate || 160)) + 'kbits/s'; R.stats = m; KM.emit('stream-stats', m); }
     else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
-    else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && R.streamNative) { KM.toast('Streaming terputus. Cek internet / stream key (lihat log di Pengaturan > Streaming).', 'err', 7000); R.stopStreaming(true); }
+    else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && R.streamNative) autoResume('pengirim siaran berhenti');
   };
-  const nativeEnd = (y) => { if (R.streamNative === y.id && S.streaming) { KM.toast('Output native berhenti' + (y.err ? ': ' + y.err : ''), 'err', 7000); R.stopStreaming(true); } };
+  const nativeEnd = (y) => { if (R.streamNative === y.id && S.streaming) autoResume(y.err || 'output mesin berhenti'); };
+  // tunggu mesin native benar-benar siap lagi: output bisa berhenti SEBELUM kabar "mesin berhenti" tiba (status masih "ready"),
+  // jadi beri jeda dulu, lalu tunggu status siap (maks. ±20 dtk). true = mesin siap.
+  async function engineSettled(stop) {
+    const N = KM.nengine; if (!N || N.available === false) return false;
+    await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 40 && !(stop && stop()); i++) { if (N.state === 'ready' && N.outWhy && N.outWhy() === '') return true; await new Promise((r) => setTimeout(r, 500)); }
+    return N.state === 'ready';
+  }
+  // SRT / NDI yang berhenti tanpa diminta (mesin mulai ulang, hub tertutup) dinyalakan lagi otomatis
+  const OR = R.outRes = {};
+  async function outResume(name, start, isOn, why) {
+    if (OR[name]) return; OR[name] = { why, stop: false }; const me = OR[name];
+    KM.toast('⚠ ' + name + ' terputus (' + why + ') — menyambung ulang otomatis…', 'warn', 6000);
+    try {
+      for (let n = 0; n < 20 && !me.stop && !isOn(); n++) {
+        await engineSettled(() => me.stop);
+        if (me.stop) break;
+        try { if (await start()) break; } catch (e) {}
+        await new Promise((r) => setTimeout(r, Math.min(15000, 2000 * (n + 1))));
+      }
+      if (isOn()) KM.toast('● ' + name + ' tersambung lagi', 'ok', 4000);
+    } finally { if (OR[name] === me) delete OR[name]; }
+  }
+  R.outResumeStop = (name) => { if (OR[name]) OR[name].stop = true; };
+  // ---------- LIVE TIDAK BOLEH BERHENTI SENDIRI ----------
+  // Siaran yang terputus TANPA diminta operator (mesin native mulai ulang, pengirim ffmpeg berhenti, tampilan lama kehilangan
+  // koneksi) dilanjutkan otomatis ke tujuan yang sama — YouTube/Facebook melanjutkan siaran yang sama bila tersambung lagi dalam
+  // waktu singkat. Siaran YouTube/Facebook yang dibuat lewat API TIDAK diakhiri. Hanya tombol stop yang menghentikan live.
+  const AR = R.autoRes = { busy: false, tries: [], last: '' };
+  async function autoResume(why) {
+    if (!S.streaming || AR.busy) return;
+    const run = runGet(), dests = (R.nativeDests && R.nativeDests.length ? R.nativeDests : (run && run.dests)) || [];
+    if (!dests.length) { KM.toast('Streaming terputus (' + why + ')', 'err', 7000); R.stopStreaming(true); return; }
+    const now = Date.now(); AR.tries = AR.tries.filter((t) => now - t < 600000); AR.tries.push(now); AR.last = why;
+    AR.busy = true;
+    try {
+      // bongkar siaran lama TANPA mengakhiri siaran API & tanpa menghapus catatan tujuan
+      S.streaming = false;
+      if (R.streamNative) { const id = R.streamNative; R.streamNative = null; try { KM.nengine.outStop(id); } catch (e) {} }
+      try { R.streamer && R.streamer.stop(); } catch (e) {}
+      const sw = R.streamWs; R.streamWs = null; R.streamer = null;
+      try { if (sw && sw.readyState === 1) sw.send(JSON.stringify({ kind: 'stop', why: 'dilanjutkan otomatis: ' + why })); sw && sw.close(); } catch (e) {}
+      KM.changed('stream');
+      KM.toast('⚠ Siaran terputus (' + why + ') — menyambung ulang otomatis…', 'warn', 6000);
+      const resume = { dests, live: KM.live && KM.live.session ? KM.live.session : (run && run.live) };
+      for (let n = 0; n < 40 && !S.streaming; n++) {
+        if (AR.stopReq) break;
+        // mesin native sedang mulai ulang → tunggu siap, lalu lanjut lewat mesin. Jalur cadangan (tampilan) hanya bila mesin tidak
+        // kembali setelah beberapa kali percobaan
+        const okEng = await engineSettled(() => AR.stopReq);
+        if (AR.stopReq) break;
+        try { if (await R.startStreaming({ resume, nativeOnly: okEng && n < 6 })) break; } catch (e) { console.warn('[KLM] lanjut live', e); }
+        await new Promise((r) => setTimeout(r, Math.min(15000, 2000 * (n + 1))));
+      }
+      if (S.streaming) KM.toast('● LIVE dilanjutkan otomatis', 'rec', 5000);
+      else if (!AR.stopReq) { runSet(null); KM.toast('Live tidak bisa dilanjutkan otomatis — cek internet / stream key, lalu tekan Stream lagi', 'err', 10000); }
+    } finally { AR.busy = false; AR.stopReq = false; }
+  }
+  R.autoResume = autoResume;
   /** tampilan baru dimuat (dipulihkan otomatis / proses tampilan sempat berhenti): siaran & rekaman native yang masih
    *  berjalan di mesin diambil alih lagi — live di YouTube/Facebook tidak terputus, rekaman bisa dihentikan & tersimpan */
   R.adoptOuts = function () { if (!R._adopting) R._adopting = adoptOuts().finally(() => { R._adopting = null; }); return R._adopting; };
@@ -251,7 +340,7 @@
           else if (m.t === 'started' && m.kind === 'ndi') { R.ndiNat = o.id; S.ndiOut = true; KM.changed('ndi'); }
           else if (m.t === 'status' && S.srt) { R.srtStatus = m.status; R.srtMsg = m.msg; KM.changed('srt'); }
           else if (m.t === 'stats' && S.srt) { R.srtStats = m; KM.emit('srt-stats', m); }
-          else if (m.t === 'closed-native' || m.t === 'closed') { if (R.srtNat === o.id && S.srt) R.stopSrt(true); if (R.ndiNat === o.id && S.ndiOut) { S.ndiOut = false; R.ndiNat = null; KM.changed('ndi'); } }
+          else if (m.t === 'closed-native' || m.t === 'closed') { if (R.srtNat === o.id && S.srt) { R.stopSrt(true); outResume('SRT', () => R.startSrt(), () => S.srt, m.why || 'output berhenti'); } if (R.ndiNat === o.id && S.ndiOut) { S.ndiOut = false; R.ndiNat = null; KM.changed('ndi'); outResume('NDI', () => R.startNdi(), () => S.ndiOut, m.why || 'output berhenti'); } }
           else if (m.t === 'error') KM.nengine.outStop(o.id); // tidak ada sesi hub (mis. hub dimulai ulang) → hentikan output yatim
         }).then((r) => { if (R.srtNat === o.id) R.srtWs = r.ws; if (R.ndiNat === o.id) R.ndiWs = r.ws; });
       } else if (o.kind === 'iso') { // MultiCorder native yang tetap merekam selama tampilan dipulihkan
@@ -279,10 +368,7 @@
     else if (m.t === 'net') { if (gen === plainGen) brNet(m); }
     else if (m.t === 'stats') { if (gen === plainGen) { R.stats = m; KM.emit('stream-stats', m); } }
     else if (m.t === 'log') { R.log = ((R.log || '') + m.msg).slice(-6000); KM.emit('stream-log', m.msg); }
-    else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && gen === plainGen && !R.swapping) {
-      KM.toast('Streaming terputus. Cek internet / stream key (lihat log di Pengaturan > Streaming).', 'err', 7000);
-      R.stopStreaming(true);
-    }
+    else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && gen === plainGen && !R.swapping) autoResume('pengirim siaran berhenti');
   };
 
   // ---------- BITRATE LANGSUNG & BITRATE DINAMIS ----------
@@ -417,6 +503,7 @@
     return true;
   };
   R.stopStreaming = async function (silent) {
+    if (silent !== true && AR.busy) { AR.stopReq = true; runSet(null); if (KM.live) R.liveEnd = KM.live.finish(); KM.toast('Streaming dihentikan'); KM.changed('stream'); return true; } // operator menekan stop saat sedang menyambung ulang
     if (!S.streaming) return true;
     S.streaming = false; runSet(null);
     if (R.streamNative) { const id = R.streamNative; R.streamNative = null; KM.nengine.outStop(id); }
@@ -429,7 +516,7 @@
     KM.changed('stream');
     return true;
   };
-  R.toggleStreaming = () => (S.streaming ? R.stopStreaming() : R.startStreaming());
+  R.toggleStreaming = () => (S.streaming || AR.busy ? R.stopStreaming() : R.startStreaming());
   // dipakai output vertikal 9:16 (vertical.js)
   Object.assign(R, { openHubOut, pipeRecorder, makeWriter, joinKey });
 
@@ -469,7 +556,7 @@
         if (R.srtSlow >= 8 && !R.srtWarned) { R.srtWarned = true; KM.toast('SRT: encoder tidak kuat realtime (' + m.speed + '). Turunkan resolusi ke 720p / bitrate, atau pakai encoder GPU di Pengaturan → SRT / TV.', 'warn', 9000); }
       }
       else if (m.t === 'log') { R.srtLog = (R.srtLog + m.msg).slice(-6000); }
-      else if ((m.t === 'closed' || m.t === 'closed-native') && S.srt) { R.stopSrt(true); KM.toast('Output SRT berhenti' + (m.why ? ': ' + m.why : ' (hub media tertutup)'), 'err', 6000); }
+      else if ((m.t === 'closed' || m.t === 'closed-native') && S.srt) { R.stopSrt(true); outResume('SRT', () => R.startSrt(), () => S.srt, m.why || 'hub media tertutup'); }
     });
     if (!r.ok) { R.srtStatus = 'off'; if (nat) KM.nengine.outStop(nat.id); KM.toast('SRT gagal: ' + r.msg, 'err', 6000); KM.changed('srt'); return false; }
     if (nat) { R.srtWs = r.ws; R.srtNat = nat.id; R.srtRec = null; S.srt = true; R.srtT0 = Date.now(); R.srtEncoder = 'mesin native (' + (nat.enc || 'GPU') + ')'; KM.toast('SRT (mesin native) ' + (c.mode === 'listener' ? 'menunggu gateway di port ' + c.port : 'menyambung ke ' + c.host + ':' + c.port) + '…', 'rec', 3500); KM.changed('srt'); return true; }
@@ -483,6 +570,7 @@
     return true;
   };
   R.stopSrt = function (silent) {
+    if (silent !== true) R.outResumeStop('SRT');
     if (!S.srt) return true;
     S.srt = false; R.srtStatus = 'off'; R.srtStats = null;
     if (R.srtNat) { try { R.srtWs.send(JSON.stringify({ kind: 'stop' })); } catch (e) {} R.srtNat = null; }
@@ -588,6 +676,7 @@
     return true;
   };
   R.stopNdi = function () {
+    R.outResumeStop('NDI');
     if (!S.ndiOut) return true;
     S.ndiOut = false;
     if (R.ndiEng) { KM.nengine.ndiStop('n1'); KM.nengine.ndiStop('n2'); R.ndiEng = null; KM.changed('ndi'); return true; }
