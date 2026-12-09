@@ -2219,7 +2219,7 @@ static void oStop(const std::string& id) {
 }
 // ---- KLM Native M6: replay buffer (seperti OBS) — N detik terakhir Program dienkode terus ke MPEG-TS di memori; "simpan"
 // menulis potongan mulai dari frame kunci (SPS/IDR) + tabel PAT/PMT ke file .ts (KLM lalu mengemasnya ulang jadi .mp4)
-struct RBuf { std::mutex mx; std::deque<std::pair<double, std::vector<uint8_t>>> q; size_t bytes = 0; double secs = 30; };
+struct RBuf { std::mutex mx; std::deque<std::pair<double, std::vector<uint8_t>>> q; size_t bytes = 0; double secs = 30; std::vector<uint8_t> hdr; };
 static std::shared_ptr<RBuf> g_rb;
 static const char* RB_ID = "rbuf";
 static void rbStop() { if (g_out.count(RB_ID)) oStop(RB_ID); g_rb.reset(); emit("rbis 0 0"); }
@@ -2230,6 +2230,7 @@ static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
   auto sink = [wk](const char* p, ULONG n) {
     auto r = wk.lock(); if (!r || !n) return; const double t = nowMs();
     std::lock_guard<std::mutex> l(r->mx);
+    if (r->hdr.size() < 8192) r->hdr.insert(r->hdr.end(), (const uint8_t*)p, (const uint8_t*)p + std::min<size_t>(n, 8192 - r->hdr.size())); // kepala aliran (pack + system header + PSM)
     r->q.emplace_back(t, std::vector<uint8_t>(p, p + n)); r->bytes += n;
     while (!r->q.empty() && (r->q.front().first < t - (r->secs + 4) * 1000 || r->bytes > 600u * 1024 * 1024)) { r->bytes -= r->q.front().second.size(); r->q.pop_front(); }
   };
@@ -2262,21 +2263,39 @@ static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre)
     for (size_t i = 0; i < 48 && i < b.size(); i++) { char x[4]; snprintf(x, sizeof x, "%02x", b[i]); g_rbDiag += x; } }
   return -1;
 }
+/** MPEG-PS (keluaran sink MPEG2 Media Foundation): mulai dari pack header terakhir sebelum SPS H.264 pertama */
+static long long rbCutPS(const std::vector<uint8_t>& b, const std::vector<uint8_t>& hdr, std::vector<uint8_t>& pre) {
+  long long lastPack = -1;
+  for (size_t i = 0; i + 4 < b.size(); i++) {
+    if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 1) continue;
+    const uint8_t c = b[i + 3];
+    if (c == 0xBA) { lastPack = (long long)i; continue; }
+    if (!(c & 0x80) && (c & 0x1f) == 7 && lastPack >= 0) { // SPS → frame kunci berikutnya
+      size_t e = 0; while (e + 4 < hdr.size() && !(hdr[e] == 0 && hdr[e + 1] == 0 && hdr[e + 2] == 1 && (hdr[e + 3] == 0xE0 || hdr[e + 3] == 0xC0 || hdr[e + 3] == 0xBD))) e++;
+      pre.assign(hdr.begin(), hdr.begin() + std::min(e, hdr.size())); // pack + system header + PSM (jenis codec H.264/AAC)
+      return lastPack;
+    }
+  }
+  return -1;
+}
 static void rbSave(const std::string& path) {
   auto rb = g_rb; if (!rb) { emit("rberr replay buffer belum aktif"); return; }
   std::vector<uint8_t> all; double t0 = 0, t1 = 0;
   { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - rb->secs * 1000;
     for (auto& c : rb->q) { if (c.first < cut && &c != &rb->q.back()) continue; if (!t0) t0 = c.first; t1 = c.first; all.insert(all.end(), c.second.begin(), c.second.end()); } }
-  std::vector<uint8_t> pre; const long long st = rbCut(all, pre);
+  std::vector<uint8_t> pre, hdr; { std::lock_guard<std::mutex> l(rb->mx); hdr = rb->hdr; }
+  const bool ps = hdr.size() > 4 && hdr[0] == 0 && hdr[1] == 0 && hdr[2] == 1 && hdr[3] == 0xBA;
+  const long long st = ps ? rbCutPS(all, hdr, pre) : rbCut(all, pre);
   if (st < 0) { emit("rberr belum ada frame kunci di penyangga (tunggu 2 detik) [%s]", g_rbDiag.c_str()); return; }
   std::wstring wp = widen(path); for (size_t i = 3; i < wp.size(); i++) if (wp[i] == L'\\' || wp[i] == L'/') CreateDirectoryW(wp.substr(0, i).c_str(), nullptr);
   HANDLE f = CreateFileW(wp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (f == INVALID_HANDLE_VALUE) { emit("rberr tidak bisa menulis file (%lu)", GetLastError()); return; }
   DWORD w = 0; bool ok = true;
   if (!pre.empty()) ok = WriteFile(f, pre.data(), (DWORD)pre.size(), &w, nullptr) != 0;
-  // tulis paket TS 188 byte standar (tanpa cap waktu M2TS) → terbaca semua pemutar & ffmpeg
+  // TS: paket 188 byte standar (tanpa cap waktu M2TS); PS: apa adanya mulai pack header
   std::vector<uint8_t> outb; outb.reserve(all.size());
-  for (size_t p = (size_t)st; p + 188 <= all.size(); p += g_rbPkt) if (all[p] == 0x47) outb.insert(outb.end(), all.begin() + p, all.begin() + p + 188);
+  if (ps) outb.assign(all.begin() + st, all.end());
+  else for (size_t p = (size_t)st; p + 188 <= all.size(); p += g_rbPkt) if (all[p] == 0x47) outb.insert(outb.end(), all.begin() + p, all.begin() + p + 188);
   const size_t n = outb.size();
   if (ok) ok = WriteFile(f, outb.data(), (DWORD)n, &w, nullptr) != 0;
   CloseHandle(f);
@@ -3150,7 +3169,7 @@ static int selftest(bool warp) {
       command("del isoA"); DeleteFileW(isof.c_str());
     }
     { // KLM Native M6: replay buffer — simpan N detik terakhir, mulai dari frame kunci
-      const std::wstring rbf = mp4 + L".replay.ts"; DeleteFileW(rbf.c_str());
+      const std::wstring rbf = mp4 + L".replay.mpg"; DeleteFileW(rbf.c_str());
       command("rbuf 640 360 30 2000 128 5");
       if (!g_rb || !g_out.count("rbuf")) { emit("  GAGAL replay buffer tidak mulai"); ok = 0; }
       else {

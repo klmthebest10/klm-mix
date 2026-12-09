@@ -337,8 +337,8 @@ ipcMain.handle('dialog:folder', async (e, opts) => {
 ipcMain.handle('file:read-text', (e, p) => fs.readFileSync(p, 'utf8'));
 // KLM Native M6 — replay buffer: .ts dari mesin → .mp4 (salin aliran, tanpa enkode ulang)
 ipcMain.handle('media:remux', async (e, src) => {
-  const p = String(src || ''); if (!/\.ts$/i.test(p) || !fs.existsSync(p)) throw new Error('file tidak ditemukan');
-  const dst = p.replace(/\.ts$/i, '.mp4');
+  const p = String(src || ''); if (!/\.(ts|mpg)$/i.test(p) || !fs.existsSync(p)) throw new Error('file tidak ditemukan');
+  const dst = p.replace(/\.(ts|mpg)$/i, '.mp4');
   const code = await new Promise((res) => { try { const q = require('child_process').spawn(server.hub.ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', p, '-map', '0', '-c', 'copy', '-movflags', '+faststart', dst], { windowsHide: true }); q.on('close', res); q.on('error', () => res(-1)); } catch (x) { res(-1); } });
   if (code === 0 && fs.existsSync(dst) && fs.statSync(dst).size > 0) { try { fs.unlinkSync(p); } catch (x) {} return dst; }
   return p; // gagal dikemas ulang: file .ts tetap bisa diputar

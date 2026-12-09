@@ -1028,7 +1028,7 @@
   RB.stop = function () { if (running) cmd('rbuf stop'); RB.state = false; audCheck(); KM.changed('rbuf'); };
   RB.save = async function () {
     if (!RB.state) { KM.toast('Replay buffer belum aktif', 'warn'); return ''; }
-    const folder = await KM.defaultFolder('rec'), ts = KM.joinPath(folder, 'Replay-' + KM.stamp() + '.ts');
+    const folder = await KM.defaultFolder('rec'), ts = KM.joinPath(folder, 'Replay-' + KM.stamp() + '.mpg'); // aliran MPEG mesin → dikemas ulang jadi .mp4
     cmd('rbuf save ' + hexStr(ts));
     const r = await new Promise((res) => { RB.saveWait = res; setTimeout(() => { if (RB.saveWait === res) { RB.saveWait = null; res({ err: 'mesin native tidak menjawab' }); } }, 15000); });
     if (r.err) { KM.toast('Replay buffer: ' + r.err, 'warn', 6000); return ''; }
