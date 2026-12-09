@@ -45,8 +45,16 @@
   // ---------- REKAM ----------
   // output native (mesin video native): Program dikodekan langsung di GPU, kanvas Program JS tidak perlu dicat
   const nativeOk = () => !!(KM.nengine && KM.nengine.outWhy && KM.isElectron && KM.nengine.outWhy() === '');
-  R.startRecording = async function () {
+  // mesin native sedang menyala / mulai ulang saat tombol ditekan → tunggu sebentar (maks. 12 dtk) supaya tetap lewat mesin
+  async function nativeWait() {
+    const N = KM.nengine; if (!KM.isElectron || !N || N.available === false || nativeOk() || N.state === 'off' || /^gagal/.test(N.state || '')) return;
+    KM.toast('Menunggu mesin native siap…', 'info', 3000);
+    for (let i = 0; i < 48 && !nativeOk(); i++) await new Promise((r) => setTimeout(r, 250));
+  }
+  R.startRecording = async function (opt) {
     if (S.recording) return true;
+    if (!(opt && opt.nativeOnly)) await nativeWait();
+    if (opt && opt.nativeOnly && !nativeOk()) return false;
     if (nativeOk()) {
       try {
         const name = 'KLM-' + KM.stamp() + '.mp4', folder = await KM.defaultFolder('rec'), path = KM.joinPath(folder, name);
@@ -66,7 +74,7 @@
         KM.toast('● Merekam (mesin native, ' + (x.hw ? 'GPU ' : '') + (x.enc || 'H.264') + ') ke ' + name, 'rec');
         KM.changed('rec');
         return true;
-      } catch (e) { R.nativeErr = e.message; KM.toast('Rekam native gagal (' + e.message + ') — memakai perekam biasa', 'warn', 6000); }
+      } catch (e) { R.nativeErr = e.message; if (opt && opt.nativeOnly) return false; KM.toast('Rekam native gagal (' + e.message + ') — memakai perekam biasa', 'warn', 6000); }
     }
     const mime = pickMime(KM.settings.recFormat);
     if (!mime) { KM.toast('Browser tidak mendukung perekaman', 'err'); return false; }
@@ -88,9 +96,12 @@
   async function recResume() {
     if (recResBusy) return; recResBusy = true; R.recResuming = true;
     try {
-      const N = KM.nengine;
-      for (let i = 0; i < 30 && N && N.available !== false && N.state !== 'ready' && R.recResuming; i++) await new Promise((r) => setTimeout(r, 500));
-      if (R.recResuming && !S.recording) await R.startRecording();
+      for (let n = 0; n < 8 && R.recResuming && !S.recording; n++) {
+        const okEng = await engineSettled(() => !R.recResuming);
+        if (!R.recResuming || S.recording) break;
+        if (await R.startRecording({ nativeOnly: okEng && n < 5 })) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
     } catch (e) { KM.toast('Rekaman tidak bisa dilanjutkan otomatis: ' + e.message, 'err', 8000); }
     finally { recResBusy = false; R.recResuming = false; }
   }
@@ -189,6 +200,8 @@
       dests = sc.destinations.filter((d) => d.enabled && (d.url || '').trim()).map((d) => ({ enabled: true, url: joinKey(d.url.trim(), (d.key || '').trim()) }));
       if (!dests.length) { KM.toast('Isi URL & stream key dulu di Pengaturan Streaming', 'warn'); KM.ui && KM.ui.openSettings('stream'); return false; }
     }
+    if (!(opt && opt.nativeOnly)) await nativeWait();
+    if (opt && opt.nativeOnly && !nativeOk()) return false;
     if (nativeOk()) { // output native: MPEG-TS H.264+AAC dari mesin native → ffmpeg -c copy
       const cfgN = { encoder: 'copy', inputFormat: 'mpeg', videoBitrate: sc.videoBitrate, audioBitrate: sc.audioBitrate, fps: KM.settings.fps, destinations: dests };
       // KLM Native N2: live HEVC / AV1 (Enhanced RTMP — YouTube): video mesin dienkode ulang dengan encoder GPU yang tersedia
@@ -212,7 +225,9 @@
         return true;
       } catch (e) {
         try { if (rN && rN.ws) { if (rN.ws.readyState === 1) rN.ws.send(JSON.stringify({ kind: 'stop', why: 'output native gagal dimulai' })); rN.ws.close(); } } catch (x) {}
-        R.nativeErr = e.message; KM.toast('Streaming native gagal (' + e.message + ') — memakai jalur biasa', 'warn', 6000);
+        R.nativeErr = e.message;
+        if (opt && opt.nativeOnly) return false; // dilanjutkan otomatis: coba lagi lewat mesin, jangan jatuh ke jalur tampilan
+        KM.toast('Streaming native gagal (' + e.message + ') — memakai jalur biasa', 'warn', 6000);
       }
     }
     const h264 = H264_WEBM.find((m) => MediaRecorder.isTypeSupported(m));
@@ -246,6 +261,14 @@
     else if ((m.t === 'ended' || m.t === 'closed') && S.streaming && R.streamNative) autoResume('pengirim siaran berhenti');
   };
   const nativeEnd = (y) => { if (R.streamNative === y.id && S.streaming) autoResume(y.err || 'output mesin berhenti'); };
+  // tunggu mesin native benar-benar siap lagi: output bisa berhenti SEBELUM kabar "mesin berhenti" tiba (status masih "ready"),
+  // jadi beri jeda dulu, lalu tunggu status siap (maks. ±20 dtk). true = mesin siap.
+  async function engineSettled(stop) {
+    const N = KM.nengine; if (!N || N.available === false) return false;
+    await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 40 && !(stop && stop()); i++) { if (N.state === 'ready' && N.outWhy && N.outWhy() === '') return true; await new Promise((r) => setTimeout(r, 500)); }
+    return N.state === 'ready';
+  }
   // SRT / NDI yang berhenti tanpa diminta (mesin mulai ulang, hub tertutup) dinyalakan lagi otomatis
   const OR = R.outRes = {};
   async function outResume(name, start, isOn, why) {
@@ -253,8 +276,7 @@
     KM.toast('⚠ ' + name + ' terputus (' + why + ') — menyambung ulang otomatis…', 'warn', 6000);
     try {
       for (let n = 0; n < 20 && !me.stop && !isOn(); n++) {
-        const N = KM.nengine;
-        for (let i = 0; i < 30 && N && N.available !== false && N.state !== 'ready' && !me.stop; i++) await new Promise((r) => setTimeout(r, 500));
+        await engineSettled(() => me.stop);
         if (me.stop) break;
         try { if (await start()) break; } catch (e) {}
         await new Promise((r) => setTimeout(r, Math.min(15000, 2000 * (n + 1))));
@@ -286,11 +308,11 @@
       const resume = { dests, live: KM.live && KM.live.session ? KM.live.session : (run && run.live) };
       for (let n = 0; n < 40 && !S.streaming; n++) {
         if (AR.stopReq) break;
-        const N = KM.nengine;
-        // mesin native sedang mulai ulang → tunggu siap (maks ±15 dtk), lalu lanjut (jalur biasa bila mesin tidak kembali)
-        for (let i = 0; i < 30 && N && N.available !== false && N.state !== 'ready'; i++) { await new Promise((r) => setTimeout(r, 500)); if (AR.stopReq) break; }
+        // mesin native sedang mulai ulang → tunggu siap, lalu lanjut lewat mesin. Jalur cadangan (tampilan) hanya bila mesin tidak
+        // kembali setelah beberapa kali percobaan
+        const okEng = await engineSettled(() => AR.stopReq);
         if (AR.stopReq) break;
-        try { if (await R.startStreaming({ resume })) break; } catch (e) { console.warn('[KLM] lanjut live', e); }
+        try { if (await R.startStreaming({ resume, nativeOnly: okEng && n < 6 })) break; } catch (e) { console.warn('[KLM] lanjut live', e); }
         await new Promise((r) => setTimeout(r, Math.min(15000, 2000 * (n + 1))));
       }
       if (S.streaming) KM.toast('● LIVE dilanjutkan otomatis', 'rec', 5000);
