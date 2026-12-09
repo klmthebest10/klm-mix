@@ -1155,6 +1155,7 @@ function smokeTest() {
             await wait(3500);
             await js('(() => { const v = KM.getInput(window.__nvid); try { v.rt.el.currentTime = 1; } catch (e) {} KM.engine.cut(window.__nvid); KM.engine.setPreview(window.__nimg); return 1; })()');
             await wait(2500);
+            for (let i = 0; i < 16 && !(await js('KM.nengine.pgm && [...KM.nengine.media.values()].some((m) => m.kind === "video" && m.ok)')); i++) await wait(500); // PC uji tanpa GPU: dekode pertama bisa lambat
             const ms = JSON.parse(await js('JSON.stringify({ media: [...KM.nengine.media.values()].map((m) => ({ kind: m.kind, ok: m.ok, err: m.err, w: m.w, h: m.h })), pgm: KM.nengine.pgm, pvw: KM.nengine.pvw, why: KM.nengine.why })'));
             const pp = await js(`KM.nengine.probe('pvw', 0.5, 0.5).then((p) => JSON.stringify(p))`);
             const pg = await js(`Promise.all([KM.nengine.probe('pgm', 0.03, 0.5), KM.nengine.probe('pgm', 0.97, 0.5)]).then((p) => JSON.stringify(p))`);

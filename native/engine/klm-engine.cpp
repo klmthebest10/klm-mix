@@ -3134,14 +3134,14 @@ static int selftest(bool warp) {
       {
         command("amix 1"); command("aset tA g=-6,s=3"); command("aset tB g=0,s=1,m=1");
         std::vector<int16_t> sn(480 * 2); double ph = 0;
-        double end = nowMs() + 400;
+        double end = nowMs() + 400; float mMax = 0, aMax = 0; // puncak tertinggi selama uji (jadwal Sleep runner CI tidak rata)
         while (nowMs() < end) {
           for (int i = 0; i < 480; i++) { int16_t v = (int16_t)(16383 * std::sin(ph)); ph += 2 * 3.14159265358979 * 1000 / 48000; sn[i * 2] = sn[i * 2 + 1] = v; }
           amixFeed("tA", 48000, 2, sn.data(), 480);
           std::vector<uint8_t> raw((uint8_t*)sn.data(), (uint8_t*)sn.data() + sn.size() * 2); command("apcm tB 48000 2 " + std::to_string(raw.size()), raw);
-          Sleep(10);
+          Sleep(10); if (nowMs() > end - 250) { mMax = std::max(mMax, g_amix.bus[0].pk[0]); aMax = std::max(aMax, g_amix.bus[1].pk[0]); }
         }
-        const float m = g_amix.bus[0].pk[0], a1 = g_amix.bus[1].pk[0];
+        const float m = mMax, a1 = aMax;
         const bool aok = m > 0.18f && m < 0.32f && a1 > 0.18f && a1 < 0.32f && g_amixBlocks > 20;
         emit("  %s mixer audio native: Master %.3f, bus A %.3f (harap ±0,25; tB dibisukan), blok %llu", aok ? "OK " : "GAGAL", m, a1, (unsigned long long)g_amixBlocks);
         if (!aok) ok = 0;
