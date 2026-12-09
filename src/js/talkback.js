@@ -71,6 +71,9 @@
     if (noTb.length === ids.length) { KM.toast('HP belum mendukung talkback — sambung ulang kamera (↻ Ulang) agar halaman kamera terbaru dimuat', 'warn', 6000); return; }
     const now = KM.audio.ctx.currentTime;
     for (const [id, p] of T.peers) p.g.gain.setTargetAtTime(ids.includes(id) ? 1 : 0, now, 0.02);
+    // KLM N6: HP yang koneksinya dipegang proses kamera terpisah → mic dibuka & disalurkan oleh proses itu
+    const hosted = ids.filter((id) => { const pe = KM.link.peers.get(id); return pe && pe.host; });
+    if (hosted.length) KM.link.send({ t: 'ch-cmd', op: 'talk', ids: hosted, on: true, dev: cfg().dev || '', gain: +cfg().gain || 1.4 });
     T.on = true; T.target = target;
     for (const id of ids) KM.link.send({ t: 'cam-ctl', to: id, cmd: 'talk', value: true });
     KM.changed('talk');
@@ -79,6 +82,7 @@
     if (!T.on) return;
     const now = KM.audio.ctx.currentTime;
     for (const p of T.peers.values()) p.g.gain.setTargetAtTime(0, now, 0.05);
+    if ([...KM.link.peers.values()].some((p) => p.host)) KM.link.send({ t: 'ch-cmd', op: 'talk', ids: [], on: false });
     for (const id of camPeers()) KM.link.send({ t: 'cam-ctl', to: id, cmd: 'talk', value: false });
     T.on = false; T.target = null; KM.changed('talk');
   };
