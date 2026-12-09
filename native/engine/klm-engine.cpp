@@ -2238,6 +2238,7 @@ static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
   emit("rbis 1 %.0f", rb->secs);
 }
 /** potongan TS → mulai dari PAT terakhir sebelum frame kunci video pertama; -1 bila tidak ada frame kunci */
+static std::string g_rbDiag;
 static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre) {
   size_t o = 0; while (o + 376 < b.size() && !(b[o] == 0x47 && b[o + 188] == 0x47 && b[o + 376] == 0x47)) o++;
   int vpid = -1, pmt = -1; long long lastPat = -1; std::vector<uint8_t> patPkt, pmtPkt;
@@ -2253,6 +2254,8 @@ static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre)
       if (lastPat >= 0 && (long long)p - lastPat < 188 * 400) return lastPat;
       pre.clear(); pre.insert(pre.end(), patPkt.begin(), patPkt.end()); pre.insert(pre.end(), pmtPkt.begin(), pmtPkt.end()); return (long long)p; } }
   }
+  { char d[200]; snprintf(d, sizeof d, "bytes=%zu sync=%zu pmt=%d vpid=%d pat=%lld", b.size(), o, pmt, vpid, lastPat); g_rbDiag = d;
+    if (vpid >= 0) for (size_t p = o; p + 188 <= b.size(); p += 188) { const uint8_t* k = &b[p]; const int pid = ((k[1] & 0x1f) << 8) | k[2]; if (pid == vpid && (k[1] & 0x40)) { std::string hx; for (int i = 0; i < 40; i++) { char x[4]; snprintf(x, sizeof x, "%02x", k[i]); hx += x; } g_rbDiag += " pkt=" + hx; break; } } }
   return -1;
 }
 static void rbSave(const std::string& path) {
@@ -2261,7 +2264,7 @@ static void rbSave(const std::string& path) {
   { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - rb->secs * 1000;
     for (auto& c : rb->q) { if (c.first < cut && &c != &rb->q.back()) continue; if (!t0) t0 = c.first; t1 = c.first; all.insert(all.end(), c.second.begin(), c.second.end()); } }
   std::vector<uint8_t> pre; const long long st = rbCut(all, pre);
-  if (st < 0) { emit("rberr belum ada frame kunci di penyangga (tunggu 2 detik)"); return; }
+  if (st < 0) { emit("rberr belum ada frame kunci di penyangga (tunggu 2 detik) [%s]", g_rbDiag.c_str()); return; }
   std::wstring wp = widen(path); for (size_t i = 3; i < wp.size(); i++) if (wp[i] == L'\\' || wp[i] == L'/') CreateDirectoryW(wp.substr(0, i).c_str(), nullptr);
   HANDLE f = CreateFileW(wp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (f == INVALID_HANDLE_VALUE) { emit("rberr tidak bisa menulis file (%lu)", GetLastError()); return; }
