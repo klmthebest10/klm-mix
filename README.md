@@ -143,6 +143,14 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.4 — Mesin native selalu aktif, live & rekam tidak berhenti sendiri
+Versi uji (beta, PC):
+- **Mesin native selalu aktif**, dan pilihan untuk mematikannya dihapus. Semua bagiannya (rekam, live, SRT, NDI, kamera virtual, monitor luar, KLMCAM, kamera USB, mixer audio) selalu lewat mesin. Pengaturan lama yang pernah mematikannya dinyalakan kembali otomatis. Kalau mesin berhenti, mesin dinyalakan lagi otomatis tanpa batas.
+- **Live & rekam selalu lewat mesin native.** Dulu satu input yang belum siap (mis. KLMCAM yang HP-nya belum tersambung, atau file yang masih dimuat) membuat seluruh live jatuh ke jalur tampilan. Akibatnya bitrate melebihi setelan, kecepatan di bawah 1× (YouTube buffering), dan live ikut berhenti saat tampilan dimuat ulang. Sekarang hal seperti itu hanya muncul sebagai catatan, dan KLMCAM yang belum tersambung tampil "menunggu HP", bukan hitam.
+- **Live tidak berhenti sendiri.** Kalau siaran terputus tanpa ditekan stop (mesin berhenti, pengirim berhenti), KLM menyambung ulang otomatis ke tujuan yang sama (YouTube/Facebook melanjutkan siaran yang sama). Siaran yang dibuat lewat akun tidak diakhiri. Statusnya tampil "LIVE menyambung ulang…".
+- **Rekaman tidak berhenti sendiri.** Kalau rekaman terputus, file yang sudah terekam tetap utuh dan rekaman otomatis berlanjut ke file baru.
+- **SRT & NDI** yang terputus juga dinyalakan lagi otomatis.
+
 ### Baru di v1.22.0-beta.3 — KLMCAM & Call di proses terpisah
 Versi uji (beta, PC):
 - **KLMCAM dan KLM Call kini ditangani proses terpisah.** Kalau tampilan KLM dimuat ulang atau crash, HP kamera dan tamu Call tetap tersambung. Gambar dan suaranya tetap tayang di Program, rekaman, dan siaran (lewat mesin native). Setelah tampilan pulih, kamera langsung dipakai lagi tanpa menyambung ulang.

@@ -826,7 +826,7 @@
   // ---------- bottom bar & status ----------
   function updateBars() {
     $('#bb-rec').classList.toggle('on', S.recording);
-    $('#bb-stream').classList.toggle('on', S.streaming);
+    $('#bb-stream').classList.toggle('on', S.streaming || !!(KM.rec.autoRes && KM.rec.autoRes.busy));
     $('#bb-ext').classList.toggle('on', S.externalOn);
     $('#bb-mc').classList.toggle('on', S.multicorder);
     $('#bb-pl').classList.toggle('on', KM.playlist.running);
@@ -859,7 +859,8 @@
     const r = $('#st-rec'); r.hidden = !S.recording; if (S.recording) setHTML(r, KI.svg('rec') + 'REC ' + KM.fmtTime(KM.rec.recTime()));
     const sr = $('#st-srt'); sr.hidden = !S.srt;
     if (S.srt) { const live = KM.rec.srtStatus === 'live', s = KM.rec.srtStats; sr.classList.toggle('wait', !live); setHTML(sr, KI.svg('cast') + 'SRT ' + (live ? KM.fmtTime(KM.rec.srtTime()) + (s ? ' · ' + s.bitrate : '') : ({ ulang: 'menyambung ulang', menunggu: 'menunggu' }[KM.rec.srtStatus] || 'menyambung'))); sr.title = KM.rec.srtMsg || 'Output SRT ke gateway TV'; }
-    const l = $('#st-live'); l.hidden = !S.streaming;
+    const l = $('#st-live'); l.hidden = !S.streaming && !(KM.rec.autoRes && KM.rec.autoRes.busy);
+    if (!S.streaming && KM.rec.autoRes && KM.rec.autoRes.busy) setHTML(l, KI.svg('radio') + 'LIVE menyambung ulang…');
     if (S.streaming) { const s = KM.rec.stats; setHTML(l, KI.svg('radio') + 'LIVE ' + KM.fmtTime(KM.rec.streamTime()) + (s ? ' · ' + s.bitrate : '')); }
     let cams = 0, rems = 0; for (const p of KM.link.peers.values()) { if (p.role === 'camera') cams++; else if (p.role === 'remote') rems++; }
     setHTML($('#st-hp'), KI.svg('camera') + '<b>' + cams + '</b>' + KI.svg('phone') + '<b>' + rems + '</b>');
