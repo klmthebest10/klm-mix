@@ -26,7 +26,7 @@ function setup({ server, nEngine, mainWin, port, log }) {
       setTimeout(() => { if (want) create(); }, 800);
     });
     w.webContents.on('did-finish-load', () => { st.state = 'on'; });
-    w.webContents.on('console-message', (e, level, msg) => { if (level >= 2) log('[camhost] ' + msg); });
+    w.webContents.on('console-message', (e, level, msg) => { if (level >= 2 && !/Electron Security Warning/.test(String(msg))) log('[camhost] ' + msg); });
     w.loadURL('http://127.0.0.1:' + port() + '/src/camhost.html#t=' + server.camhostToken()).catch((e) => { st.state = 'error'; st.err = e.message; });
   }
   function start() { want = true; create(); return status(); }
