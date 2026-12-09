@@ -226,6 +226,9 @@
         x.onEnd = (y) => { if (R.recNative !== y.id) return; R.recNative = null; S.recording = false; KM.toast('Rekaman native berhenti' + (y.err ? ': ' + y.err : '') + ' — tersimpan: ' + o.path, y.err ? 'warn' : 'ok', 7000); R.lastRecording = o.path; KM.changed('rec'); };
         R.recNative = o.id; R.recT0 = Date.now() - (o.ageMs || 0); S.recording = true; R.recDone = new Promise((r) => { R.recDoneRes = r; });
         KM.toast('● Rekaman tetap berjalan (tampilan dipulihkan) — ' + (o.path || ''), 'rec', 6000); KM.changed('rec');
+      } else if (o.kind === 'iso') { // MultiCorder native yang tetap merekam selama tampilan dipulihkan
+        const x = KM.nengine.adoptOut(o); x.path = o.path; x.onEnd = mcEnd;
+        R.mcNat = (R.mcNat || []).concat(x); R.mcNative = true; S.multicorder = true; R.mcT0 = R.mcT0 || Date.now() - (o.ageMs || 0); KM.changed('mc');
       } else if (o.kind === 'ts' && !S.streaming) {
         const sc = KM.settings.stream;
         const r = await openHubOut('attach', {}, nativeMsg(sc));
@@ -532,6 +535,22 @@
   R.startMultiCorder = async function (ids) {
     if (S.multicorder) return;
     const list = (ids || KM.settings.multicorder || []).map((id) => KM.getInput(id)).filter(Boolean);
+    // KLM Native M4: tiap input direkam mesin native (H.264 GPU, suara mentah input itu dari mixer mesin) → tetap merekam walau
+    // tampilan KLM macet / crash. Tanpa pilihan: semua kamera, capture card, KLMCAM & KLM Call.
+    const N = KM.nengine, nat = !!(KM.isElectron && N && N.isoSrc && N.outStart);
+    if (nat) {
+      const cand = list.length ? list : S.inputs.filter((i) => ['camera', 'klmcam', 'call'].includes(i.type));
+      const ok = cand.filter((i) => N.isoSrc(i));
+      if (ok.length && ok.length === cand.length) {
+        const folder = await KM.defaultFolder('rec'), st = KM.stamp(); R.mcNat = [];
+        for (const inp of ok) {
+          const name = 'MC-' + st + '-' + KM.inputNum(inp) + '-' + inp.title.replace(/[^\w-]+/g, '_') + '.mp4', path = KM.joinPath(folder, name);
+          try { const x = await N.outStart('iso', { path, src: N.isoSrc(inp), vk: KM.settings.recVideoKbps * R.fpsScale(), ak: KM.settings.recAudioKbps }); x.path = path; x.onEnd = mcEnd; R.mcNat.push(x); }
+          catch (e) { KM.toast('MultiCorder native "' + inp.title + '": ' + e.message, 'warn', 6000); }
+        }
+        if (R.mcNat.length) { R.mcNative = true; R.mc = []; S.multicorder = true; R.mcT0 = Date.now(); KM.toast('MultiCorder merekam ' + R.mcNat.length + ' input (mesin native, tetap merekam walau tampilan macet)', 'rec'); KM.changed('mc'); return; }
+      }
+    }
     const targets = list.length ? list : S.inputs.filter((i) => i.rt.stream && i.rt.stream.getVideoTracks().length);
     if (!targets.length) { KM.toast('Tidak ada input kamera/capture untuk MultiCorder', 'warn'); return; }
     const mime = pickMime(KM.settings.recFormat);
@@ -551,7 +570,10 @@
     KM.toast('MultiCorder merekam ' + R.mc.length + ' input', 'rec');
     KM.changed('mc');
   };
+  function mcEnd(y) { R.mcNat = (R.mcNat || []).filter((x) => x.id !== y.id); if (y.err) KM.toast('MultiCorder: ' + y.err, 'warn', 6000); if (!R.mcNat.length && R.mcNative && S.multicorder) { R.mcNative = false; S.multicorder = false; KM.changed('mc'); } }
   R.stopMultiCorder = function () {
+    if (R.mcNat && R.mcNat.length) { const l = R.mcNat; R.mcNat = []; R.mcNative = false; l.forEach((x) => { KM.nengine.outStop(x.id); }); KM.toast('MultiCorder berhenti — ' + l.length + ' file tersimpan di folder rekaman'); }
+    R.mcNative = false; R.mc = R.mc || [];
     R.mc.forEach((m) => { try { m.stop(); } catch (e) {} });
     R.mc = []; S.multicorder = false; KM.changed('mc');
     KM.toast('MultiCorder berhenti');

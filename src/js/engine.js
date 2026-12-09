@@ -503,7 +503,7 @@
     return movingInput(inp) || !!E.liveStream(inp) || !!KM.inputs.isPlaying(inp) || !!(inp.rt && inp.rt.anim) || compMoving(inp, 0);
   }
   /** output/rekam/monitor eksternal aktif → Program harus selalu digambar (frame keluar terus) */
-  E.outputBusy = () => !!((S.recording && !(KM.rec && KM.rec.recNative)) || (S.streaming && !(KM.rec && KM.rec.streamNative)) || S.ndiOut || S.multicorder || S.srt || S.externalOn || E.mvOn || (KM.replay && KM.replay.enabled) || !!(KM.vert && KM.vert.busy()));
+  E.outputBusy = () => !!((S.recording && !(KM.rec && KM.rec.recNative)) || (S.streaming && !(KM.rec && KM.rec.streamNative)) || S.ndiOut || (S.multicorder && !(KM.rec && KM.rec.mcNative)) || S.srt || E.outputs.length > 0 || E.mvOn || (KM.replay && KM.replay.enabled) || !!(KM.vert && KM.vert.busy()));
   function previewMoving() {
     if (E.gridActive()) return E.gridIds().some((id) => feedMoving(KM.getInput(id)));
     return feedMoving(KM.getInput(S.previewId));
@@ -704,7 +704,20 @@
 
   // ---------- output eksternal (monitor ke-2 / multiview) ----------
   E.outputs = [];
+  E.extSync = () => { const N = KM.nengine; S.externalOn = E.outputs.length > 0 || !!(N && N.mons && N.mons.size); KM.changed('external'); };
   E.openOutput = function (mode, display) {
+    // KLM Native M4: layar penuh di monitor lain → jendela milik mesin native (tetap tayang walau tampilan KLM macet / crash)
+    const N = KM.nengine;
+    if (display > 0 && N && N.monUsable && N.monUsable()) {
+      N.monOpen(mode, display).then((m) => {
+        if (m) { E.extSync(); KM.toast('🖥️ ' + (mode === 'multiview' ? 'Multiview' : 'Program') + ' tampil di monitor ' + (display + 1) + ' — digambar mesin native, tetap tayang walau tampilan KLM macet', 'ok', 5000); }
+        else E.openOutputWin(mode, display);
+      });
+      return;
+    }
+    E.openOutputWin(mode, display);
+  };
+  E.openOutputWin = function (mode, display) {
     const name = 'klmout_' + mode + '_' + display;
     const w = window.open('/output?mode=' + mode + '&display=' + (display || 0), name, 'width=960,height=540');
     if (!w) { KM.toast('Jendela output diblokir', 'warn'); return; }
@@ -722,7 +735,7 @@
     S.externalOn = true; KM.changed('external');
     const iv = setInterval(() => { if (w.closed) { clearInterval(iv); E.outputs = E.outputs.filter((x) => x !== w); S.externalOn = E.outputs.length > 0; if (mode === 'multiview' && !E.outputs.length) E.mvOn = false; KM.changed('external'); } }, 1000);
   };
-  E.closeOutputs = function () { E.outputs.forEach((w) => { try { w.close(); } catch (e) {} }); E.outputs = []; S.externalOn = false; KM.changed('external'); };
+  E.closeOutputs = function () { E.outputs.forEach((w) => { try { w.close(); } catch (e) {} }); E.outputs = []; if (KM.nengine && KM.nengine.monCloseAll) KM.nengine.monCloseAll(); E.extSync(); };
 
   E.snapshot = function () {
     return new Promise((res) => E.prog.toBlob(res, 'image/png'));

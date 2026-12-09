@@ -48,6 +48,7 @@ struct Src {
   float eq[3] = { 0, 0, 0 }; bool eqOn = false, eqDirty = true; Biquad bq[3];
   float gateDb = -100, gateG = 1;
   float cThr = 0, cRatio = 1, cAtk = 10, cRel = 120, cMake = 0, cEnv = 0;
+  float raw[BLK * 2] = {}; bool rawOk = false; // blok mentah terakhir (sebelum DSP/fader) — untuk rekam ISO / MultiCorder
   float pk[2] = { 0, 0 }; double fedAt = 0; unsigned long long fed = 0, under = 0, drop = 0;
 
   // PCM s16 (rate, ch) → antrean 48 kHz stereo float. Batas 500 ms (sisa 100 ms bila berlebih).
@@ -134,6 +135,7 @@ struct Mixer {
     for (auto& s : list) {
       std::lock_guard<std::mutex> l(s->mx);
       const bool any = s->pull(tmp);
+      std::copy(tmp, tmp + BLK * 2, s->raw); s->rawOk = any;
       s->process(tmp);
       if (!any || s->remote) continue;
       for (int b = 0; b < NBUS; b++) if (s->sends & (1u << b)) { float* o = out[b]; for (int i = 0; i < BLK * 2; i++) o[i] += tmp[i]; }

@@ -1194,6 +1194,10 @@ struct Rc { double x = 0, y = 0, w = 0, h = 0; };
 struct Mask { bool on = false; Rc r; double rad = 0; };
 static bool ulSrv(const std::string& id, SrcView& v); // tekstur bersama dari KLM (didefinisikan di bagian UTC)
 static bool getSrv(const std::string& id, SrcView& v) {
+  if (id.size() == 4 && id[0] == '@') { // KLM Native M4: monitor Program / Preview sebagai sumber (MultiView, monitor luar)
+    Bus& b = id == "@pgm" ? g_pgm : g_pvw; if ((id != "@pgm" && id != "@pvw") || !b.rtSrv || !b.rt) return false;
+    D3D11_TEXTURE2D_DESC d{}; b.rt->GetDesc(&d); v.srv = b.rtSrv; v.w = d.Width; v.h = d.Height; v.opaque = true; return true;
+  }
   auto it = g_src.find(id);
   if (it != g_src.end()) {
     Source& s = *it->second; if (!s.srv || !s.w || !s.h) return false;
@@ -2028,7 +2032,10 @@ struct Out {
   double t0 = 0; LONGLONG lastV = -1, aPos = 0; ULONGLONG frames = 0, skipped = 0;
   ComPtr<ID3D11Texture2D> ring[6]; ComPtr<ID3D11Texture2D> staging; int ri = 0; bool sizeWarned = false;
   ComPtr<ICodecAPI> api; bool cbr = false; UINT vk = 0; // bitrate bisa diubah saat siaran berjalan (perintah obr)
+  std::string src; std::unique_ptr<Bus> iso; // KLM Native M4: rekam ISO / MultiCorder satu input (bukan Program)
 };
+static std::mutex g_isoMx; static std::vector<std::string> g_isoIds; // sumber ISO → audio mentah sumber itu dari mixer native
+static void isoSync() { std::vector<std::string> v; for (auto& kv : g_out) if (!kv.second->src.empty()) v.push_back(kv.second->src); std::lock_guard<std::mutex> l(g_isoMx); g_isoIds = v; }
 static std::map<std::string, std::unique_ptr<Out>> g_out;
 static int g_avOff = 0; // ms: + audio ditunda, − video ditunda (penyelarasan suara & gambar output native)
 static LONGLONG vOffT() { return g_avOff < 0 ? (LONGLONG)(-g_avOff) * 10000 : 0; }
@@ -2036,7 +2043,7 @@ static LONGLONG aOffT() { return g_avOff > 0 ? (LONGLONG)g_avOff * 10000 : 0; }
 static HANDLE g_fd3 = INVALID_HANDLE_VALUE;
 static void vSet(ICodecAPI* api, const GUID& g, ULONG v) { if (!api) return; VARIANT x; VariantInit(&x); x.vt = VT_UI4; x.ulVal = v; api->SetValue(&g, &x); }
 static void vSetB(ICodecAPI* api, const GUID& g, bool v) { if (!api) return; VARIANT x; VariantInit(&x); x.vt = VT_BOOL; x.boolVal = v ? VARIANT_TRUE : VARIANT_FALSE; api->SetValue(&g, &x); }
-static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT vk, UINT ak, bool cbr, const std::string& path, HANDLE tsHandle = INVALID_HANDLE_VALUE) {
+static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT vk, UINT ak, bool cbr, const std::string& path, HANDLE tsHandle = INVALID_HANDLE_VALUE, const std::string& src = "") {
   if (g_out.count(id)) return false;
   if (!initMF()) { emit("oerr %s Media Foundation tidak tersedia", id.c_str()); return false; }
   auto o = std::make_unique<Out>(); o->id = id; o->ts = ts; o->w = W & ~1u; o->h = H & ~1u; o->fps = F ? F : 30;
@@ -2111,15 +2118,22 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
     break;
   }
   o->t0 = nowMs();
+  if (!src.empty()) { o->src = src; o->iso = std::make_unique<Bus>(); o->iso->name = "iso"; o->iso->id = src; }
   emit("ostarted %s %s %d %d", id.c_str(), hexOf(o->enc).c_str(), o->hw ? 1 : 0, o->cpu ? 1 : 0);
   g_out[id] = std::move(o);
+  isoSync();
   return true;
 }
+static void compose(Bus& b, bool program);
+// output ISO: input digambar sendiri (pas ukuran output), tidak bergantung pada Program
+static void isoCompose() { for (auto& kv : g_out) if (kv.second->iso) compose(*kv.second->iso, false); }
 static void oVideo(double now) {
-  if (g_out.empty() || !g_pgm.rt) return;
-  D3D11_TEXTURE2D_DESC pd{}; g_pgm.rt->GetDesc(&pd);
+  if (g_out.empty()) return;
   for (auto it = g_out.begin(); it != g_out.end();) {
     Out& o = *it->second;
+    ID3D11Texture2D* srcT = o.iso ? o.iso->rt.Get() : g_pgm.rt.Get();
+    if (!srcT) { ++it; continue; }
+    D3D11_TEXTURE2D_DESC pd{}; srcT->GetDesc(&pd);
     if (pd.Width != o.w || pd.Height != o.h) { if (!o.sizeWarned) { o.sizeWarned = true; emit("oerr %s resolusi output berubah saat merekam — frame dilewati sampai kembali %ux%u", o.id.c_str(), o.w, o.h); } ++it; continue; }
     const LONGLONG dur = 10000000LL / o.fps, t = (LONGLONG)((now - o.t0) * 10000.0), tsv = (t / dur) * dur;
     if (tsv <= o.lastV) { ++it; continue; }
@@ -2130,14 +2144,14 @@ static void oVideo(double now) {
       auto& tex = o.ring[o.ri++ % 6];
       if (!tex) { D3D11_TEXTURE2D_DESC d = pd; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; d.MiscFlags = 0; d.CPUAccessFlags = 0; d.Usage = D3D11_USAGE_DEFAULT; g_dev->CreateTexture2D(&d, nullptr, &tex); }
       if (tex) {
-        g_ctx->CopyResource(tex.Get(), g_pgm.rt.Get());
+        g_ctx->CopyResource(tex.Get(), srcT);
         hr = MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), tex.Get(), 0, FALSE, &b);
         ComPtr<IMF2DBuffer> b2; DWORD len = 0; if (SUCCEEDED(hr) && SUCCEEDED(b.As(&b2)) && SUCCEEDED(b2->GetContiguousLength(&len))) b->SetCurrentLength(len);
       }
     } else { // salin ke memori (GPU tanpa Video Processor)
       if (!o.staging) { D3D11_TEXTURE2D_DESC d = pd; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0; g_dev->CreateTexture2D(&d, nullptr, &o.staging); }
       D3D11_MAPPED_SUBRESOURCE m;
-      if (o.staging) { g_ctx->CopyResource(o.staging.Get(), g_pgm.rt.Get()); }
+      if (o.staging) { g_ctx->CopyResource(o.staging.Get(), srcT); }
       if (o.staging && SUCCEEDED(g_ctx->Map(o.staging.Get(), 0, D3D11_MAP_READ, 0, &m))) {
         const DWORD n = o.w * o.h * 4;
         if (SUCCEEDED(hr = MFCreateMemoryBuffer(n, &b))) {
@@ -2151,7 +2165,7 @@ static void oVideo(double now) {
     if (SUCCEEDED(hr) && b) {
       ComPtr<IMFSample> sm; MFCreateSample(&sm); sm->AddBuffer(b.Get()); sm->SetSampleTime(tsv + vOffT()); sm->SetSampleDuration(dur);
       hr = o.sw->WriteSample(o.vs, sm.Get());
-      if (FAILED(hr)) { emit("oerr %s menulis video 0x%08lx — output dihentikan", o.id.c_str(), (unsigned long)hr); emit("ostopped %s %llu", o.id.c_str(), o.frames); it = g_out.erase(it); continue; }
+      if (FAILED(hr)) { emit("oerr %s menulis video 0x%08lx — output dihentikan", o.id.c_str(), (unsigned long)hr); emit("ostopped %s %llu", o.id.c_str(), o.frames); it = g_out.erase(it); isoSync(); continue; }
       o.frames++;
     }
     // audio sunyi bila KLM tidak mengirim audio (> 120 ms tertinggal dari jam) → aliran audio tidak pernah putus
@@ -2163,12 +2177,14 @@ static void oVideo(double now) {
     ++it;
   }
 }
-static void oAudio(const std::vector<uint8_t>& pcm) {
+// audio ke output: src kosong = Master/bus (rekam & live biasa); src = id sumber → output ISO sumber itu
+static void oAudio(const std::vector<uint8_t>& pcm, const std::string& src = "") {
   if (g_out.empty() || pcm.size() < 4) return;
   const DWORD n = (DWORD)(pcm.size() & ~3u); const LONGLONG dur = (LONGLONG)(n / 4) * 10000000LL / 48000;
   double now = nowMs();
   for (auto& kv : g_out) {
-    Out& o = *kv.second; LONGLONG t = (LONGLONG)((now - o.t0) * 10000.0);
+    Out& o = *kv.second; if (o.src != src) continue;
+    LONGLONG t = (LONGLONG)((now - o.t0) * 10000.0);
     if (o.aPos > t + 2000000) continue;            // audio kelebihan (> 200 ms di depan jam) → buang potongan ini
     if (o.aPos < t - 2000000) o.aPos = t - 400000;  // tertinggal jauh → lompat (sisa celah diisi encoder)
     ComPtr<IMFMediaBuffer> b; if (FAILED(MFCreateMemoryBuffer(n, &b))) continue;
@@ -2183,6 +2199,7 @@ static void oStop(const std::string& id) {
   if (FAILED(hr)) emit("oerr %s Finalize 0x%08lx", id.c_str(), (unsigned long)hr);
   emit("ostopped %s %llu %llu", id.c_str(), o.frames, o.skipped);
   g_out.erase(it);
+  isoSync();
 }
 #include "klm-audio.inl"
 
@@ -2399,6 +2416,28 @@ static void hideBus(Bus& b) {
   if (b.hwnd && b.shown) { ShowWindow(b.hwnd, SW_HIDE); b.shown = false; emit("hidden %s", b.name); }
   b.presented = 0;
 }
+// ---- KLM Native M4: monitor luar (proyektor / TV / LED di layar ke-2) — jendela tingkat atas milik mesin. Tetap tayang walau
+// tampilan KLM macet / crash / dimuat ulang. Isi: @pgm (Program), @pvw, MV (MultiView), atau id sumber mana pun.
+struct Mon { Bus b; };
+static std::map<int, std::unique_ptr<Mon>> g_mons;
+static void monSet(int n, int x, int y, int w, int h, const std::string& src) {
+  auto it = g_mons.find(n);
+  if (src.empty() || src == "-" || w < 8 || h < 8) {
+    if (it != g_mons.end()) { if (it->second->b.hwnd) DestroyWindow(it->second->b.hwnd); g_mons.erase(it); emit("monoff %d", n); }
+    return;
+  }
+  if (it == g_mons.end()) it = g_mons.emplace(n, std::make_unique<Mon>()).first;
+  Bus& b = it->second->b; b.name = "mon"; b.id = src;
+  const RECT nr{ x, y, x + w, y + h }; const bool moved = memcmp(&nr, &b.r, sizeof nr) != 0; b.r = nr; b.want = true;
+  if (!b.hwnd || !IsWindow(b.hwnd)) {
+    b.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"KLMEngineMon", L"KLM - Output", WS_POPUP,
+                             x, y, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!b.hwnd) { emit("monerr %d CreateWindow %lu", n, GetLastError()); g_mons.erase(n); return; }
+    b.sc.Reset(); b.scRtv.Reset(); b.scW = b.scH = 0; b.shown = false; b.presented = 0;
+  } else if (moved && b.shown) SetWindowPos(b.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+  emit("monok %d %s", n, src.c_str());
+}
+static bool monUses(const char* id) { for (auto& kv : g_mons) if (kv.second->b.id == id) return true; return false; }
 // ---- kartu daftar input native (Fase 10): tiap kartu = jendela anak kecil di atas thumbnail kartu, digambar mesin native
 // tiap frame (semulus Preview/Program). Lencana kartu (nomor, LIVE/PVW, ikon jenis) datang sebagai gambar raster dari KLM;
 // meter audio & progres video digambar di sini.
@@ -2472,13 +2511,15 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   if (c == "aud") { if (!g_amixOn) oAudio(data); return; } // mixer native aktif: audio KLM datang lewat apcm
   if (amixCommand(c, is, data)) return;
   if (c == "ostart") {
-    std::string id, kind, ph; UINT w = 0, h = 0, f = 0, vk = 0, ak = 0; int cbr = 0;
-    is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph;
-    if (id.empty() || id.size() > 32) return;
-    oStart(id, kind == "ts", w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, unhex(ph));
+    std::string id, kind, ph, src; UINT w = 0, h = 0, f = 0, vk = 0, ak = 0; int cbr = 0;
+    is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph >> src; if (src == "-") src.clear();
+    if (id.empty() || id.size() > 32 || src.size() > 64) return;
+    oStart(id, kind == "ts", w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, unhex(ph), INVALID_HANDLE_VALUE, src);
     return;
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
+  if (c == "mon") { int n = 0, x = 0, y = 0, w = 0, h = 0; std::string a, src; is >> n >> a; if (a == "-") { monSet(n, 0, 0, 0, 0, ""); return; } x = atoi(a.c_str()); is >> y >> w >> h >> src; if (n >= 1 && n <= 8 && src.size() <= 64) monSet(n, x, y, w, h, src); return; }
+  if (c == "monlist") { for (auto& kv : g_mons) emit("monis %d %s %ld %ld %ld %ld", kv.first, kv.second->b.id.c_str(), kv.second->b.r.left, kv.second->b.r.top, kv.second->b.r.right - kv.second->b.r.left, kv.second->b.r.bottom - kv.second->b.r.top); emit("monlist end"); return; }
   if (c == "obr") { // obr <id> <kbps> — ubah bitrate video encoder yang sedang berjalan (tanpa menghentikan siaran) → "obr <id> <kbps> <1 berhasil|0 ditolak encoder>"
     std::string id; UINT kb = 0; is >> id >> kb;
     auto it = g_out.find(id); if (it == g_out.end() || kb < 100 || kb > 200000) { emit("obr %s %u 0", id.c_str(), kb); return; }
@@ -2712,11 +2753,17 @@ static void frame(double now) {
   pipeline();
   kPresentAll(now); // KLMCAM: frame yang jatuh tempo ke tekstur kamera (jitter buffer)
   camTick();
-  if (g_pgm.want || !g_parent || !g_out.empty()) compose(g_pgm, true);
+  if (g_pgm.want || !g_parent || !g_out.empty() || !g_mons.empty()) compose(g_pgm, true);
+  if (g_pvw.want || !g_parent || !g_mons.empty()) compose(g_pvw, false); // monitor luar / MultiView memakai @pvw
+  isoCompose();
+  for (auto it = g_mons.begin(); it != g_mons.end();) { // jendela ditutup pengguna (Alt+F4) → lepas
+    Bus& b = it->second->b; if (!IsWindow(b.hwnd)) { emit("monoff %d", it->first); it = g_mons.erase(it); continue; }
+    compose(b, false); ++it;
+  }
   oVideo(now);
-  if (g_pvw.want || !g_parent) compose(g_pvw, false);
   present(g_pgm);
   present(g_pvw);
+  for (auto& kv : g_mons) present(kv.second->b);
   if (!g_cards.empty()) { pipeline(); cardsRender(); }
   // pastikan monitor tetap di atas kanvas Chromium (Chromium bisa membuat ulang jendela anaknya saat ukuran berubah)
   static double zAt = 0;
@@ -3002,6 +3049,19 @@ static int selftest(bool warp) {
       realtime(45); command("ostop o1");
       verify(mp4, "rekam MP4 native", 60);
     }
+    { // KLM Native M4: rekam ISO / MultiCorder — satu input direkam sendiri, bukan Program
+      const std::wstring isof = mp4 + L".iso.mp4"; DeleteFileW(isof.c_str());
+      command("src isoA colour 0 0 255 0 0 0 0");
+      command(("ostart o3 iso 640 360 30 2000 128 0 " + hexOf(narrow(isof.c_str())) + " isoA").c_str());
+      if (!g_out.count("o3") || !g_out["o3"]->iso) { emit("  GAGAL rekam ISO tidak mulai"); ok = 0; }
+      else {
+        realtime(30); int px[3] = { -1, -1, -1 }; readPixel(*g_out["o3"]->iso, 320, 180, px); int pp[3] = { -1, -1, -1 }; readPixel(g_pgm, 320, 180, pp);
+        const bool iok = px[2] > 200 && px[0] < 40 && !(pp[2] > 200 && pp[0] < 40);
+        emit("  %s rekam ISO menggambar inputnya sendiri: ISO (%d,%d,%d), Program (%d,%d,%d)", iok ? "OK " : "GAGAL", px[0], px[1], px[2], pp[0], pp[1], pp[2]); if (!iok) ok = 0;
+        realtime(20); command("ostop o3"); verify(isof, "rekam ISO native", 30);
+      }
+      command("del isoA"); DeleteFileW(isof.c_str());
+    }
     HANDLE th = CreateFileW(tsf.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (th == INVALID_HANDLE_VALUE || !oStart("o2", true, 640, 360, 30, 2000, 128, true, "", th)) { emit("  GAGAL output MPEG-TS tidak mulai"); ok = 0; }
     else {
@@ -3092,6 +3152,22 @@ static int selftest(bool warp) {
         { const float r = g_amix.bus[0].pk[0]; emit("  %s sumber remote tidak dicampur ganda: Master %.3f", r < 0.05f ? "OK " : "GAGAL", r); if (r >= 0.05f) ok = 0; }
         { std::lock_guard<std::mutex> l(g_qMx); g_q.clear(); }
         command("amix 0"); command("adel tA"); command("adel tB");
+      }
+      // ---- KLM Native M4: monitor luar (jendela mesin) + MultiView (@pvw / @pgm di dalam komposisi)
+      {
+        command("src mvR colour 255 0 0 0 0 0 0"); command("src mvB colour 0 0 255 0 0 0 0"); command("pgm mvR"); command("pvw mvB");
+        command("comp MV - 1 0 - @pvw,0,0,0.5,0.5,3,1,0,0,0,0,0,0,0,1,0,0,-,000000,0,-,0,0,0,0 @pgm,0.5,0,0.5,0.5,3,1,0,0,0,0,0,0,0,1,0,0,-,000000,0,-,0,0,0,0");
+        command("mon 1 40 40 320 180 MV"); run(4);
+        if (!g_mons.count(1)) { emit("  GAGAL monitor luar tidak dibuat"); ok = 0; }
+        else {
+          Bus& mb = g_mons[1]->b;
+          chk(mb, g_W / 4, g_H / 4, 0, 0, 255, 3, "MultiView: kotak Preview (kiri atas)");
+          chk(mb, g_W * 3 / 4, g_H / 4, 255, 0, 0, 3, "MultiView: kotak Program (kanan atas)");
+          chk(mb, g_W / 2, g_H * 3 / 4, 0, 0, 0, 3, "MultiView: bagian kosong hitam");
+          emit("  %s monitor luar tampil (jendela mesin, bukan jendela KLM)", mb.shown ? "OK " : "GAGAL"); if (!mb.shown) ok = 0;
+        }
+        command("mon 1 -"); run(1); emit("  %s monitor luar ditutup", g_mons.count(1) ? "GAGAL" : "OK "); if (g_mons.count(1)) ok = 0;
+        command("del MV"); command("del mvR"); command("del mvB"); command("pvw -");
       }
       // ---- Fase 7: komposisi berlapis (Virtual Set / PiP), overlay, tangkap jendela (Web Browser)
       command("src a colour 255 0 0 0 0 0 0"); command("src b bars"); command("src gg colour 0 255 0 0 0 0 0");

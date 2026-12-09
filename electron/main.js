@@ -1478,6 +1478,21 @@ function smokeTest() {
           if (!g.pgm || !g.pvw || g.why || g.st.length < 2 || !g.st.every((x) => x.ok)) { fail++; log('GAGAL: jembatan universal — input Replay/Call tidak tampil native'); }
           else log('M3: OK — Replay & Call tampil di monitor native, output tetap native');
         } catch (e) { fail++; log('GAGAL M3 jembatan: ' + e.message); }
+        // KLM Native M4: MultiView di jendela mesin + MultiCorder (rekam ISO) native
+        try {
+          const m4 = JSON.parse(await js(`(async () => { const b = KM.inputs.create('bars', { title: 'ISO M4' }); await new Promise((x) => setTimeout(x, 1500));
+            const m = await KM.nengine.monOpen('multiview', 0); await new Promise((x) => setTimeout(x, 1500)); const mv = { ok: !!m, n: KM.nengine.mons.size, ext: KM.state.externalOn };
+            KM.engine.closeOutputs(); await new Promise((x) => setTimeout(x, 500)); mv.closed = KM.nengine.mons.size === 0;
+            await KM.rec.startMultiCorder([b.id]); const nat = !!KM.rec.mcNative, paths = (KM.rec.mcNat || []).map((x) => x.path);
+            await new Promise((x) => setTimeout(x, 4000)); KM.rec.stopMultiCorder(); await new Promise((x) => setTimeout(x, 2500)); KM.inputs.remove(b);
+            return JSON.stringify({ mv, nat, paths }); })()`));
+          const ff = server.hub.ffmpegPath(), p0 = m4.paths[0];
+          const info = p0 ? await new Promise((res) => { let o = ''; const q = require('child_process').spawn(ff, ['-hide_banner', '-i', p0], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', () => res(o)); }) : '';
+          const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(info), dur = d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0;
+          log('M4 MultiView mesin & MultiCorder native: ' + JSON.stringify(m4) + ' durasi ISO ' + dur.toFixed(1) + ' dtk, audio ' + (/Audio:/.test(info) ? 'ada' : 'tidak ada'));
+          if (!m4.mv.ok || m4.mv.n !== 1 || !m4.mv.ext || !m4.mv.closed || !m4.nat || dur < 2.5) { fail++; log('GAGAL: M4 monitor/MultiView mesin atau MultiCorder native'); }
+          else log('M4: OK — MultiView tampil di jendela mesin, MultiCorder merekam input lewat mesin native');
+        } catch (e) { fail++; log('GAGAL M4: ' + e.message); }
         await js(`(() => { const c = KM.inputs.create('bars', { title: 'Bars M1' }); KM.engine.cut(c.id); KM.nengine.relaxInputs = true; return 1; })()`);
         await wait(2500);
         await js('KM.rec.startRecording()'); await wait(800);

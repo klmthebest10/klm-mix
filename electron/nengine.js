@@ -27,7 +27,7 @@ function findExe() {
   return c.find((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || '';
 }
 // hanya perintah yang dikenal mesin, tanpa baris baru / karakter kendali (perintah utex/utk/ublob hanya dari proses utama)
-const OK = /^(parent|out|rect|src|del|pvw|pgm|trans|tbar|stats|quit|ulay|probe|cam|camtest|camoff|camexp|camlist|kdecoff|ostart|ostop|obr|vt|naud|camaud|avoff|comp|ovl|ftb|ipos|fx|seg|bsize|szoom|card|cardoff|amix|aset|abus|aout|ain|adel)( [\w.,=\- ]{0,4000})?$/;
+const OK = /^(parent|out|rect|src|del|pvw|pgm|trans|tbar|stats|quit|ulay|probe|cam|camtest|camoff|camexp|camlist|kdecoff|ostart|ostop|obr|vt|naud|camaud|avoff|comp|ovl|ftb|ipos|fx|seg|bsize|szoom|card|cardoff|amix|aset|abus|aout|ain|adel|mon|monlist)( [\w.,=@\- ]{0,4000})?$/;
 
 // DuplicateHandle (kernel32) lewat koffi: handle NT tekstur lapisan UTC → disalin ke proses klm-engine
 let K = null;
@@ -56,7 +56,7 @@ function setup({ win, log = () => {} }) {
   const unhex = (h) => { try { return h && h !== '-' ? Buffer.from(h, 'hex').toString('utf8') : ''; } catch (e) { return ''; } };
   function outTrack(l) {
     const a = l.split(' ');
-    if (a[0] === 'ostart' && a[1]) outsM.set(a[1], { id: a[1], kind: a[2], w: +a[3], h: +a[4], fps: +a[5], vk: +a[6], ak: +a[7], cbr: a[8] === '1', path: unhex(a[9]), t0: Date.now(), ok: false });
+    if (a[0] === 'ostart' && a[1]) outsM.set(a[1], { id: a[1], kind: a[2], w: +a[3], h: +a[4], fps: +a[5], vk: +a[6], ak: +a[7], cbr: a[8] === '1', path: unhex(a[9]), src: a[10] || '', t0: Date.now(), ok: false });
     else if (a[0] === 'ostop' && outsM.has(a[1])) outsM.get(a[1]).stopping = true;
   }
   function outEv(s) {
@@ -242,6 +242,8 @@ function setup({ win, log = () => {} }) {
   ipcMain.handle('nengine:start', () => start());
   ipcMain.handle('nengine:stop', () => { stop(); return true; });
   ipcMain.handle('nengine:outs', () => [...outsM.values()].filter((o) => o.ok && !o.stopping).map((o) => Object.assign({}, o, { ageMs: Date.now() - o.t0 })));
+  // KLM Native M4: layar untuk monitor luar milik mesin (piksel fisik — mesin tidak memakai skala DPI Chromium)
+  ipcMain.handle('nengine:displays', () => screen.getAllDisplays().map((d, i) => { let b = d.bounds; try { if (process.platform === 'win32') b = screen.dipToScreenRect(null, d.bounds); } catch (e) {} return { index: i, x: b.x, y: b.y, w: b.width, h: b.height, primary: d.id === screen.getPrimaryDisplay().id }; }));
   ipcMain.handle('nengine:status', () => Object.assign({ available: !!findExe(), utc: utcOn, utcErr, koffi: !!k32(), tsBytes, taps: tsTaps.size }, st));
   ipcMain.on('nengine:utc', (e, on) => setUtc(on));
   // Fase 6: gambar yang sudah dirender KLM (SVG / gambar internet) → tekstur mesin native
