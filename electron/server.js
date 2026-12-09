@@ -78,6 +78,7 @@ const pending = new Map(); // reqId -> {resolve, timer}
 let reqSeq = 1;
 let tallyStr = '';
 let lastState = null;
+let obs = null; // server kompatibel obs-websocket v5
 let tvOn = false; // Program KLM boleh ditarik Layar TV Masjid (WHEP /klm/whep) — diatur mixer
 const tcpSubs = new Set();
 let utc = null; // UTC KLM Acara (menyatu)
@@ -128,7 +129,8 @@ function onWsConnection(ws, req) {
     if (id === mixerId) {
       // pesan dari mixer
       if (msg.t === 'tv-state') { tvOn = !!msg.on; return; }
-      if (msg.t === 'fn-res' || msg.t === 'xml-res' || msg.t === 'utc-res' || msg.t === 'tv-res') {
+      if (msg.t === 'obs-ev') { if (obs) obs.event(msg.type, msg.data, msg.intent); return; } // obs-websocket v5 (KLM Native M6)
+      if (msg.t === 'fn-res' || msg.t === 'xml-res' || msg.t === 'utc-res' || msg.t === 'tv-res' || msg.t === 'obs-res') {
         if (msg.to && msg.to !== 'server') { const c = clients.get(msg.to); if (c) send(c.ws, msg); return; }
         const p = pending.get(msg.reqId);
         if (p) { clearTimeout(p.timer); pending.delete(msg.reqId); p.resolve(msg); }
@@ -467,6 +469,14 @@ async function start(opts) {
       score.start(cfg.scorePort).then(() => { const m = mixer(); if (m) send(m, { t: 'score-status', status: score.status() }); });
     } catch (e) { console.warn('[KLM] Scoreboard gagal dimuat:', e); score = null; }
   }
+  if (!obs && cfg.obsWs !== false && !process.env.KLM_NO_OBSWS) {
+    try {
+      obs = require('./obsws').start({
+        port: +cfg.obsPort || 4455, password: cfg.obsPassword || '', log: (m) => console.log('[KLM] ' + m),
+        call: async (req, data, stats) => { const r = await callMixer({ t: 'obs', req, data, stats }, 8000); return r.ok === false && r.msg === 'Mixer belum siap' ? { ok: false, code: 207, msg: r.msg } : r; }
+      });
+    } catch (e) { console.warn('[KLM] obs-websocket gagal dimulai:', e.message); }
+  }
   const wssA = new WebSocketServer({ noServer: true });
   wssA.on('connection', onWsConnection);
   const upgrade = (req, socket, head) => {
@@ -501,7 +511,7 @@ async function start(opts) {
   return { ports, ips: localIPs() };
 }
 
-module.exports = { start, localIPs, loadConfig, saveConfig, configDir, hub, mirror, license, utc: () => utc, score: () => score, bootT };
+module.exports = { start, localIPs, loadConfig, saveConfig, configDir, hub, mirror, license, utc: () => utc, score: () => score, obs: () => obs, bootT };
 
 function cleanup() { try { hub.shutdown(); } catch (e) {} try { if (utc) utc.shutdown(); } catch (e) {} try { if (score) score.shutdown(); } catch (e) {} }
 process.on('exit', cleanup);

@@ -2002,6 +2002,7 @@ static void kRaw(const std::string& id, int fmt, UINT w, UINT h, bool hd, bool f
 // ---- output native (Fase 4b) ----
 struct HStream : public IStream { // IStream tulis-saja di atas HANDLE (pipa fd 3 / file) untuk sink MPEG-TS
   LONG ref = 1; HANDLE h; ULONGLONG pos = 0; bool own, errSent = false;
+  std::function<void(const char*, ULONG)> sink; // KLM Native M6: replay buffer — byte TS ke penyangga memori, bukan ke HANDLE
   HStream(HANDLE x, bool o) : h(x), own(o) {}
   virtual ~HStream() { if (own && h && h != INVALID_HANDLE_VALUE) CloseHandle(h); }
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID r, void** p) override { if (r == IID_IUnknown || r == IID_IStream || r == IID_ISequentialStream) { *p = (IStream*)this; AddRef(); return S_OK; } *p = nullptr; return E_NOINTERFACE; }
@@ -2009,6 +2010,7 @@ struct HStream : public IStream { // IStream tulis-saja di atas HANDLE (pipa fd 
   ULONG STDMETHODCALLTYPE Release() override { ULONG r = (ULONG)InterlockedDecrement(&ref); if (!r) delete this; return r; }
   HRESULT STDMETHODCALLTYPE Read(void*, ULONG, ULONG*) override { return E_NOTIMPL; }
   HRESULT STDMETHODCALLTYPE Write(const void* b, ULONG n, ULONG* w) override {
+    if (sink) { sink((const char*)b, n); pos += n; if (w) *w = n; return S_OK; }
     DWORD k = 0; ULONG tot = 0; const char* c = (const char*)b;
     while (tot < n) {
       if (!WriteFile(h, c + tot, n - tot, &k, nullptr)) {
@@ -2051,7 +2053,8 @@ static LONGLONG aOffT() { return g_avOff > 0 ? (LONGLONG)g_avOff * 10000 : 0; }
 static HANDLE g_fd3 = INVALID_HANDLE_VALUE;
 static void vSet(ICodecAPI* api, const GUID& g, ULONG v) { if (!api) return; VARIANT x; VariantInit(&x); x.vt = VT_UI4; x.ulVal = v; api->SetValue(&g, &x); }
 static void vSetB(ICodecAPI* api, const GUID& g, bool v) { if (!api) return; VARIANT x; VariantInit(&x); x.vt = VT_BOOL; x.boolVal = v ? VARIANT_TRUE : VARIANT_FALSE; api->SetValue(&g, &x); }
-static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT vk, UINT ak, bool cbr, const std::string& path, HANDLE tsHandle = INVALID_HANDLE_VALUE, const std::string& src = "") {
+static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT vk, UINT ak, bool cbr, const std::string& path, HANDLE tsHandle = INVALID_HANDLE_VALUE, const std::string& src = "",
+                   bool hevc = false, std::function<void(const char*, ULONG)> sink = nullptr) {
   if (g_out.count(id)) return false;
   if (!initMF()) { emit("oerr %s Media Foundation tidak tersedia", id.c_str()); return false; }
   auto o = std::make_unique<Out>(); o->id = id; o->ts = ts; o->w = W & ~1u; o->h = H & ~1u; o->fps = F ? F : 30;
@@ -2065,8 +2068,8 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
   HRESULT hr;
   if (ts) {
     HANDLE h = tsHandle != INVALID_HANDLE_VALUE ? tsHandle : g_fd3;
-    if (h == INVALID_HANDLE_VALUE || !h) { emit("oerr %s jalur keluaran (fd 3) tidak tersedia", id.c_str()); return false; }
-    IStream* st = new HStream(h, tsHandle != INVALID_HANDLE_VALUE);
+    if (!sink && (h == INVALID_HANDLE_VALUE || !h)) { emit("oerr %s jalur keluaran (fd 3) tidak tersedia", id.c_str()); return false; }
+    HStream* hs = new HStream(sink ? INVALID_HANDLE_VALUE : h, !sink && tsHandle != INVALID_HANDLE_VALUE); hs->sink = sink; IStream* st = hs;
     ComPtr<IMFByteStream> bs; hr = MFCreateMFByteStreamOnStream(st, &bs); st->Release();
     if (FAILED(hr)) { emit("oerr %s byte stream 0x%08lx", id.c_str(), (unsigned long)hr); return false; }
     hr = MFCreateSinkWriterFromURL(L"klm.ts", bs.Get(), a.Get(), &o->sw);
@@ -2079,12 +2082,17 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
   if (FAILED(hr)) { emit("oerr %s tidak bisa membuat penulis (%s) 0x%08lx", id.c_str(), ts ? "TS" : "MP4", (unsigned long)hr); return false; }
   // video H.264
   ComPtr<IMFMediaType> vo; MFCreateMediaType(&vo);
-  vo->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); vo->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+  vo->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); vo->SetGUID(MF_MT_SUBTYPE, hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264);
   vo->SetUINT32(MF_MT_AVG_BITRATE, vk * 1000); vo->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
   MFSetAttributeSize(vo.Get(), MF_MT_FRAME_SIZE, o->w, o->h); MFSetAttributeRatio(vo.Get(), MF_MT_FRAME_RATE, o->fps, 1); MFSetAttributeRatio(vo.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-  vo->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
-  if (FAILED(hr = o->sw->AddStream(vo.Get(), &o->vs))) { vo->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main); hr = o->sw->AddStream(vo.Get(), &o->vs); }
-  if (FAILED(hr)) { emit("oerr %s encoder H.264 tidak tersedia 0x%08lx", id.c_str(), (unsigned long)hr); return false; }
+  if (hevc) { // KLM Native M6: HEVC (H.265) — ukuran file ±40% lebih kecil pada kualitas sama (encoder GPU NVENC / QuickSync / AMF)
+    vo->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH265VProfile_Main_420_8);
+    if (FAILED(hr = o->sw->AddStream(vo.Get(), &o->vs))) { emit("oerr %s encoder HEVC (H.265) tidak tersedia di PC ini 0x%08lx", id.c_str(), (unsigned long)hr); return false; }
+  } else {
+    vo->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
+    if (FAILED(hr = o->sw->AddStream(vo.Get(), &o->vs))) { vo->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main); hr = o->sw->AddStream(vo.Get(), &o->vs); }
+    if (FAILED(hr)) { emit("oerr %s encoder H.264 tidak tersedia 0x%08lx", id.c_str(), (unsigned long)hr); return false; }
+  }
   ComPtr<IMFMediaType> vi; MFCreateMediaType(&vi);
   vi->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); vi->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_ARGB32);
   vi->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive); vi->SetUINT32(MF_MT_DEFAULT_STRIDE, o->w * 4);
@@ -2122,7 +2130,7 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
       WCHAR* nm = nullptr; UINT32 l = 0; if (SUCCEEDED(ta->GetAllocatedString(MFT_FRIENDLY_NAME_Attribute, &nm, &l))) { o->enc = narrow(nm); CoTaskMemFree(nm); }
       UINT32 dummy = 0; o->hw = SUCCEEDED(ta->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &dummy));
     }
-    if (o->enc.empty()) o->enc = "H.264 Encoder MFT";
+    if (o->enc.empty()) o->enc = hevc ? "HEVC Encoder MFT" : "H.264 Encoder MFT";
     break;
   }
   o->t0 = nowMs();
@@ -2208,6 +2216,62 @@ static void oStop(const std::string& id) {
   emit("ostopped %s %llu %llu", id.c_str(), o.frames, o.skipped);
   g_out.erase(it);
   isoSync();
+}
+// ---- KLM Native M6: replay buffer (seperti OBS) — N detik terakhir Program dienkode terus ke MPEG-TS di memori; "simpan"
+// menulis potongan mulai dari frame kunci (SPS/IDR) + tabel PAT/PMT ke file .ts (KLM lalu mengemasnya ulang jadi .mp4)
+struct RBuf { std::mutex mx; std::deque<std::pair<double, std::vector<uint8_t>>> q; size_t bytes = 0; double secs = 30; };
+static std::shared_ptr<RBuf> g_rb;
+static const char* RB_ID = "rbuf";
+static void rbStop() { if (g_out.count(RB_ID)) oStop(RB_ID); g_rb.reset(); emit("rbis 0 0"); }
+static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
+  if (g_rb) rbStop();
+  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(5.0, std::min(600.0, secs));
+  std::weak_ptr<RBuf> wk = rb;
+  auto sink = [wk](const char* p, ULONG n) {
+    auto r = wk.lock(); if (!r || !n) return; const double t = nowMs();
+    std::lock_guard<std::mutex> l(r->mx);
+    r->q.emplace_back(t, std::vector<uint8_t>(p, p + n)); r->bytes += n;
+    while (!r->q.empty() && (r->q.front().first < t - (r->secs + 4) * 1000 || r->bytes > 600u * 1024 * 1024)) { r->bytes -= r->q.front().second.size(); r->q.pop_front(); }
+  };
+  g_rb = rb;
+  if (!oStart(RB_ID, true, W, H, F, vk, ak, false, "", INVALID_HANDLE_VALUE, "", false, sink)) { g_rb.reset(); emit("rberr encoder replay buffer tidak bisa dimulai"); return; }
+  emit("rbis 1 %.0f", rb->secs);
+}
+/** potongan TS → mulai dari PAT terakhir sebelum frame kunci video pertama; -1 bila tidak ada frame kunci */
+static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre) {
+  size_t o = 0; while (o + 376 < b.size() && !(b[o] == 0x47 && b[o + 188] == 0x47 && b[o + 376] == 0x47)) o++;
+  int vpid = -1, pmt = -1; long long lastPat = -1; std::vector<uint8_t> patPkt, pmtPkt;
+  for (size_t p = o; p + 188 <= b.size(); p += 188) {
+    const uint8_t* k = &b[p]; if (k[0] != 0x47) continue;
+    const int pid = ((k[1] & 0x1f) << 8) | k[2]; const bool pusi = k[1] & 0x40; const int afc = (k[3] >> 4) & 3;
+    size_t pl = 4; if (afc & 2) pl += 1 + k[4]; if (!(afc & 1) || pl >= 188) continue;
+    if (pid == 0 && pusi) { lastPat = (long long)p; patPkt.assign(k, k + 188); const size_t t = pl + 1 + k[pl]; if (t + 12 <= 188) pmt = ((k[t + 10] & 0x1f) << 8) | k[t + 11]; continue; }
+    if (pid == pmt && pusi) { pmtPkt.assign(k, k + 188); continue; }
+    if (pusi && pl + 4 <= 188 && k[pl] == 0 && k[pl + 1] == 0 && k[pl + 2] == 1 && (k[pl + 3] & 0xF0) == 0xE0) vpid = pid;
+    if (pid != vpid || !pusi) continue;
+    for (size_t i = pl + 9; i + 4 < 188; i++) if (k[i] == 0 && k[i + 1] == 0 && k[i + 2] == 1) { const int nt = k[i + 3] & 0x1f; if (nt == 7 || nt == 5) {
+      if (lastPat >= 0 && (long long)p - lastPat < 188 * 400) return lastPat;
+      pre.clear(); pre.insert(pre.end(), patPkt.begin(), patPkt.end()); pre.insert(pre.end(), pmtPkt.begin(), pmtPkt.end()); return (long long)p; } }
+  }
+  return -1;
+}
+static void rbSave(const std::string& path) {
+  auto rb = g_rb; if (!rb) { emit("rberr replay buffer belum aktif"); return; }
+  std::vector<uint8_t> all; double t0 = 0, t1 = 0;
+  { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - rb->secs * 1000;
+    for (auto& c : rb->q) { if (c.first < cut && &c != &rb->q.back()) continue; if (!t0) t0 = c.first; t1 = c.first; all.insert(all.end(), c.second.begin(), c.second.end()); } }
+  std::vector<uint8_t> pre; const long long st = rbCut(all, pre);
+  if (st < 0) { emit("rberr belum ada frame kunci di penyangga (tunggu 2 detik)"); return; }
+  std::wstring wp = widen(path); for (size_t i = 3; i < wp.size(); i++) if (wp[i] == L'\\' || wp[i] == L'/') CreateDirectoryW(wp.substr(0, i).c_str(), nullptr);
+  HANDLE f = CreateFileW(wp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (f == INVALID_HANDLE_VALUE) { emit("rberr tidak bisa menulis file (%lu)", GetLastError()); return; }
+  DWORD w = 0; bool ok = true;
+  if (!pre.empty()) ok = WriteFile(f, pre.data(), (DWORD)pre.size(), &w, nullptr) != 0;
+  const size_t n = ((all.size() - (size_t)st) / 188) * 188;
+  if (ok) ok = WriteFile(f, all.data() + st, (DWORD)n, &w, nullptr) != 0;
+  CloseHandle(f);
+  if (!ok) { emit("rberr menulis file gagal"); return; }
+  emit("rbsaved %s %.1f %zu", hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
 }
 #include "klm-audio.inl"
 
@@ -2522,10 +2586,14 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     std::string id, kind, ph, src; UINT w = 0, h = 0, f = 0, vk = 0, ak = 0; int cbr = 0;
     is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph >> src; if (src == "-") src.clear();
     if (id.empty() || id.size() > 32 || src.size() > 64) return;
-    oStart(id, kind == "ts", w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, unhex(ph), INVALID_HANDLE_VALUE, src);
+    const bool hevc = kind.size() > 5 && kind.compare(kind.size() - 5, 5, "-hevc") == 0; if (hevc) kind.resize(kind.size() - 5); // file-hevc / iso-hevc
+    oStart(id, kind == "ts", w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, unhex(ph), INVALID_HANDLE_VALUE, src, hevc);
     return;
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
+  if (c == "rbuf") { std::string a; is >> a; if (a == "stop") { rbStop(); return; } if (a == "stat") { emit("rbis %d %.0f", g_rb ? 1 : 0, g_rb ? g_rb->secs : 0.0); return; }
+    if (a == "save") { std::string h; is >> h; rbSave(unhex(h)); return; }
+    UINT w = 0, hh = 0, f = 0, vk = 0, ak = 0; double sec = 30; is >> w >> hh >> f >> vk >> ak >> sec; rbStart(w ? w : g_W, hh ? hh : g_H, f ? f : g_fps, vk ? vk : 8000, ak ? ak : 160, sec); return; }
   if (c == "mon") { int n = 0, x = 0, y = 0, w = 0, h = 0; std::string a, src; is >> n >> a; if (a == "-") { monSet(n, 0, 0, 0, 0, ""); return; } x = atoi(a.c_str()); is >> y >> w >> h >> src; if (n >= 1 && n <= 8 && src.size() <= 64) monSet(n, x, y, w, h, src); return; }
   if (c == "tele") { int v = 0; is >> v; g_tele = v != 0; if (!g_tele && g_teleDown) { g_teleDown = false; ReleaseCapture(); } return; }
   if (c == "monlist") { for (auto& kv : g_mons) emit("monis %d %s %ld %ld %ld %ld", kv.first, kv.second->b.id.c_str(), kv.second->b.r.left, kv.second->b.r.top, kv.second->b.r.right - kv.second->b.r.left, kv.second->b.r.bottom - kv.second->b.r.top); emit("monlist end"); return; }
@@ -3070,6 +3138,26 @@ static int selftest(bool warp) {
         realtime(20); command("ostop o3"); verify(isof, "rekam ISO native", 30);
       }
       command("del isoA"); DeleteFileW(isof.c_str());
+    }
+    { // KLM Native M6: replay buffer — simpan N detik terakhir, mulai dari frame kunci
+      const std::wstring rbf = mp4 + L".replay.ts"; DeleteFileW(rbf.c_str());
+      command("rbuf 640 360 30 2000 128 5");
+      if (!g_rb || !g_out.count("rbuf")) { emit("  GAGAL replay buffer tidak mulai"); ok = 0; }
+      else {
+        realtime(80); command(("rbuf save " + hexOf(narrow(rbf.c_str()))).c_str());
+        WIN32_FILE_ATTRIBUTE_DATA fa{}; const bool ex = GetFileAttributesExW(rbf.c_str(), GetFileExInfoStandard, &fa) && fa.nFileSizeLow > 10000;
+        emit("  %s replay buffer disimpan: %lu KB", ex ? "OK " : "GAGAL", fa.nFileSizeLow / 1024); if (!ex) ok = 0;
+        if (ex) verify(rbf, "replay buffer (TS dari frame kunci)", 30);
+        command("rbuf stop"); emit("  %s replay buffer berhenti", g_rb || g_out.count("rbuf") ? "GAGAL" : "OK "); if (g_rb || g_out.count("rbuf")) ok = 0;
+      }
+      DeleteFileW(rbf.c_str());
+    }
+    { // KLM Native M6: HEVC — dipakai bila encoder ada; bila tidak, harus gagal dengan pesan (KLM lalu memakai H.264)
+      const std::wstring hf = mp4 + L".hevc.mp4"; DeleteFileW(hf.c_str());
+      command(("ostart o4 file-hevc 640 360 30 2000 128 0 " + hexOf(narrow(hf.c_str()))).c_str());
+      if (g_out.count("o4")) { emit("  (info) encoder HEVC: %s", g_out["o4"]->enc.c_str()); realtime(40); command("ostop o4"); verify(hf, "rekam HEVC native", 20); }
+      else emit("  (info) encoder HEVC tidak tersedia di PC uji — KLM memakai H.264");
+      DeleteFileW(hf.c_str());
     }
     HANDLE th = CreateFileW(tsf.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (th == INVALID_HANDLE_VALUE || !oStart("o2", true, 640, 360, 30, 2000, 128, true, "", th)) { emit("  GAGAL output MPEG-TS tidak mulai"); ok = 0; }

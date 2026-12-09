@@ -160,6 +160,11 @@
         send({ t: 'fn-res', to: m.from, reqId: m.reqId, ok, msg });
         break;
       }
+      case 'obs': { // obs-websocket v5 (electron/obsws.js) → src/js/obsws.js
+        const r = KM.obs ? await KM.obs.handle(m.req, m.data, m.stats) : { ok: false, code: 207, msg: 'belum siap' };
+        send(Object.assign({ t: 'obs-res', to: m.from, reqId: m.reqId }, r));
+        break;
+      }
       case 'license': KM.license && KM.license.set(m.status); break;
       case 'xml': send({ t: 'xml-res', to: m.from, reqId: m.reqId, ok: true, xml: KM.api.xml() }); break;
       case 'tv-offer': if (KM.tvout) KM.tvout.offer(m); else send({ t: 'tv-res', to: m.from, reqId: m.reqId, ok: false, msg: 'Layar TV belum siap' }); break; // Layar TV Masjid (WHEP)

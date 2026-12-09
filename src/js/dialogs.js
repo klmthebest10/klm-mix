@@ -936,6 +936,14 @@
               row('HTTP', hp, h('label', 'HTTPS'), hs, h('label', 'TCP'), tp),
               h('div.row', h('button.btn.pri', { onclick: async () => { await window.klm.invoke('server:set', { httpPort: +hp.value, httpsPort: +hs.value, tcpPort: +tp.value }); if (await UI.confirm('Port disimpan. Mulai ulang KLM sekarang?', 'Mulai ulang')) KM.relaunch(); } }, 'Simpan port'),
                 h('span.muted', 'Default 8620/8621/8622 — tidak bentrok dengan software siaran lain, UTC KLM & KLMCAM lama.'))));
+            // KLM Native M6: kompatibel obs-websocket v5 → Stream Deck (plugin OBS), Companion (modul OBS), Touch Portal, dll.
+            const on = h('input', { type: 'checkbox', checked: c.obsWs !== false }), op = h('input', { type: 'number', value: c.obsPort || 4455, style: { width: '90px' } }), pw = h('input', { type: 'text', value: c.obsPassword || '', placeholder: 'kosong = tanpa kata sandi', style: { width: '200px' } });
+            box.append(h('div.sec', h('h4', 'Kendali ala OBS (obs-websocket v5)'),
+              h('p.muted', 'Alat yang biasa mengendalikan OBS bisa langsung mengendalikan KLM: Stream Deck (plugin OBS), Bitfocus Companion (modul OBS Studio), Touch Portal, Loupedeck, OBS Blade di HP. Input KLM tampil sebagai scene; Preview/Program, rekam, live, replay buffer, kamera virtual (NDI), mute & volume.'),
+              h('div.row', h('label.row', on, 'Aktif'), h('label', 'Port'), op, h('label', 'Kata sandi'), pw),
+              h('div.urlbox', `ws://${urls[0] ? urls[0].ip : '127.0.0.1'}:${c.obsPort || 4455}`),
+              h('div.row', h('button.btn.pri', { onclick: async () => { await window.klm.invoke('server:set', { obsWs: on.checked, obsPort: +op.value || 4455, obsPassword: pw.value }); if (await UI.confirm('Disimpan. Mulai ulang KLM sekarang?', 'Mulai ulang')) KM.relaunch(); } }, 'Simpan'),
+                h('span.muted', 'Port 4455 sama dengan OBS — bila OBS juga terbuka di PC ini, ganti port salah satunya.'))));
           });
         }
         return box;
