@@ -2035,8 +2035,8 @@ struct Out {
   std::string src; std::unique_ptr<Bus> iso; // KLM Native M4: rekam ISO / MultiCorder satu input (bukan Program)
 };
 static std::mutex g_isoMx; static std::vector<std::string> g_isoIds; // sumber ISO → audio mentah sumber itu dari mixer native
-static void isoSync() { std::vector<std::string> v; for (auto& kv : g_out) if (!kv.second->src.empty()) v.push_back(kv.second->src); std::lock_guard<std::mutex> l(g_isoMx); g_isoIds = v; }
 static std::map<std::string, std::unique_ptr<Out>> g_out;
+static void isoSync() { std::vector<std::string> v; for (auto& kv : g_out) if (!kv.second->src.empty()) v.push_back(kv.second->src); std::lock_guard<std::mutex> l(g_isoMx); g_isoIds = v; }
 static int g_avOff = 0; // ms: + audio ditunda, − video ditunda (penyelarasan suara & gambar output native)
 static LONGLONG vOffT() { return g_avOff < 0 ? (LONGLONG)(-g_avOff) * 10000 : 0; }
 static LONGLONG aOffT() { return g_avOff > 0 ? (LONGLONG)g_avOff * 10000 : 0; }
