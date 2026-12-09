@@ -143,6 +143,17 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.1 — KLM Native
+Versi uji (beta besar, PC). Siaran tetap jalan walau tampilan KLM macet, crash, atau dimuat ulang:
+- **Mesin native menjadi inti siaran.** Program/Preview digambar GPU; rekam, live, dan MultiCorder ditulis mesin. Tampilan KLM tetap sebagai panel kendali seperti biasa. Lencana ⚡ ●●● di bilah atas (Video / Audio / Output) — klik untuk status lengkap.
+- **Mixer audio di mesin:** suara file video, daftar putar, stream masuk, capture card, dan mic dicampur di mesin; panel audio tetap sama (fader, mute, EQ, gate, kompresor, Auto, ducking). Input ber-efek/VST, KLMCAM, Call, Web Browser tetap diproses KLM lalu dikirim ke mesin.
+- **Semua input tampil lewat mesin**, termasuk KLM Call, Mirroring, Instant Replay, dan UTC/Score di Program (jembatan native). Video loop tetap berulang walau tampilan macet.
+- **Monitor luar & MultiView milik mesin:** layar penuh di monitor ke-2 (proyektor/TV/LED) tetap tayang walau tampilan crash; MultiView native dengan jam.
+- **MultiCorder native:** tiap input direkam terpisah oleh mesin dengan suara asli input itu.
+- **Fitur kelas vMix Pro:** input **Mix** (Program kedua dengan Cut/Fade sendiri), **Data Source** (Google Sheets / CSV / JSON / RSS → Title), input **PDF / PowerPoint**, **Telestrator** (coret langsung di Program).
+- **Fitur ala OBS:** kendali **obs-websocket v5** (Stream Deck plugin OBS, Companion, Touch Portal, OBS Blade), **replay buffer** (simpan N detik terakhir jadi MP4), rekam **HEVC**, efek **Peredam Bising Spektral**.
+- Pengaturan baru di **Pengaturan → Performa → KLM Native**: mixer audio native, mic ikut mesin, monitor luar mesin, jembatan native (semua bisa dimatikan bila ada masalah).
+
 ### Baru di v1.21.0-beta.12
 Versi uji (beta, PC):
 - **Akun live bisa ditambah, diubah, dicentang atau dilepas SAAT live.** Akun yang baru dicentang atau ditambahkan langsung tersambung live; akun lain tidak terganggu. Mengubah server/stream key akun yang sedang live langsung menyambung dengan data baru. Melepas centang menghentikan live di akun itu saja (siaran API YouTube/Facebook-nya ikut diakhiri).

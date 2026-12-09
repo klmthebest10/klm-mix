@@ -762,6 +762,7 @@
       for (const e of segEntries(inp)) { e.owner = inp.id; e.cur = false; want.set(e.id, e); }
     }
     for (const [id, m] of media) if (m.keep) want.set(id, { id, kind: 'raster', src: m.sig, keep: true });
+    if (mons.size && [...mons.values()].some((m) => m.src === 'MV')) want.set('mvclk', { id: 'mvclk', kind: 'live-raster', el: mvClock(), inp: null, owner: '', cur: false }); // jam MultiView
     for (const [id, e] of want) {
       if (e.keep) continue; // label kotak: dikirim sekali, dikelola labelImg
       let m = media.get(id); const sig = e.kind + '|' + e.src;
@@ -1322,6 +1323,18 @@ onmessage = (e) => { const m = e.data || {};
     else if (t === 'monis') { if (!mons.has(n)) { mons.set(n, { n, src: a[1], display: -1, ok: true, err: '', mode: a[1] === 'MV' ? 'multiview' : 'program', adopted: true }); if (KM.engine.extSync) KM.engine.extSync(); } } // tetap tayang dari sebelum tampilan dimuat ulang
   }
   N.monEv = monEv;
+  // jam MultiView (KLM Native M7): kanvas kecil transparan, digambar ulang tiap detik → dikirim ke mesin saat berubah
+  let clkC = null, clkS = '';
+  function mvClock() {
+    if (!clkC) { clkC = document.createElement('canvas'); clkC.width = 300; clkC.height = 64; }
+    const d = new Date(), t = [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':');
+    if (t !== clkS) {
+      clkS = t; const g = clkC.getContext('2d'); g.clearRect(0, 0, 300, 64);
+      g.fillStyle = 'rgba(0,0,0,.72)'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, 300, 64, 12); else g.rect(0, 0, 300, 64); g.fill();
+      g.fillStyle = '#fff'; g.font = '700 44px ui-monospace, Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 150, 34);
+    }
+    return clkC;
+  }
   // MultiView native: komposisi "MV" = Preview + Program + 8 input (tata letak sama dengan MultiView KLM)
   let mvSent = '', mvAt = 0;
   function mvSync() {
@@ -1343,6 +1356,7 @@ onmessage = (e) => { const m = e.data || {};
       const tl = E.tallyOf(inp), sp = spec(inp);
       toks.push(...cell(sp ? eidOf(inp) : '-', (i % 4) * 0.25, 0.5 + Math.floor(i / 4) * 0.25, 0.25, 0.25, (i + 1) + '  ' + inp.title, tl === 'program' ? 'ef4444' : tl === 'preview' ? '22c55e' : '333333', tl === 'program' || tl === 'preview' ? 6 : 2));
     });
+    const ck = media.get('mvclk'); if (ck && ck.ok) toks.push(['mvclk', num(0.5 - 150 / pw), num(0.5 - 76 / ph), num(300 / pw), num(64 / ph), 3, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, '-', '-', 0, '-', 0, 0, 0, 0].join(','));
     const line = ['comp', 'MV', '-', 1, 0, '-'].concat(toks).join(' ');
     if (line !== mvSent) { mvSent = line; cmd(line); }
   }

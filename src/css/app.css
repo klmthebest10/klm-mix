@@ -1283,3 +1283,18 @@ body.lite .modal-bg { background: rgba(4, 6, 10, .86); }
 .lbr label { color: var(--tx2); font-weight: 600; font-size: 12px; } .lbr output { font: 700 12px var(--font); color: var(--tx); text-align: right; }
 .lbrst { gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; } .lbrchk { gap: 7px; margin: 6px 0 2px; cursor: pointer; color: var(--tx); align-items: flex-start; }
 .lbrchk input { margin-top: 2px; }
+
+/* KLM Native M7: lencana status mesin native + panel */
+.st.natst { cursor: pointer; gap: 0; color: var(--tx2); font-size: 11px; padding-right: 8px; }
+.st.natst[hidden] { display: none; }
+@media (max-width: 2100px) { body.nat-on #st-res { display: none; } }
+.st.natst b { font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+.st.natst.on { color: #bdf5d0; border-color: rgba(34, 197, 94, .45); background: rgba(34, 197, 94, .08); }
+.st.natst.on.part { color: #ffe1a6; border-color: rgba(245, 166, 35, .45); background: rgba(245, 166, 35, .08); }
+.st.natst i.nd, .natrow i.nd { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 0 0 4px; background: #555c66; vertical-align: middle; }
+.st.natst i.nd.ok, .natrow i.nd.ok { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, .7); }
+.natpanel { min-width: min(560px, 86vw); }
+.natrow { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.natrow i.nd { width: 10px; height: 10px; margin: 4px 0 0; flex: none; }
+.natrow i.nd.na { background: transparent; border: 1px solid #555c66; }
+.natrow .muted { font-size: 12px; margin-top: 2px; }
