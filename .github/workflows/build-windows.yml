@@ -41,6 +41,37 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      # KLM Native N2: ffmpeg baru (BtbN, GPL, statis) menggantikan ffmpeg-static 6.0 → HEVC/AV1 lewat Enhanced RTMP, encoder
+      # AV1 (SVT-AV1 / NVENC / QSV / AMF), muxer WHIP (live WebRTC) bila tersedia. Gagal unduh / fitur penting hilang → tetap ffmpeg lama.
+      - name: ffmpeg baru (HEVC/AV1 live, WHIP)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dst = "node_modules/ffmpeg-static/ffmpeg.exe"
+          & $dst -hide_banner -version | Select-Object -First 1 | ForEach-Object { Write-Host "ffmpeg lama: $_" }
+          try {
+            $rel = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -Uri "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest"
+            $asset = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n8\.\d+-latest-win64-gpl-8\.\d+\.zip$' } | Select-Object -First 1
+            if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n7\.1-latest-win64-gpl-7\.1\.zip$' } | Select-Object -First 1 }
+            if (-not $asset) { throw "aset ffmpeg tidak ditemukan" }
+            Write-Host "unduh $($asset.name)"
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\ff.zip" -MaximumRetryCount 3 -RetryIntervalSec 5
+            Expand-Archive "$env:RUNNER_TEMP\ff.zip" -DestinationPath "$env:RUNNER_TEMP\ff" -Force
+            $exe = Get-ChildItem -Recurse "$env:RUNNER_TEMP\ff" -Filter ffmpeg.exe | Select-Object -First 1
+            $prot = (& $exe.FullName -hide_banner -protocols 2>&1) -join ' '
+            $enc = (& $exe.FullName -hide_banner -encoders 2>&1) -join ' '
+            $mux = (& $exe.FullName -hide_banner -muxers 2>&1) -join ' '
+            $need = @('srt', 'rtmp')
+            foreach ($n in $need) { if ($prot -notmatch "\b$n\b") { throw "ffmpeg baru tanpa protokol $n" } }
+            foreach ($n in @('libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'aac')) { if ($enc -notmatch "\b$n\b") { throw "ffmpeg baru tanpa encoder $n" } }
+            Write-Host ("AV1: " + (@('libsvtav1', 'av1_nvenc', 'av1_qsv', 'av1_amf') | Where-Object { $enc -match "\b$_\b" }) -join ', ')
+            Write-Host ("HEVC: " + (@('libx265', 'hevc_nvenc', 'hevc_qsv', 'hevc_amf') | Where-Object { $enc -match "\b$_\b" }) -join ', ')
+            Write-Host ("WHIP: " + $(if ($mux -match '\bwhip\b') { 'ada' } else { 'tidak ada' }))
+            Copy-Item $exe.FullName $dst -Force
+            & $dst -hide_banner -version | Select-Object -First 1 | ForEach-Object { Write-Host "ffmpeg dipakai: $_" }
+          } catch { Write-Host "::warning::ffmpeg baru tidak dipakai ($_) — tetap ffmpeg-static" }
+
       # Electron ≥ 42 tidak lagi mengunduh dirinya saat npm install → unduh biner untuk uji (node_modules/electron/dist/electron.exe)
       - name: Unduh biner Electron
         shell: pwsh

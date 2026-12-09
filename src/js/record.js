@@ -176,6 +176,11 @@
     }
     if (nativeOk()) { // output native: MPEG-TS H.264+AAC dari mesin native → ffmpeg -c copy
       const cfgN = { encoder: 'copy', inputFormat: 'mpeg', videoBitrate: sc.videoBitrate, audioBitrate: sc.audioBitrate, fps: KM.settings.fps, destinations: dests };
+      // KLM Native N2: live HEVC / AV1 (Enhanced RTMP — YouTube): video mesin dienkode ulang dengan encoder GPU yang tersedia
+      if (sc.vcodec === 'hevc' || sc.vcodec === 'av1') {
+        const e = await R.detectEncoders(), ve = e[sc.vcodec];
+        if (ve) cfgN.vcodecEnc = ve; else KM.toast((sc.vcodec === 'av1' ? 'AV1' : 'HEVC') + ' tidak tersedia di PC ini (perlu GPU yang mendukung) — live memakai H.264', 'warn', 7000);
+      }
       let rN = null, xN = null;
       try {
         rN = await openHubOut('stream', { cfg: cfgN, native: true }, nativeMsg(sc));

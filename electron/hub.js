@@ -133,6 +133,12 @@ function detectEncoders() {
     const out = { ffmpeg: ffmpegPath(), x264: await test('libx264') };
     for (const [k, e] of [['nvenc', 'h264_nvenc'], ['qsv', 'h264_qsv'], ['amf', 'h264_amf']]) out[k] = await test(e);
     out.best = out.nvenc ? 'nvenc' : out.qsv ? 'qsv' : out.amf ? 'amf' : 'x264';
+    // KLM Native N2: codec live baru (Enhanced RTMP: YouTube menerima HEVC & AV1) — encoder GPU yang benar-benar jalan di PC ini
+    for (const [k, e] of [['hevc_nvenc', 'hevc_nvenc'], ['hevc_qsv', 'hevc_qsv'], ['hevc_amf', 'hevc_amf'], ['av1_nvenc', 'av1_nvenc'], ['av1_qsv', 'av1_qsv'], ['av1_amf', 'av1_amf'], ['x265', 'libx265'], ['svtav1', 'libsvtav1']]) out[k] = await test(e);
+    out.hevc = out.hevc_nvenc ? 'hevc_nvenc' : out.hevc_qsv ? 'hevc_qsv' : out.hevc_amf ? 'hevc_amf' : out.x265 ? 'libx265' : '';
+    out.av1 = out.av1_nvenc ? 'av1_nvenc' : out.av1_qsv ? 'av1_qsv' : out.av1_amf ? 'av1_amf' : out.svtav1 ? 'libsvtav1' : '';
+    try { const v = require('child_process').execFileSync(ffmpegPath(), ['-hide_banner', '-muxers'], { windowsHide: true, timeout: 8000 }).toString(); out.whip = /\bwhip\b/.test(v); } catch (e) { out.whip = false; }
+    try { const v = require('child_process').execFileSync(ffmpegPath(), ['-version'], { windowsHide: true, timeout: 8000 }).toString(); out.version = (/ffmpeg version (\S+)/.exec(v) || [])[1] || ''; } catch (e) {}
     return out;
   })();
   return encCache;
