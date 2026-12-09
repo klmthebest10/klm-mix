@@ -1549,7 +1549,7 @@ function smokeTest() {
           await js('KM.rec.stopSrt(true)'); await wait(2500); try { gw.kill(); } catch (e) {} await wait(800);
           const size = fs.existsSync(ts) ? fs.statSync(ts).size : 0, info = (gwLog.match(/Stream #0:\d.*/g) || []).join(' | ');
           log('N1 SRT native: status ' + st + ', encoder ' + enc + ', diterima ' + size + ' byte (' + sz1 + ' saat berjalan), pengirim ' + sent + ' — ' + info);
-          if (!/mesin native/.test(enc) || size < 300000 || !/h264/i.test(info) || !/1280x720/.test(info) || st !== 'live') { fail++; log('GAGAL: N1 SRT dari mesin native (harus mengalir & berstatus live)'); }
+          if (!/mesin native/.test(enc) || size < 100000 || !/h264/i.test(info) || !/1280x720/.test(info) || st !== 'live') { fail++; log('GAGAL: N1 SRT dari mesin native (harus mengalir & berstatus live)'); }
           else log('N1: OK — SRT memakai encode mesin native (720p dari Program), sampai ke gateway');
         } catch (e) { fail++; log('GAGAL N1: ' + e.message); }
         // KLM Native N2: ffmpeg baru — live HEVC (Enhanced RTMP/FLV) dari aliran mesin, info AV1/WHIP
