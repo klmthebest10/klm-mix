@@ -10,6 +10,7 @@
   const binds = new Map();   // id input → { iid, kid, aid, type, slot, peer, settings, out }
   const conns = new Map();   // id HP → { pc, iid, kid, aid, type, state, fails, talk, discT, audio:{...}, rf }
   const rfs = new Map();     // id input Call → { pc, v, a } return feed dari tampilan KLM (loopback lokal)
+  const pvs = new Map();     // id input → { pc, t } salinan gambar kecil (≤360p) ke tampilan KLM: kartu input, kanvas KLM, return feed Call
   let ws = null, cert = null, kWorker = null, actx = null, pcmMod = null, out = [1920, 1080];
   const talk = { dev: '', gain: 1.4, mic: null, src: null, pre: null, on: new Set(), g: new Map() };
 
@@ -34,7 +35,8 @@
     const w = kw(), t2 = track.clone();
     try { w.postMessage({ add: c.kid, on: true, track: t2 }, [t2]); }
     catch (e) { try { const rd = new MediaStreamTrackProcessor({ track: t2, maxBufferSize: 2 }).readable; w.postMessage({ add: c.kid, on: true, readable: rd }, [rd]); } catch (e2) { console.error('[camhost] video ke mesin: ' + e2.message); } }
-    c.vkid = c.kid;
+    c.vkid = c.kid; c.vt = track;
+    pvApply(c);
   }
   function vDetach(c) { if (!c.vkid) return; if (kWorker) kWorker.postMessage({ del: c.vkid }); window.klmh.cmd('kdecoff ' + c.vkid); c.vkid = ''; }
 
@@ -99,6 +101,31 @@
     for (const [pid, g] of talk.g) g.g.gain.setTargetAtTime(on && ids.includes(pid) ? 1 : 0, actx.currentTime, on ? 0.02 : 0.05);
   }
 
+  // ---------- salinan gambar kecil ke tampilan KLM (loopback lokal; tampilan memintanya, dibuat ulang tiap tampilan dimuat) ----------
+  function pvApply(c) {
+    const r = pvs.get(c.iid); if (!r || !r.t) return;
+    try { r.t.sender.replaceTrack(c.vt && c.vt.readyState === 'live' ? c.vt : null); } catch (e) {}
+    setTimeout(() => { try { const p = r.t.sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; const h = (c.vt && c.vt.getSettings && c.vt.getSettings().height) || (binds.get(c.iid) && binds.get(c.iid).settings && binds.get(c.iid).settings.height) || 720;
+      p.encodings[0].scaleResolutionDownBy = Math.max(1, h / 360); p.encodings[0].maxBitrate = 1500000; p.encodings[0].maxFramerate = 30; r.t.sender.setParameters(p).catch(() => {}); } catch (e) {} }, 300);
+  }
+  async function pvSignal(m) {
+    let r = pvs.get(m.iid);
+    if (m.sdp && m.sdp.type === 'offer') {
+      if (r) try { r.pc.close(); } catch (e) {}
+      const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' }); r = { pc, t: null }; pvs.set(m.iid, r);
+      pc.onicecandidate = (e) => { if (e.candidate) ev({ ev: 'pv', iid: m.iid, ice: e.candidate }); };
+      pc.onconnectionstatechange = () => { if ((pc.connectionState === 'failed' || pc.connectionState === 'closed') && pvs.get(m.iid) === r) pvs.delete(m.iid); };
+      await pc.setRemoteDescription(m.sdp);
+      r.t = pc.getTransceivers().find((t) => t.receiver.track && t.receiver.track.kind === 'video') || null;
+      if (r.t) r.t.direction = 'sendonly';
+      for (const c of conns.values()) if (c.iid === m.iid) pvApply(c);
+      if (r.t && !conns.size) try { r.t.sender.replaceTrack(null); } catch (e) {}
+      const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
+      ev({ ev: 'pv', iid: m.iid, sdp: pc.localDescription });
+    } else if (m.ice && r) { try { await r.pc.addIceCandidate(m.ice); } catch (e) {} }
+    else if (m.stop && r) { try { r.pc.close(); } catch (e) {} pvs.delete(m.iid); }
+  }
+
   // ---------- KLM Call: return feed (Program + mix-minus) dari tampilan KLM lewat loopback lokal ----------
   function rfApply(c) {
     const r = rfs.get(c.iid); if (!c.pc || c.type !== 'call') return;
@@ -106,7 +133,7 @@
       const kind = t.receiver.track && t.receiver.track.kind; if (kind !== 'video' && kind !== 'audio') continue;
       const tr = r ? (kind === 'video' ? r.v : r.a) : null;
       try { if (t.direction !== 'sendrecv') t.direction = 'sendrecv'; t.sender.replaceTrack(tr || null); } catch (e) {}
-      if (kind === 'video' && tr) setTimeout(() => { try { const p = t.sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = (c.rfKbps || 1500) * 1000; p.encodings[0].maxFramerate = 25; t.sender.setParameters(p); } catch (e) {} }, 400);
+      if (kind === 'video' && tr) setTimeout(() => { try { const p = t.sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = (c.rfKbps || 1500) * 1000; p.encodings[0].maxFramerate = 25; t.sender.setParameters(p).catch(() => {}); } catch (e) {} }, 400);
     }
   }
   async function rfSignal(m) {
@@ -181,7 +208,8 @@
       if (!b) { if (!c.orphanAt) c.orphanAt = Date.now(); continue; }
       c.orphanAt = 0;
       if (b.type !== c.type) { close(pid, 'jenis berubah'); continue; }
-      c.iid = b.iid; c.aid = b.aid; c.rfKbps = b.rfKbps;
+      if (c.iid !== b.iid) { c.iid = b.iid; pvApply(c); }
+      c.aid = b.aid; c.rfKbps = b.rfKbps;
       if (c.kid !== b.kid) { c.kid = b.kid; const vt = c.pc.getReceivers().map((r) => r.track).find((t) => t && t.kind === 'video' && t.readyState === 'live'); vDetach(c); if (vt) vAttach(c, vt); } // id input berubah
       if (c.type === 'call') rfApply(c);
     }
@@ -200,6 +228,7 @@
         else if (m.op === 'restart') { const b = binds.get(m.iid); if (b) start(b); }
         else if (m.op === 'talk') talkSet(m.ids || [], !!m.on, m.dev, m.gain);
         else if (m.op === 'rf') rfSignal(m);
+        else if (m.op === 'pv') pvSignal(m);
         else if (m.op === 'state') pushState();
         break;
     }
@@ -216,5 +245,5 @@
     ctx().catch(() => {}); // grafik audio siap sebelum HP pertama (talkback dipasang saat offer)
     connect();
   })();
-  window.__camhost = { conns, binds, peers, rfs }; // diagnosa (uji otomatis)
+  window.__camhost = { conns, binds, peers, rfs, pvs }; // diagnosa (uji otomatis)
 })();

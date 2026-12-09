@@ -260,7 +260,7 @@
   // Bila aktif, koneksi WebRTC HP di WiFi yang sama dipegang jendela tersembunyi (proses sendiri): gambarnya langsung ke mesin native,
   // suaranya ke mixer audio mesin + salinan ke strip KLM. Tampilan KLM dimuat ulang / crash → HP tetap tersambung & tetap tayang.
   // HP lewat internet (NetLink) tetap ditangani tampilan KLM.
-  const H = L.host = { avail: false, owned: new Set(), sent: '', st: new Map(), rf: new Map(), asked: null };
+  const H = L.host = { avail: false, owned: new Set(), sent: '', st: new Map(), rf: new Map(), pv: new Map(), asked: null, downAt: 0 };
   L.hostSetting = () => KM.isElectron && KM.settings.camProcess !== false && KM.settings.nativeEngine === true;
   const hostReady = () => !!(KM.nengine && KM.nengine.kWant && KM.nengine.kWant());
   const hostFor = (peer) => H.avail && !peer.net && L.hostSetting() && (H.owned.has(peer.id) || hostReady());
@@ -277,8 +277,8 @@
     else { // proses kamera berhenti → HP-nya diberi "mixer-gone" oleh server; tampilan KLM mengambil alih
       H.owned.clear(); H.sent = '';
       for (const inp of S.inputs) if (inp.rt.host) { hostUnbind(inp); inp.rt.camId = null; }
-      for (const r of H.rf.values()) try { r.pc.close(); } catch (e) {}
-      H.rf.clear();
+      for (const r of [...H.rf.values(), ...H.pv.values()]) try { r.pc.close(); } catch (e) {}
+      H.rf.clear(); H.pv.clear();
       setTimeout(() => L.bindCams(), 300);
     }
     KM.changed('peers');
@@ -297,6 +297,18 @@
     inp.rt.nAudio = false; inp.rt.nAudioId = null; const p = L.peers.get(inp.rt.camId); if (p) { p.host = false; p.state = ''; }
     if (KM.nengine && KM.nengine.kHost) KM.nengine.kHost(inp, false);
     const r = H.rf.get(inp.id); if (r) { try { r.pc.close(); } catch (e) {} H.rf.delete(inp.id); }
+    const v = H.pv.get(inp.id); if (v) { try { v.pc.close(); } catch (e) {} H.pv.delete(inp.id); send({ t: 'ch-cmd', op: 'pv', iid: inp.id, stop: 1 }); }
+    if (inp.rt.stream) KM.inputTypes[inp.type].setStream(inp, null);
+  }
+  // salinan gambar kecil (≤360p) dari proses kamera → kartu input, kanvas KLM, gambar untuk remote & return feed Call tetap berisi kamera
+  function pvEnsure(inp) {
+    const r0 = H.pv.get(inp.id); if (r0 && r0.pc.connectionState !== 'failed' && r0.pc.connectionState !== 'closed') return;
+    const pc = new RTCPeerConnection(pcCfg([])), r = { pc }; H.pv.set(inp.id, r);
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.ontrack = (e) => { try { e.receiver.jitterBufferTarget = 0; } catch (x) {} if (H.pv.get(inp.id) === r && inp.rt.host) KM.inputTypes[inp.type].setStream(inp, new MediaStream([e.track])); };
+    pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'ch-cmd', op: 'pv', iid: inp.id, ice: e.candidate }); };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && H.pv.get(inp.id) === r) { H.pv.delete(inp.id); setTimeout(() => { if (inp.rt.host) pvEnsure(inp); }, 2000); } };
+    (async () => { try { const o = await pc.createOffer(); await pc.setLocalDescription(o); send({ t: 'ch-cmd', op: 'pv', iid: inp.id, sdp: pc.localDescription }); } catch (e) { console.warn('[KLM] salinan kamera', e); } })();
   }
   const audIdOf = (inp) => 'H' + String(inp.id).replace(/[^\w]/g, '').slice(0, 30);
   L.hostAudId = audIdOf;
@@ -308,7 +320,10 @@
       settings: qualityOf(i), rfKbps: KM.settings.callReturnKbps || 1500 }));
     const msg = { t: 'ch-cmd', op: 'set', cams, out: [+KM.settings.width || 1920, +KM.settings.height || 1080] };
     for (const i of S.inputs) if (i.type === 'call' && i.rt.host && i.rt.camId) rfEnsure(i);
-    const js = JSON.stringify(msg); if (!force && js === H.sent) return; H.sent = js; send(msg);
+    const js = JSON.stringify(msg); const changed = force || js !== H.sent;
+    if (changed) { H.sent = js; send(msg); }
+    for (const i of S.inputs) if (i.rt.host && i.rt.camId) pvEnsure(i); // sesudah "set": proses kamera sudah tahu input-nya
+    return; if (!force && js === H.sent) return; H.sent = js; send(msg);
   }
   L.hostSync = hostSync;
   function hostEv(m) {
@@ -322,6 +337,7 @@
       for (const id of [...H.owned]) if (!seen.has(id)) H.owned.delete(id);
       KM.changed('peers');
     } else if (m.ev === 'rf') rfSig(m);
+    else if (m.ev === 'pv') { const r = H.pv.get(m.iid); if (r) (async () => { try { if (m.sdp) await r.pc.setRemoteDescription(m.sdp); else if (m.ice) await r.pc.addIceCandidate(m.ice); } catch (e) {} })(); }
   }
   // KLM Call: return feed (Program + mix-minus) ke proses kamera lewat loopback lokal → diteruskan ke tamu
   function rfEnsure(inp) {
@@ -346,9 +362,13 @@
   setInterval(() => {
     L.hostEnsure();
     if (!H.avail) return;
+    // mesin native mati lama (>12 dtk, mis. gagal menyala lagi): gambar dari proses kamera tidak bisa tayang → tampilan KLM mengambil alih
+    const hosted = S.inputs.filter((i) => i.rt.host);
+    if (hosted.length && !hostReady()) { if (!H.downAt) H.downAt = Date.now(); else if (Date.now() - H.downAt > 12000) { H.downAt = 0; for (const i of hosted) { H.owned.delete(i.rt.camId); hostUnbind(i); i.rt.camId = null; } KM.toast('Mesin native mati — KLMCAM/Call diambil alih tampilan KLM', 'warn', 6000); L.bindCams(); return; } }
+    else H.downAt = 0;
     for (const inp of S.inputs) {
       if ((inp.type !== 'klmcam' && inp.type !== 'call') || inp.rt.host || !inp.rt.camId) continue;
-      const p = L.peers.get(inp.rt.camId); if (!p || !hostFor(p) || KM.engine.isLive(inp)) continue;
+      const p = L.peers.get(inp.rt.camId); if (!p || !hostFor(p) || !hostReady() || KM.engine.isLive(inp)) continue;
       hostBind(inp, p);
     }
     hostSync();
