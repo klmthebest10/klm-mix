@@ -84,6 +84,49 @@
   };
 
   // =====================================================================================================
+  // VIDEO DELAY (KLM Native N3) — input lain ditunda N detik (mis. siaran dengan jeda sensor, lip-sync kamera nirkabel lambat).
+  // Mesin native: penyangga tekstur GPU (selalu menyimpan walau tidak tampil). Tanpa mesin: penyangga gambar kecil di KLM.
+  // =====================================================================================================
+  const dlyOk = (inp, id) => { const i = KM.getInput(id); return !!(i && i.id !== inp.id && i.type !== 'delay' && !(KM.inputTypes[i.type] || {}).noVideo); };
+  T.delay = {
+    label: 'Video Delay', icon: '⏱️',
+    create(inp) {
+      inp.opts = Object.assign({ src: '', ms: 3000 }, inp.opts);
+      if (!inp.opts.src) { const f = S.inputs.find((i) => dlyOk(inp, i.id) && ['camera', 'klmcam', 'call', 'stream'].includes(i.type)) || S.inputs.find((i) => dlyOk(inp, i.id)); if (f) inp.opts.src = f.id; }
+      inp.rt.ring = []; inp.rt.cap = document.createElement('canvas'); inp.rt.ready = true;
+    },
+    source(inp) {
+      const ring = inp.rt.ring, now = KM.now(), ms = +inp.opts.ms || 3000;
+      let pick = null; for (let i = ring.length - 1; i >= 0; i--) if (ring[i].t <= now - ms) { pick = ring[i]; break; }
+      return pick ? { src: pick.bmp, w: pick.bmp.width, h: pick.bmp.height } : KM.placeholder(inp, '⏱️ ' + inp.title, 'Menunda ' + (ms / 1000).toFixed(1) + ' dtk…');
+    },
+    liveRefs: (inp) => [inp.opts.src].filter(Boolean),
+    settings(inp) {
+      const { sel, row } = HP(), o = inp.opts;
+      return h('div.sec', h('h4', '⏱️ Video Delay'),
+        h('p.muted', 'Menampilkan input lain dengan jeda waktu: jeda sensor siaran, menyamakan kamera nirkabel/HP yang lambat, atau tayangan ulang otomatis. Mesin native menyimpan di GPU (±512 MB; tunda panjang disimpan lebih kecil/jarang).'),
+        row('Sumber', sel(S.inputs.filter((i) => dlyOk(inp, i.id)).map((i) => [i.id, KM.inputNum(i) + '. ' + i.title]), o.src, (v) => { o.src = v; inp.rt.ring.forEach((f) => { try { f.bmp.close(); } catch (e) {} }); inp.rt.ring = []; KM.changed('input'); })),
+        row('Tunda', h('input', { type: 'number', min: 0.1, max: 120, step: 0.1, value: (o.ms / 1000).toFixed(1), style: { width: '90px' }, onchange: (e) => { o.ms = Math.round(KM.clamp(+e.target.value || 3, 0.1, 120) * 1000); KM.changed('input'); } }), h('span.muted', 'detik (0,1–120)')));
+    }
+  };
+  // jalur KLM (mesin native mati): simpan gambar kecil tiap frame
+  KM.on('frame', () => {
+    const N = KM.nengine, natOn = N && N.state === 'ready';
+    for (const inp of S.inputs) {
+      if (inp.type !== 'delay') continue;
+      const rt = inp.rt; if (natOn) { if (rt.ring.length) { rt.ring.forEach((f) => { try { f.bmp.close(); } catch (e) {} }); rt.ring = []; } continue; }
+      const src = KM.getInput(inp.opts.src); if (!src || !dlyOk(inp, src.id) || rt.busy) continue;
+      const now = KM.now(), ms = +inp.opts.ms || 3000, maxN = 360, gap = Math.max(1000 / KM.settings.fps, (ms + 500) / maxN);
+      if (now - (rt.lastCap || 0) < gap) continue; rt.lastCap = now;
+      const c = rt.cap, w = 640, hh = Math.round(640 * KM.settings.height / KM.settings.width); if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
+      const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, w, hh);
+      try { KM.engine.drawInputRect(g, src, 0, 0, w, hh, 1); } catch (e) { continue; }
+      rt.busy = true;
+      createImageBitmap(c).then((bmp) => { rt.busy = false; rt.ring.push({ t: now, bmp }); while (rt.ring.length > 2 && rt.ring[1].t <= KM.now() - ms - 200) { try { rt.ring.shift().bmp.close(); } catch (e) {} } while (rt.ring.length > maxN) { try { rt.ring.shift().bmp.close(); } catch (e) {} } }).catch(() => { rt.busy = false; });
+    }
+  });
+
+  // =====================================================================================================
   // TELESTRATOR (input "Gambar")
   // =====================================================================================================
   const TL = KM.tele = { on: false, color: '#ff2d2d', size: 6, target: null };

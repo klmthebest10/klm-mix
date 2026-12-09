@@ -209,7 +209,7 @@ static ComPtr<ID3D11DeviceContext> g_ctx;
 static ComPtr<IDXGIFactory2> g_fac;
 static ComPtr<IDXGIAdapter> g_adapter;
 static ComPtr<ID3D11VertexShader> g_vs;
-static ComPtr<ID3D11PixelShader> g_psTex, g_psDown, g_psSolid, g_psPM;
+static ComPtr<ID3D11PixelShader> g_psTex, g_psDown, g_psSolid, g_psPM, g_psUnpm;
 static ComPtr<ID3D11SamplerState> g_samp;
 static ComPtr<ID3D11BlendState> g_blend, g_blendPM;
 static ComPtr<ID3D11RasterizerState> g_rast, g_rastSc;
@@ -257,6 +257,7 @@ float4 psNV12(O i) : SV_Target {
 }
 // alpha premultiplied (tekstur lapisan UTC dari Chromium): warna sudah dikali alpha
 float4 psPM(O i) : SV_Target { return tx.Sample(sm, i.t) * col.a; }
+float4 psUnpm(O i) : SV_Target { float4 c = tx.Sample(sm, i.t); return float4(c.a > 0.0001 ? c.rgb / c.a : float3(0, 0, 0), c.a); } // Fill & Key: alfa lurus untuk NDI
 // kamera (RGB32 / X8): kanal alpha dari dekoder tidak berarti → selalu buram
 float4 psOpaque(O i) : SV_Target { return float4(tx.Sample(sm, i.t).rgb, col.a); }
 // lapisan (Fase 7): klip persegi bersudut bulat (p3 = kotak piksel, p4.x = radius, p4.y = buram, p4.z = klip aktif)
@@ -367,6 +368,8 @@ static bool initD3D(bool forceWarp) {
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psSolid);
   if (!compile("psPM", "ps_4_0", b)) return false;
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psPM);
+  if (!compile("psUnpm", "ps_4_0", b)) return false;
+  g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psUnpm);
   if (!compile("psOpaque", "ps_4_0", b)) return false;
   g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &g_psOpaque);
   if (!compile("psLayer", "ps_4_0", b)) return false;
@@ -1075,6 +1078,7 @@ struct Bus {
   ComPtr<ID3D11Texture2D> rt; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> rtSrv;
   std::string id;
   UINT cw = 0, ch = 0; // ukuran khusus (mode grid Preview: rasio panel monitor, bukan rasio output); 0 = ukuran output
+  bool keyOnly = false; // KLM Native N4: Fill & Key — hanya overlay + grafis UTC di atas latar transparan
 };
 static Bus g_pvw{ "pvw" }, g_pgm{ "pgm" };
 static HWND g_parent = nullptr;
@@ -1201,7 +1205,16 @@ struct SrcView { ComPtr<ID3D11ShaderResourceView> srv; UINT w = 0, h = 0; bool o
 struct Rc { double x = 0, y = 0, w = 0, h = 0; };
 struct Mask { bool on = false; Rc r; double rad = 0; };
 static bool ulSrv(const std::string& id, SrcView& v); // tekstur bersama dari KLM (didefinisikan di bagian UTC)
+// ---- KLM Native N3: Video Delay — sumber lain ditunda N detik (penyangga tekstur GPU). Anggaran memori ±512 MB: resolusi
+// & jarak simpan menyesuaikan lama tunda (mis. 1080p sampai ±2 dtk penuh, tunda panjang disimpan lebih kecil / lebih jarang).
+struct Delay {
+  std::string src; double ms = 2000; UINT w = 0, h = 0, cap = 0; double gapMs = 0, lastAt = 0;
+  std::vector<ComPtr<ID3D11Texture2D>> tex; std::vector<ComPtr<ID3D11ShaderResourceView>> srv; std::vector<double> at; UINT head = 0, n = 0;
+  std::unique_ptr<struct Bus> bus; int show = -1;
+};
+static std::map<std::string, std::unique_ptr<Delay>> g_delays;
 static bool getSrv(const std::string& id, SrcView& v) {
+  { auto d = g_delays.find(id); if (d != g_delays.end()) { const Delay& D = *d->second; if (D.show < 0 || !D.srv[D.show]) return false; v.srv = D.srv[D.show].Get(); v.w = D.w; v.h = D.h; v.opaque = true; return true; } }
   if (id.size() == 4 && id[0] == '@') { // KLM Native M4: monitor Program / Preview sebagai sumber (MultiView, monitor luar)
     Bus& b = id == "@pgm" ? g_pgm : g_pvw; if ((id != "@pgm" && id != "@pvw") || !b.rtSrv || !b.rt) return false;
     D3D11_TEXTURE2D_DESC d{}; b.rt->GetDesc(&d); v.srv = b.rtSrv; v.w = d.Width; v.h = d.Height; v.opaque = true; return true;
@@ -2043,7 +2056,63 @@ struct Out {
   ComPtr<ID3D11Texture2D> ring[6]; ComPtr<ID3D11Texture2D> staging; int ri = 0; bool sizeWarned = false;
   ComPtr<ICodecAPI> api; bool cbr = false; UINT vk = 0; // bitrate bisa diubah saat siaran berjalan (perintah obr)
   std::string src; std::unique_ptr<Bus> iso; // KLM Native M4: rekam ISO / MultiCorder satu input (bukan Program)
+  std::shared_ptr<struct POut> pipe;         // KLM Native N1: keluaran lewat pipa bernama (SRT / NDI / kamera virtual)
 };
+// ---- KLM Native N1: output lewat pipa bernama \\.\pipe\klm-engine-<pid>-<id> — tiap output (SRT, NDI, …) punya aliran MPEG
+// sendiri, tidak berebut fd 3 dengan siaran. Bila pembaca (KLM) putus lalu tersambung lagi: kepala aliran (pack + PSM) dikirim
+// ulang lalu data disambung mulai frame kunci berikutnya.
+struct POut {
+  std::string id; std::wstring name; HANDLE h = INVALID_HANDLE_VALUE; std::thread th; std::atomic<bool> stop{ false };
+  std::mutex mx; std::condition_variable cv; std::deque<std::vector<uint8_t>> q; size_t qb = 0;
+  std::vector<uint8_t> hdr; bool hdrDone = false; std::atomic<bool> conn{ false }; std::atomic<unsigned long long> sent{ 0 }, dropped{ 0 };
+};
+static long long rbCutPS(const std::vector<uint8_t>& b, const std::vector<uint8_t>& hdr, std::vector<uint8_t>& pre);
+static void pipeThread(std::shared_ptr<POut> p) {
+  while (!p->stop) {
+    const BOOL c = ConnectNamedPipe(p->h, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
+    if (p->stop) break;
+    if (!c) { Sleep(100); continue; }
+    p->conn = true;
+    std::vector<uint8_t> hdr; { std::lock_guard<std::mutex> l(p->mx); hdr = p->hdr; p->q.clear(); p->qb = 0; }
+    bool synced = false, ok = true; std::vector<uint8_t> tail;
+    while (!p->stop && ok) {
+      std::vector<uint8_t> b;
+      { std::unique_lock<std::mutex> l(p->mx); p->cv.wait_for(l, std::chrono::milliseconds(200), [&] { return p->stop || !p->q.empty(); }); if (p->q.empty()) continue; b = std::move(p->q.front()); p->q.pop_front(); p->qb -= b.size(); }
+      if (!synced) { // mulai dari pack header sebelum SPS (frame kunci) + kepala aliran
+        std::vector<uint8_t> win = tail; win.insert(win.end(), b.begin(), b.end());
+        std::vector<uint8_t> pre; const long long st = rbCutPS(win, hdr, pre);
+        if (st < 0) { tail.assign(win.end() - std::min<size_t>(win.size(), 65536), win.end()); continue; }
+        b.assign(win.begin() + st, win.end()); b.insert(b.begin(), pre.begin(), pre.end()); synced = true; tail.clear();
+      }
+      DWORD w = 0; size_t off = 0;
+      while (off < b.size() && ok) { if (!WriteFile(p->h, b.data() + off, (DWORD)std::min<size_t>(b.size() - off, 1 << 20), &w, nullptr)) ok = false; else off += w; }
+      if (ok) p->sent += b.size();
+    }
+    p->conn = false; FlushFileBuffers(p->h); DisconnectNamedPipe(p->h);
+  }
+}
+static std::shared_ptr<POut> pipeOpen(const std::string& id) {
+  auto p = std::make_shared<POut>(); p->id = id;
+  p->name = L"\\\\.\\pipe\\klm-engine-" + std::to_wstring(GetCurrentProcessId()) + L"-" + widen(id);
+  p->h = CreateNamedPipeW(p->name.c_str(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 8 << 20, 0, 0, nullptr);
+  if (p->h == INVALID_HANDLE_VALUE) return nullptr;
+  p->th = std::thread(pipeThread, p);
+  return p;
+}
+static void pipeFeed(const std::shared_ptr<POut>& p, const char* d, ULONG n) {
+  std::lock_guard<std::mutex> l(p->mx);
+  if (!p->hdrDone) { p->hdr.insert(p->hdr.end(), (const uint8_t*)d, (const uint8_t*)d + std::min<size_t>(n, 8192 - p->hdr.size())); if (p->hdr.size() >= 8192) p->hdrDone = true; }
+  if (!p->conn) return;                                     // belum ada pembaca: buang (disambung dari frame kunci)
+  if (p->qb > (48u << 20)) { p->dropped++; return; }        // pembaca macet: jangan menumpuk memori
+  p->q.emplace_back((const uint8_t*)d, (const uint8_t*)d + n); p->qb += n; p->cv.notify_one();
+}
+static void pipeClose(const std::shared_ptr<POut>& p) {
+  if (!p) return; p->stop = true; p->cv.notify_all();
+  HANDLE c = CreateFileW(p->name.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); // lepaskan ConnectNamedPipe yang menunggu
+  if (c != INVALID_HANDLE_VALUE) CloseHandle(c);
+  if (p->th.joinable()) { CancelSynchronousIo((HANDLE)p->th.native_handle()); p->th.join(); } // WriteFile ke pembaca yang macet tidak menahan mesin
+  CloseHandle(p->h); p->h = INVALID_HANDLE_VALUE;
+}
 static std::mutex g_isoMx; static std::vector<std::string> g_isoIds; // sumber ISO → audio mentah sumber itu dari mixer native
 static std::map<std::string, std::unique_ptr<Out>> g_out;
 static void isoSync() { std::vector<std::string> v; for (auto& kv : g_out) if (!kv.second->src.empty()) v.push_back(kv.second->src); std::lock_guard<std::mutex> l(g_isoMx); g_isoIds = v; }
@@ -2134,13 +2203,51 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
     break;
   }
   o->t0 = nowMs();
-  if (!src.empty()) { o->src = src; o->iso = std::make_unique<Bus>(); o->iso->name = "iso"; o->iso->id = src; }
+  if (!src.empty() || o->w != g_W || o->h != g_H) { // ISO (satu input) atau ukuran lain dari Program (mis. SRT 720p dari Program 1080p)
+    o->src = src; o->iso = std::make_unique<Bus>(); o->iso->name = "iso"; o->iso->id = src.empty() ? "@pgm" : src;
+    if (o->w != g_W || o->h != g_H) { o->iso->cw = o->w; o->iso->ch = o->h; }
+  }
   emit("ostarted %s %s %d %d", id.c_str(), hexOf(o->enc).c_str(), o->hw ? 1 : 0, o->cpu ? 1 : 0);
   g_out[id] = std::move(o);
   isoSync();
   return true;
 }
 static void compose(Bus& b, bool program);
+static void delayTick(double now) {
+  for (auto& kv : g_delays) {
+    Delay& D = *kv.second;
+    if (!D.bus) { D.bus = std::make_unique<Bus>(); D.bus->name = "dly"; D.bus->cw = D.w; D.bus->ch = D.h; }
+    D.bus->id = D.src;
+    if (now - D.lastAt >= D.gapMs - 1) {
+      D.lastAt = now; compose(*D.bus, false);
+      if (D.bus->rt) {
+        auto& t = D.tex[D.head];
+        if (!t) { D3D11_TEXTURE2D_DESC d{}; D.bus->rt->GetDesc(&d); d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.MiscFlags = 0; d.CPUAccessFlags = 0; d.Usage = D3D11_USAGE_DEFAULT;
+          if (SUCCEEDED(g_dev->CreateTexture2D(&d, nullptr, &t))) g_dev->CreateShaderResourceView(t.Get(), nullptr, &D.srv[D.head]); }
+        if (t) { g_ctx->CopyResource(t.Get(), D.bus->rt.Get()); D.at[D.head] = now; D.head = (D.head + 1) % D.cap; if (D.n < D.cap) D.n++; }
+      }
+    }
+    // tampilkan frame tersimpan terakhir yang usianya ≥ lama tunda (belum cukup lama → hitam)
+    int best = -1; double bt = -1;
+    for (UINT i = 0; i < D.n; i++) if (D.at[i] <= now - D.ms && D.at[i] > bt) { bt = D.at[i]; best = (int)i; }
+    D.show = best;
+  }
+}
+static void delaySet(const std::string& id, const std::string& src, double ms) {
+  ms = std::max(100.0, std::min(120000.0, ms));
+  auto it = g_delays.find(id);
+  if (it != g_delays.end() && it->second->src == src && std::fabs(it->second->ms - ms) < 1) return;
+  auto D = std::make_unique<Delay>(); D->src = src; D->ms = ms;
+  const double budget = 512.0 * 1024 * 1024, fps = g_fps ? g_fps : 30;
+  UINT w = g_W, h = g_H; double frames = ms / 1000.0 * fps + 2;
+  while ((double)w * h * 4 * frames > budget && w > 640) { w = (UINT)(w * 0.75) & ~1u; h = (UINT)(h * 0.75) & ~1u; }
+  D->w = std::max(64u, w); D->h = std::max(36u, h);
+  D->cap = (UINT)std::max(4.0, std::min(frames, budget / ((double)D->w * D->h * 4)));
+  D->gapMs = std::max(1000.0 / fps, ms / std::max(1.0, D->cap - 2.0)); // tunda panjang: simpan lebih jarang
+  D->tex.resize(D->cap); D->srv.resize(D->cap); D->at.assign(D->cap, -1e18);
+  emit("srcok %s %u %u", id.c_str(), D->w, D->h); emit("dlyinfo %s %u %u %u %.0f", id.c_str(), D->w, D->h, D->cap, D->gapMs);
+  g_delays[id] = std::move(D);
+}
 // output ISO: input digambar sendiri (pas ukuran output), tidak bergantung pada Program
 static void isoCompose() { for (auto& kv : g_out) if (kv.second->iso) compose(*kv.second->iso, false); }
 static void oVideo(double now) {
@@ -2181,7 +2288,7 @@ static void oVideo(double now) {
     if (SUCCEEDED(hr) && b) {
       ComPtr<IMFSample> sm; MFCreateSample(&sm); sm->AddBuffer(b.Get()); sm->SetSampleTime(tsv + vOffT()); sm->SetSampleDuration(dur);
       hr = o.sw->WriteSample(o.vs, sm.Get());
-      if (FAILED(hr)) { emit("oerr %s menulis video 0x%08lx — output dihentikan", o.id.c_str(), (unsigned long)hr); emit("ostopped %s %llu", o.id.c_str(), o.frames); it = g_out.erase(it); isoSync(); continue; }
+      if (FAILED(hr)) { emit("oerr %s menulis video 0x%08lx — output dihentikan", o.id.c_str(), (unsigned long)hr); emit("ostopped %s %llu", o.id.c_str(), o.frames); { auto pp = o.pipe; it = g_out.erase(it); isoSync(); if (pp) pipeClose(pp); } continue; }
       o.frames++;
     }
     // audio sunyi bila KLM tidak mengirim audio (> 120 ms tertinggal dari jam) → aliran audio tidak pernah putus
@@ -2193,8 +2300,10 @@ static void oVideo(double now) {
     ++it;
   }
 }
+static void ndiAudio(const std::vector<uint8_t>& pcm); // KLM Native N4: audio Master ke pengirim NDI mesin
 // audio ke output: src kosong = Master/bus (rekam & live biasa); src = id sumber → output ISO sumber itu
 static void oAudio(const std::vector<uint8_t>& pcm, const std::string& src = "") {
+  if (src.empty()) ndiAudio(pcm);
   if (g_out.empty() || pcm.size() < 4) return;
   const DWORD n = (DWORD)(pcm.size() & ~3u); const LONGLONG dur = (LONGLONG)(n / 4) * 10000000LL / 48000;
   double now = nowMs();
@@ -2214,8 +2323,10 @@ static void oStop(const std::string& id) {
   Out& o = *it->second; HRESULT hr = o.sw->Finalize();
   if (FAILED(hr)) emit("oerr %s Finalize 0x%08lx", id.c_str(), (unsigned long)hr);
   emit("ostopped %s %llu %llu", id.c_str(), o.frames, o.skipped);
+  auto pp = o.pipe;
   g_out.erase(it);
   isoSync();
+  if (pp) pipeClose(pp);
 }
 // ---- KLM Native M6: replay buffer (seperti OBS) — N detik terakhir Program dienkode terus ke MPEG-TS di memori; "simpan"
 // menulis potongan mulai dari frame kunci (SPS/IDR) + tabel PAT/PMT ke file .ts (KLM lalu mengemasnya ulang jadi .mp4)
@@ -2223,20 +2334,33 @@ struct RBuf { std::mutex mx; std::deque<std::pair<double, std::vector<uint8_t>>>
 static std::shared_ptr<RBuf> g_rb;
 static const char* RB_ID = "rbuf";
 static void rbStop() { if (g_out.count(RB_ID)) oStop(RB_ID); g_rb.reset(); emit("rbis 0 0"); }
-static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
-  if (g_rb) rbStop();
-  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(5.0, std::min(600.0, secs));
+static std::function<void(const char*, ULONG)> ringSink(const std::shared_ptr<RBuf>& rb) {
   std::weak_ptr<RBuf> wk = rb;
-  auto sink = [wk](const char* p, ULONG n) {
+  return [wk](const char* p, ULONG n) {
     auto r = wk.lock(); if (!r || !n) return; const double t = nowMs();
     std::lock_guard<std::mutex> l(r->mx);
     if (r->hdr.size() < 8192) r->hdr.insert(r->hdr.end(), (const uint8_t*)p, (const uint8_t*)p + std::min<size_t>(n, 8192 - r->hdr.size())); // kepala aliran (pack + system header + PSM)
     r->q.emplace_back(t, std::vector<uint8_t>(p, p + n)); r->bytes += n;
     while (!r->q.empty() && (r->q.front().first < t - (r->secs + 4) * 1000 || r->bytes > 600u * 1024 * 1024)) { r->bytes -= r->q.front().second.size(); r->q.pop_front(); }
   };
+}
+static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
+  if (g_rb) rbStop();
+  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(5.0, std::min(600.0, secs));
   g_rb = rb;
-  if (!oStart(RB_ID, true, W, H, F, vk, ak, false, "", INVALID_HANDLE_VALUE, "", false, sink)) { g_rb.reset(); emit("rberr encoder replay buffer tidak bisa dimulai"); return; }
+  if (!oStart(RB_ID, true, W, H, F, vk, ak, false, "", INVALID_HANDLE_VALUE, "", false, ringSink(rb))) { g_rb.reset(); emit("rberr encoder replay buffer tidak bisa dimulai"); return; }
   emit("rbis 1 %.0f", rb->secs);
+}
+// ---- KLM Native N3: replay multi-kamera — tiap kamera / Program dienkode terus ke penyangga memori sendiri ("rr<id>");
+// tandai event = potong N detik terakhir semua sudut ke file → diputar (slow-motion, ganti sudut) seperti file video biasa
+static std::map<std::string, std::shared_ptr<RBuf>> g_rings;
+static void ringStop(const std::string& id) { const std::string o = "rr" + id; if (g_out.count(o)) oStop(o); g_rings.erase(id); emit("rris %s 0", id.c_str()); }
+static void ringStart(const std::string& id, const std::string& src, UINT W, UINT H, UINT F, UINT vk, double secs) {
+  if (g_rings.count(id)) ringStop(id);
+  auto rb = std::make_shared<RBuf>(); rb->secs = std::max(3.0, std::min(300.0, secs));
+  g_rings[id] = rb;
+  if (!oStart("rr" + id, true, W, H, F, vk, 128, false, "", INVALID_HANDLE_VALUE, src == "@pgm" ? "" : src, false, ringSink(rb))) { g_rings.erase(id); emit("rrerr %s encoder sudut replay tidak bisa dimulai", id.c_str()); return; }
+  emit("rris %s 1 %.0f", id.c_str(), rb->secs);
 }
 /** potongan TS → mulai dari PAT terakhir sebelum frame kunci video pertama; -1 bila tidak ada frame kunci */
 static std::string g_rbDiag;
@@ -2278,18 +2402,19 @@ static long long rbCutPS(const std::vector<uint8_t>& b, const std::vector<uint8_
   }
   return -1;
 }
-static void rbSave(const std::string& path) {
-  auto rb = g_rb; if (!rb) { emit("rberr replay buffer belum aktif"); return; }
+static void ringSave(std::shared_ptr<RBuf> rb, const std::string& path, double secs, const std::string& tag, const std::string& rid) {
+#define RB_ERR(...) do { char m_[300]; snprintf(m_, sizeof m_, __VA_ARGS__); if (rid.empty()) emit("%serr %s", tag.c_str(), m_); else emit("%serr %s %s", tag.c_str(), rid.c_str(), m_); } while (0)
+  if (!rb) { RB_ERR("replay buffer belum aktif"); return; }
   std::vector<uint8_t> all; double t0 = 0, t1 = 0;
-  { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - rb->secs * 1000;
+  { std::lock_guard<std::mutex> l(rb->mx); const double cut = nowMs() - std::min(secs, rb->secs) * 1000;
     for (auto& c : rb->q) { if (c.first < cut && &c != &rb->q.back()) continue; if (!t0) t0 = c.first; t1 = c.first; all.insert(all.end(), c.second.begin(), c.second.end()); } }
   std::vector<uint8_t> pre, hdr; { std::lock_guard<std::mutex> l(rb->mx); hdr = rb->hdr; }
   const bool ps = hdr.size() > 4 && hdr[0] == 0 && hdr[1] == 0 && hdr[2] == 1 && hdr[3] == 0xBA;
   const long long st = ps ? rbCutPS(all, hdr, pre) : rbCut(all, pre);
-  if (st < 0) { emit("rberr belum ada frame kunci di penyangga (tunggu 2 detik) [%s]", g_rbDiag.c_str()); return; }
+  if (st < 0) { RB_ERR("belum ada frame kunci di penyangga (tunggu 2 detik) [%s]", g_rbDiag.c_str()); return; }
   std::wstring wp = widen(path); for (size_t i = 3; i < wp.size(); i++) if (wp[i] == L'\\' || wp[i] == L'/') CreateDirectoryW(wp.substr(0, i).c_str(), nullptr);
   HANDLE f = CreateFileW(wp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (f == INVALID_HANDLE_VALUE) { emit("rberr tidak bisa menulis file (%lu)", GetLastError()); return; }
+  if (f == INVALID_HANDLE_VALUE) { RB_ERR("tidak bisa menulis file (%lu)", GetLastError()); return; }
   DWORD w = 0; bool ok = true;
   if (!pre.empty()) ok = WriteFile(f, pre.data(), (DWORD)pre.size(), &w, nullptr) != 0;
   // TS: paket 188 byte standar (tanpa cap waktu M2TS); PS: apa adanya mulai pack header
@@ -2299,10 +2424,14 @@ static void rbSave(const std::string& path) {
   const size_t n = outb.size();
   if (ok) ok = WriteFile(f, outb.data(), (DWORD)n, &w, nullptr) != 0;
   CloseHandle(f);
-  if (!ok) { emit("rberr menulis file gagal"); return; }
-  emit("rbsaved %s %.1f %zu", hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
+  if (!ok) { RB_ERR("menulis file gagal"); return; }
+  if (rid.empty()) emit("%ssaved %s %.1f %zu", tag.c_str(), hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
+  else emit("%ssaved %s %s %.1f %zu", tag.c_str(), rid.c_str(), hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
+#undef RB_ERR
 }
+static void rbSave(const std::string& path) { ringSave(g_rb, path, g_rb ? g_rb->secs : 0, "rb", ""); }
 #include "klm-audio.inl"
+#include "klm-ndi.inl"
 
 static void camCommand(const std::string& c, std::istringstream& is) {
   if (c == "camlist") {
@@ -2479,8 +2608,9 @@ static void compose(Bus& b, bool program) {
   ID3D11ShaderResourceView* none = nullptr; g_ctx->PSSetShaderResources(0, 1, &none);
   g_ctx->OMSetRenderTargets(1, b.rtv.GetAddressOf(), nullptr);
   viewport(g_W, g_H);
-  float black[4] = { 0, 0, 0, 1 }; g_ctx->ClearRenderTargetView(b.rtv.Get(), black);
+  float black[4] = { 0, 0, 0, 1 }, clear0[4] = { 0, 0, 0, 0 }; g_ctx->ClearRenderTargetView(b.rtv.Get(), b.keyOnly ? clear0 : black);
   g_G = Aff(); clipOff();
+  if (b.keyOnly) { if (program) { drawOverlaysN(); drawUtc(); } return; } // Fill & Key: tanpa latar / input Program, tanpa FTB
   if (program && g_tr.on) drawTrans(b, ease((float)g_tr.k));
   else drawSource(b.id, 1);
   if (program) {
@@ -2616,10 +2746,24 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph >> src; if (src == "-") src.clear();
     if (id.empty() || id.size() > 32 || src.size() > 64) return;
     const bool hevc = kind.size() > 5 && kind.compare(kind.size() - 5, 5, "-hevc") == 0; if (hevc) kind.resize(kind.size() - 5); // file-hevc / iso-hevc
+    if (kind == "pipe") { // KLM Native N1: SRT / NDI / kamera virtual — aliran MPEG sendiri lewat pipa bernama
+      auto pp = pipeOpen(id); if (!pp) { emit("oerr %s pipa keluaran tidak bisa dibuat (%lu)", id.c_str(), GetLastError()); return; }
+      emit("opipe %s %s", id.c_str(), hexOf(narrow(pp->name.c_str())).c_str());
+      if (!oStart(id, true, w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, "", INVALID_HANDLE_VALUE, src, false, [pp](const char* d, ULONG n) { pipeFeed(pp, d, n); })) { pipeClose(pp); return; }
+      g_out[id]->pipe = pp;
+      return;
+    }
     oStart(id, kind == "ts", w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, unhex(ph), INVALID_HANDLE_VALUE, src, hevc);
     return;
   }
   if (c == "ostop") { std::string id; is >> id; oStop(id); return; }
+  if (c == "ndi") { ndiCommand(is); return; }
+  if (c == "rring") { // rring <id> <sumber|@pgm> <W> <H> <fps> <kbps> <detik> | rring <id> stop | rring <id> save <detik> <hexPath>
+    std::string id, a; is >> id >> a; if (id.empty() || id.size() > 24) return;
+    if (a == "stop") { ringStop(id); return; }
+    if (a == "save") { double sec = 8; std::string hp; is >> sec >> hp; auto it = g_rings.find(id); ringSave(it == g_rings.end() ? nullptr : it->second, unhex(hp), sec, "rr", id); return; }
+    UINT w = 0, h = 0, f = 0, vk = 0; double sec = 20; is >> w >> h >> f >> vk >> sec; ringStart(id, a, w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 8000, sec); return;
+  }
   if (c == "rbuf") { std::string a; is >> a; if (a == "stop") { rbStop(); return; } if (a == "stat") { emit("rbis %d %.0f", g_rb ? 1 : 0, g_rb ? g_rb->secs : 0.0); return; }
     if (a == "save") { std::string h; is >> h; rbSave(unhex(h)); return; }
     UINT w = (UINT)atoi(a.c_str()), hh = 0, f = 0, vk = 0, ak = 0; double sec = 30; is >> hh >> f >> vk >> ak >> sec; /* rbuf <W> <H> <fps> <kbps> <akbps> <detik> */ rbStart(w ? w : g_W, hh ? hh : g_H, f ? f : g_fps, vk ? vk : 8000, ak ? ak : 160, sec); return; }
@@ -2695,10 +2839,11 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
       if (!openWin(*s, id, (HWND)(uintptr_t)hv)) return;
     } else if (kind == "video" || kind == "live") {
       std::string ph; is >> ph; vOpen(id, unhex(ph), kind == "live"); return; // ditampilkan lewat jalur kamera (tekstur dekoder)
+    } else if (kind == "delay") { std::string src; double ms = 2000; is >> src >> ms; if (src.empty() || src == id) return; delaySet(id, src, ms); return;
     } else { emit("srcerr %s jenis tidak didukung", id.c_str()); return; }
     g_src[id] = std::move(s);
   } else if (c == "del") {
-    std::string id; is >> id; g_src.erase(id); vClose(id); g_comp.erase(id);
+    std::string id; is >> id; g_src.erase(id); vClose(id); g_comp.erase(id); g_delays.erase(id);
   } else if (c == "srcimg") { // gambar yang sudah dirender KLM (RGBA lurus) → BGRA
     std::string id; UINT w = 0, h = 0; size_t n = 0; is >> id >> w >> h >> n;
     if (id.empty() || id.size() > 64 || !w || !h || w > 8192 || h > 8192 || data.size() < (size_t)w * h * 4) return;
@@ -2862,11 +3007,13 @@ static void frame(double now) {
   if (g_pgm.want || !g_parent || !g_out.empty() || !g_mons.empty()) compose(g_pgm, true);
   if (g_pvw.want || !g_parent || !g_mons.empty()) compose(g_pvw, false); // monitor luar / MultiView memakai @pvw
   isoCompose();
+  delayTick(now);
   for (auto it = g_mons.begin(); it != g_mons.end();) { // jendela ditutup pengguna (Alt+F4) → lepas
     Bus& b = it->second->b; if (!IsWindow(b.hwnd)) { emit("monoff %d", it->first); it = g_mons.erase(it); continue; }
     compose(b, false); ++it;
   }
   oVideo(now);
+  ndiTick(now);
   present(g_pgm);
   present(g_pvw);
   for (auto& kv : g_mons) present(kv.second->b);
@@ -3181,6 +3328,43 @@ static int selftest(bool warp) {
       }
       DeleteFileW(rbf.c_str());
     }
+    { // KLM Native N3: replay multi-kamera — dua sudut (Program & satu input) direkam ke memori, lalu dipotong ke file
+      command("src rrA colour 0 200 0 0 0 0 0");
+      command("rring p @pgm 640 360 30 2000 5"); command("rring k rrA 640 360 30 2000 5");
+      if (!g_rings.count("p") || !g_rings.count("k")) { emit("  GAGAL replay multi-kamera tidak mulai"); ok = 0; }
+      else {
+        realtime(80);
+        for (const char* r : { "p", "k" }) {
+          const std::wstring f = mp4 + L".rr-" + widen(r) + L".mpg"; DeleteFileW(f.c_str());
+          command((std::string("rring ") + r + " save 4 " + hexOf(narrow(f.c_str()))).c_str());
+          WIN32_FILE_ATTRIBUTE_DATA fa{}; const bool ex = GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &fa) && fa.nFileSizeLow > 5000;
+          emit("  %s sudut replay %s tersimpan: %lu KB", ex ? "OK " : "GAGAL", r, fa.nFileSizeLow / 1024); if (!ex) ok = 0; else verify(f, "sudut replay", 20);
+          DeleteFileW(f.c_str());
+        }
+        command("rring p stop"); command("rring k stop");
+        emit("  %s replay multi-kamera berhenti", g_rings.empty() && !g_out.count("rrp") && !g_out.count("rrk") ? "OK " : "GAGAL"); if (!g_rings.empty()) ok = 0;
+      }
+      command("del rrA");
+    }
+    { // KLM Native N1: output lewat pipa bernama (SRT / NDI) — dua kali tersambung, tiap kali mulai dari kepala + frame kunci; ukuran 320x180 (skala dari Program)
+      command("ostart o5 pipe 320 180 30 1500 128 0 -");
+      if (!g_out.count("o5") || !g_out["o5"]->pipe) { emit("  GAGAL output pipa tidak mulai"); ok = 0; }
+      else {
+        const std::wstring nm = g_out["o5"]->pipe->name;
+        for (int round = 0; round < 2; round++) {
+          std::vector<uint8_t> got; std::atomic<bool> fin{ false };
+          HANDLE c = INVALID_HANDLE_VALUE; for (int i = 0; i < 50 && c == INVALID_HANDLE_VALUE; i++) { c = CreateFileW(nm.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); if (c == INVALID_HANDLE_VALUE) { WaitNamedPipeW(nm.c_str(), 100); } }
+          std::thread rd([&] { uint8_t buf[65536]; DWORD r = 0; while (!fin && ReadFile(c, buf, sizeof buf, &r, nullptr) && r) got.insert(got.end(), buf, buf + r); });
+          realtime(75); fin = true; CancelSynchronousIo((HANDLE)rd.native_handle()); rd.join(); CloseHandle(c);
+          bool sps = false; for (size_t i = 0; i + 4 < got.size() && !sps; i++) if (got[i] == 0 && got[i + 1] == 0 && got[i + 2] == 1 && !(got[i + 3] & 0x80) && (got[i + 3] & 0x1f) == 7) sps = true;
+          const bool pk = got.size() > 4 && got[0] == 0 && got[1] == 0 && got[2] == 1 && got[3] == 0xBA;
+          emit("  %s output pipa sambungan %d: %zu KB, mulai pack header %s, frame kunci %s", got.size() > 2000 && pk && sps ? "OK " : "GAGAL", round + 1, got.size() / 1024, pk ? "ya" : "tidak", sps ? "ya" : "tidak");
+          if (!(got.size() > 2000 && pk && sps)) ok = 0;
+          realtime(10);
+        }
+        command("ostop o5"); emit("  %s output pipa berhenti", g_out.count("o5") ? "GAGAL" : "OK "); if (g_out.count("o5")) ok = 0;
+      }
+    }
     { // KLM Native M6: HEVC — dipakai bila encoder ada; bila tidak, harus gagal dengan pesan (KLM lalu memakai H.264)
       const std::wstring hf = mp4 + L".hevc.mp4"; DeleteFileW(hf.c_str());
       command(("ostart o4 file-hevc 640 360 30 2000 128 0 " + hexOf(narrow(hf.c_str()))).c_str());
@@ -3279,6 +3463,16 @@ static int selftest(bool warp) {
         { std::lock_guard<std::mutex> l(g_qMx); g_q.clear(); }
         command("amix 0"); command("adel tA"); command("adel tB");
       }
+      // ---- KLM Native N3: Video Delay — merah, lalu biru; keluaran tertunda ±600 ms
+      {
+        auto runFor = [&](double ms) { const double e = nowMs() + ms; while (nowMs() < e) { pump(); frame(nowMs()); Sleep(10); } g_ctx->Flush(); };
+        command("src dA colour 255 0 0 0 0 0 0"); command("src dly delay dA 600"); command("pgm dly");
+        runFor(250); chk(g_pgm, g_W / 2, g_H / 2, 0, 0, 0, 3, "Video Delay: belum cukup lama → hitam");
+        runFor(600); chk(g_pgm, g_W / 2, g_H / 2, 255, 0, 0, 3, "Video Delay: sumber merah muncul setelah ±600 ms");
+        command("src dA colour 0 0 255 0 0 0 0"); runFor(250); chk(g_pgm, g_W / 2, g_H / 2, 255, 0, 0, 3, "Video Delay: ganti biru belum terlihat (masih tertunda)");
+        runFor(600); chk(g_pgm, g_W / 2, g_H / 2, 0, 0, 255, 3, "Video Delay: biru muncul setelah ±600 ms");
+        command("pgm -"); command("del dly"); command("del dA");
+      }
       // ---- KLM Native M4: monitor luar (jendela mesin) + MultiView (@pvw / @pgm di dalam komposisi)
       {
         command("src mvR colour 255 0 0 0 0 0 0"); command("src mvB colour 0 0 255 0 0 0 0"); command("pgm mvR"); command("pvw mvB");
@@ -3307,6 +3501,20 @@ static int selftest(bool warp) {
       command("ovl gg,1,0.5,0,1"); run(2);
       chk(g_pgm, 100, 180, 255, 0, 0, 2, "Overlay geser: kiri masih Program");
       chk(g_pgm, 500, 180, 0, 255, 0, 2, "Overlay geser: kanan overlay");
+      { // KLM Native N4: Fill & Key — bus hanya overlay di atas latar transparan (alfa 0 di luar grafis)
+        Bus kb{ "key" }; kb.keyOnly = true; compose(kb, true); g_ctx->Flush();
+        auto px4 = [&](UINT x, UINT y, int o[4]) {
+          D3D11_TEXTURE2D_DESC d{}; kb.rt->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+          ComPtr<ID3D11Texture2D> st; if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &st))) return;
+          g_ctx->CopyResource(st.Get(), kb.rt.Get()); D3D11_MAPPED_SUBRESOURCE m{};
+          if (SUCCEEDED(g_ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) { const uint8_t* q = (const uint8_t*)m.pData + (size_t)y * m.RowPitch + (size_t)x * 4; o[0] = q[2]; o[1] = q[1]; o[2] = q[0]; o[3] = q[3]; g_ctx->Unmap(st.Get(), 0); } };
+        int L[4] = { -1, -1, -1, -1 }, R[4] = { -1, -1, -1, -1 }; px4(100, 180, L); px4(500, 180, R);
+        const bool kok = L[3] == 0 && R[3] > 250 && R[1] > 250 && R[0] < 5;
+        emit("  %s Fill & Key: kiri transparan (a=%d), kanan overlay hijau (%d,%d,%d,a=%d)", kok ? "OK " : "GAGAL", L[3], R[0], R[1], R[2], R[3]); if (!kok) ok = 0;
+        command(("ndi nt " + hexOf("KLM Uji") + " 640 360 pgm").c_str()); run(1); // tanpa NDI Runtime: harus ditolak dengan pesan, mesin tetap jalan
+        emit("  (info) NDI mesin: %s", g_ndi.count("nt") ? "pengirim dibuat (NDI Runtime ada)" : ("ditolak — " + g_ndiApi.err).c_str());
+        command("ndi nt -");
+      }
       command("ovl"); command("del c1"); run(1);
       // ---- Fase 8: rotasi, efek, latar AI, transisi, overlay zoom, FTB
       command("ovl gg,1,0,0,1,0.5"); run(2);

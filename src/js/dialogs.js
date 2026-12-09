@@ -42,7 +42,7 @@
   D.qr = (text) => h('div.qr', { html: window.KMQR ? KMQR.svg(text, { border: 2 }) : '' });
 
   // =================== TAMBAH INPUT ===================
-  const ORDER0 = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'pdf', 'mix', 'draw', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
+  const ORDER0 = ['video', 'image', 'list', 'camera', 'klmcam', 'mirror', 'virtualset', 'utc', 'score', 'stream', 'call', 'screen', 'title', 'pdf', 'mix', 'delay', 'draw', 'audio', 'audiofile', 'colour', 'bars', 'browser', 'replay', 'urlvideo'];
   D.addInput = function (preset) {
     const form = h('div', { style: { marginTop: '12px' } });
     let creator = null;
@@ -715,6 +715,7 @@
             chk('Mic ikut ditangkap mesin (bila mixer audio native aktif; mic dengan peredam gema tetap lewat KLM)', st.nativeMic !== false, (v) => { st.nativeMic = !!v; KM.saveSettings(); }),
             chk('Monitor luar (layar penuh di monitor ke-2) digambar mesin — tetap tayang walau tampilan macet', st.nativeMon !== false, (v) => { st.nativeMon = !!v; KM.saveSettings(); }),
             chk('Jembatan native: KLM Call, Mirroring, Replay, UTC di Program dikirim ke mesin (rekam & live selalu lewat mesin)', st.nativeBridge !== false, (v) => { st.nativeBridge = !!v; KM.saveSettings(); }),
+            chk('SRT, NDI & kamera virtual memakai encode mesin native (tetap jalan walau tampilan macet)', st.nativeNetOut !== false, (v) => { st.nativeNetOut = !!v; KM.saveSettings(); }),
             h('div.row', h('label', { title: 'Penyelarasan suara & gambar untuk rekam / streaming. Positif = suara ditunda (suara lebih cepat dari gambar). Negatif = gambar ditunda (suara terlambat) — khusus output native.' }, 'Penyelarasan suara–gambar output: '),
               h('input', { type: 'range', min: -1000, max: 1000, step: 10, value: +st.avOffset || 0, oninput: (e) => { st.avOffset = +e.target.value; e.target.nextSibling.textContent = (st.avOffset > 0 ? '+' : '') + st.avOffset + ' ms'; }, onchange: () => { KM.saveSettings(); if (KM.audio && KM.audio.setOutDelay) KM.audio.setOutDelay(Math.max(0, +st.avOffset || 0)); } }),
               h('span', ((+st.avOffset || 0) > 0 ? '+' : '') + (+st.avOffset || 0) + ' ms')),
@@ -733,6 +734,10 @@
         return h('div', h('div.sec', h('h4', 'Output NDI'),
           row('Nama sumber', h('input', { value: st.ndiName || 'KLM', onchange: (e) => { st.ndiName = e.target.value; save(); } })),
           row('Resolusi NDI', sel([[960, '960×540 (ringan)'], [1280, '1280×720'], [1920, '1920×1080']], st.ndiWidth || 1280, (v) => { st.ndiWidth = +v; save(); })),
+          chk('NDI langsung dari mesin native (dengan audio Master, tanpa encode ulang — paling ringan)', st.nativeNdi !== false, (v) => { st.nativeNdi = !!v; save(); }),
+          chk('NDI Fill & Key — sumber kedua "' + (st.ndiName || 'KLM') + ' (Key)": grafis/overlay saja dengan transparansi (untuk switcher/vMix/Ross)', !!st.ndiKey, (v) => { KM.rec.setNdiKey(v); }),
+          (() => { const e = KM.rec.ndiEng, ns = KM.nengine && KM.nengine.ndis; if (!e || !ns) return null; const a = ns.get('n1'), b = ns.get('n2');
+            return h('p.muted', 'Mesin native: "' + e.name + '" • ' + (a ? a.conns + ' penonton' : '-') + (b ? ' • Key: ' + b.conns + ' penonton' : '')); })(),
           h('div.row', h('button.btn' + (S.ndiOut ? '.red' : '.green'), { onclick: async () => { await KM.rec.toggleNdi(); show('ndi'); } }, S.ndiOut ? '■ Matikan NDI' : '▶ Nyalakan NDI'),
             h('button.btn', { onclick: async () => { const r = await fetch('/hub/ndi/check').then((x) => x.json()).catch(() => ({ ok: false, msg: 'Hub tidak tersedia' })); KM.toast(r.ok ? 'NDI Runtime terdeteksi ✓' : '⚠ ' + r.msg, r.ok ? 'ok' : 'warn', 6000); } }, 'Cek NDI Runtime'))),
           h('div.sec', h('h4', '🎦 Virtual Camera (Zoom, Google Meet, Teams, OBS)'),
@@ -842,6 +847,9 @@
             row('Preset x264', sel(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'], sc.preset, (v) => { sc.preset = v; save(); })),
             row('Bitrate video', sel([[1500, '1.5 Mbps (480p)'], [2500, '2.5 Mbps (720p)'], [3500, '3.5 Mbps'], [4500, '4.5 Mbps (1080p30)'], [6000, '6 Mbps (1080p60)'], [9000, '9 Mbps'], [12000, '12 Mbps'], [15000, '15 Mbps'], [20000, '20 Mbps']].concat([1500, 2500, 3500, 4500, 6000, 9000, 12000, 15000, 20000].includes(+sc.videoBitrate) ? [] : [[sc.videoBitrate, (sc.videoBitrate / 1000).toFixed(1) + ' Mbps']]), sc.videoBitrate, (v) => { KM.rec.setBitrate(+v); save(); }),
               h('label', 'Audio'), sel([[128, '128k'], [160, '160k'], [192, '192k'], [256, '256k']], sc.audioBitrate, (v) => { sc.audioBitrate = +v; save(); })),
+            row('Codec live', sel([['h264', 'H.264 (semua platform)'], ['hevc', 'HEVC / H.265 — YouTube (Enhanced RTMP), gambar lebih tajam di bitrate sama'], ['av1', 'AV1 — YouTube (Enhanced RTMP), paling hemat; perlu GPU RTX 40 / Intel Arc / RX 7000']], sc.vcodec || 'h264', (v) => { sc.vcodec = v; save(); }),
+              (() => { const i = h('span.muted', ''); KM.rec.detectEncoders().then((e) => { i.textContent = 'PC ini: HEVC ' + (e.hevc ? '✓ ' + e.hevc : '✗') + ' • AV1 ' + (e.av1 ? '✓ ' + e.av1 : '✗') + ' • WHIP ' + (e.whip ? '✓' : '✗') + (e.version ? ' • ffmpeg ' + e.version : ''); }); return i; })()),
+            h('p.muted', 'HEVC/AV1 hanya untuk YouTube; Facebook, TikTok, dll. tetap memakai H.264 (akun lain di live yang sama ikut codec ini, jadi pakai H.264 bila live ke banyak platform). Tujuan WHIP (live WebRTC berlatensi < 1 dtk ke Cloudflare Stream, Dolby/Millicast, OvenMediaEngine, MediaMTX, LiveKit): isi URL tujuan dengan whips://… (atau whip://…).'),
             chk('Bitrate dinamis — ikuti kecepatan upload internet (mesin native)', sc.abr, (v) => { KM.rec.setAbr(v); save(); }),
             h('p.muted', 'Bitrate bisa diubah saat sedang live (di sini atau di panel Live → Bitrate & internet). Mesin native: berlaku langsung tanpa berhenti. Bitrate dinamis menurunkan bitrate begitu upload tersendat lalu menaikkannya bertahap sampai batas maksimum (atur batas di panel Live).')),
           (() => { // tujuan live = akun di panel Live (bisa banyak akun per platform)

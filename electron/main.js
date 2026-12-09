@@ -284,7 +284,7 @@ const vstMgr = require('./vst').setup({ win: () => mainWin });
 const airplay = require('./airplay').setup({ win: () => mainWin, server, configDir: server.configDir });
 const procAudio = require('./procaudio').setup({ win: () => mainWin, server });
 const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } } }); // mesin video native (eksperimen)
-try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); } catch (e) {}
+try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); server.hub.setNativePipe(nEngine.pipeTap); } catch (e) {}
 // output yang sedang berjalan (streaming / rekam native): tampilan tidak dimuat ulang otomatis selama ada siaran
 const liveOutputs = () => { let n = 0; try { n += server.hub.activeOutputs(); } catch (e) {} try { n += nEngine.outs().length; } catch (e) {} return n; };
 // update di dalam aplikasi (GitHub Releases). Saat memasang, jendela ditutup tanpa dialog konfirmasi lagi
@@ -1536,6 +1536,48 @@ function smokeTest() {
           if (!m5.pgm || !m5.pvw || !near(m5.p1, [255, 0, 0]) || !near(m5.p2, [0, 0, 255]) || !near(m5.v1, [255, 0, 0]) || m5.pages !== 2 || !m5.live) { fail++; log('GAGAL: M5 Mix input / PDF tidak tampil benar di mesin native'); }
           else log('M5: OK — Mix (Program kedua) & PDF tampil native, MixFade jalan di mesin');
         } catch (e) { fail++; log('GAGAL M5: ' + e.message); }
+        // KLM Native N1: SRT dari aliran mesin (pipa) ke gateway lokal; tampilan crash di tengah → SRT tetap mengalir
+        try {
+          const { spawn } = require('child_process');
+          const ts = path.join(out, 'srt-native.ts');
+          const gw = spawn(server.hub.ffmpegPath(), ['-hide_banner', '-y', '-i', 'srt://0.0.0.0:9311?mode=listener&latency=200000', '-c', 'copy', '-flush_packets', '1', '-f', 'mpegts', ts], { windowsHide: true });
+          let gwLog = ''; gw.stderr.on('data', (d) => { gwLog = (gwLog + d).slice(-4000); });
+          await wait(1200);
+          await js(`Object.assign(KM.settings.srt, { mode: 'caller', host: '127.0.0.1', port: 9311, latency: 200, encoder: 'auto', videoBitrate: 3000, res: '720', passphrase: '' }); KM.rec.startSrt()`);
+          let st = '', liveN = 0; for (let i = 0; i < 16; i++) { await wait(1000); st = await js('KM.rec.srtStatus'); if (st === 'live' && ++liveN >= 5) break; }
+          const enc = await js('KM.rec.srtEncoder || ""'), sz1 = fs.existsSync(ts) ? fs.statSync(ts).size : 0, sent = await js('JSON.stringify(KM.rec.srtStats || {})');
+          await js('KM.rec.stopSrt(true)'); await wait(2500); try { gw.kill(); } catch (e) {} await wait(800);
+          const size = fs.existsSync(ts) ? fs.statSync(ts).size : 0, info = (gwLog.match(/Stream #0:\d.*/g) || []).join(' | ');
+          log('N1 SRT native: status ' + st + ', encoder ' + enc + ', diterima ' + size + ' byte (' + sz1 + ' saat berjalan), pengirim ' + sent + ' — ' + info);
+          if (!/mesin native/.test(enc) || size < 100000 || !/h264/i.test(info) || !/1280x720/.test(info) || st !== 'live') { fail++; log('GAGAL: N1 SRT dari mesin native (harus mengalir & berstatus live)'); }
+          else log('N1: OK — SRT memakai encode mesin native (720p dari Program), sampai ke gateway');
+        } catch (e) { fail++; log('GAGAL N1: ' + e.message); }
+        // KLM Native N2: ffmpeg baru — live HEVC (Enhanced RTMP/FLV) dari aliran mesin, info AV1/WHIP
+        try {
+          const enc = JSON.parse(await js('KM.rec.detectEncoders().then((e) => JSON.stringify(e))'));
+          log('N2 ffmpeg ' + enc.version + ' • HEVC ' + (enc.hevc || '-') + ' • AV1 ' + (enc.av1 || '-') + ' • WHIP ' + (enc.whip ? 'ada' : 'tidak'));
+          if (!enc.hevc) log('N2: lewati uji HEVC (tidak ada encoder HEVC di PC uji)');
+          else {
+            const flvH = path.join(out, 'native-hevc.flv'); try { fs.unlinkSync(flvH); } catch (e) {}
+            const r = await js(`new Promise(async (res) => {
+              const ws = new WebSocket('ws://' + location.host + '/hub/out'); ws.binaryType = 'arraybuffer'; window.__hws = ws;
+              ws.onopen = () => ws.send(JSON.stringify({ kind: 'stream', native: true, cfg: { encoder: 'copy', inputFormat: 'mpeg', vcodecEnc: ${JSON.stringify(enc.hevc)}, videoBitrate: 2500, audioBitrate: 128, fps: KM.settings.fps, destinations: [{ enabled: true, url: ${JSON.stringify(flvH)} }] } }));
+              ws.onmessage = async (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t === 'started') { try { const x = await KM.nengine.outStart('ts', { vk: 4000, ak: 128, cbr: true }); window.__hts = x.id; ws.send(JSON.stringify({ kind: 'bind', out: x.id })); res('ok'); } catch (er) { res('gagal ' + er.message); } } else if (m.t === 'error') res('error ' + m.msg); };
+              setTimeout(() => res('waktu habis'), 8000); })`);
+            await wait(7000);
+            await js('(async () => { if (window.__hts) await KM.nengine.outStop(window.__hts); setTimeout(() => { try { window.__hws.send(JSON.stringify({ kind: "stop", why: "uji selesai" })); } catch (e) {} window.__hws.close(); }, 1500); return 1; })()');
+            await wait(4000);
+            const ph = fs.existsSync(flvH) ? await new Promise((res) => { let o = ''; const q = require('child_process').spawn(server.hub.ffmpegPath(), ['-hide_banner', '-i', flvH], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', () => res({ code: 0, info: (o.match(/Stream #0:\d.*/g) || []).join(' | ') })); }) : { code: -1, info: 'tidak ada file' };
+            log('N2 live HEVC (' + r + '): ' + (fs.existsSync(flvH) ? fs.statSync(flvH).size : 0) + ' byte — ' + ph.info);
+            if (!/hevc/i.test(ph.info)) { fail++; log('GAGAL: N2 live HEVC tidak menghasilkan HEVC di FLV'); } else log('N2: OK — live HEVC (Enhanced RTMP/FLV) dari aliran mesin');
+          }
+        } catch (e) { fail++; log('GAGAL N2: ' + e.message); }
+        // KLM Native N4: NDI dari mesin — tanpa NDI Runtime di PC uji harus ditolak rapi & KLM jatuh ke jalur lama tanpa macet
+        try {
+          const r = JSON.parse(await js(`(async () => { const t0 = Date.now(); const e = await KM.nengine.ndiStart('nx', 'KLM Uji', 640, 360, 'pgm'); const ms = Date.now() - t0; if (e.ok) KM.nengine.ndiStop('nx'); return JSON.stringify({ e, ms, fps: KM.nengine.fps }); })()`));
+          log('N4 NDI mesin: ' + JSON.stringify(r.e) + ' dalam ' + r.ms + ' ms, mesin ' + r.fps + ' fps');
+          if (!r.e.ok && !/NDI Runtime|NDI/.test(r.e.err || '')) { fail++; log('GAGAL: N4 NDI mesin tidak menjawab dengan benar'); } else log('N4: OK — NDI mesin ' + (r.e.ok ? 'membuat pengirim' : 'menolak rapi tanpa NDI Runtime'));
+        } catch (e) { fail++; log('GAGAL N4: ' + e.message); }
         // KLM Native M6: obs-websocket v5 (seperti klien Stream Deck / Companion) + replay buffer mesin
         try {
           const WS = require('ws'), st = server.obs && server.obs() ? server.obs().status() : {};

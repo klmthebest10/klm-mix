@@ -231,6 +231,13 @@
           sel([['program', 'Sumber: Program']].concat(S.inputs.filter((i) => !KM.inputTypes[i.type].noVideo && i.type !== 'replay').map((i) => [i.id, 'Sumber: ' + KM.inputNum(i) + '. ' + i.title])), rs.source, (v) => { rs.source = v; KM.saveSettings(); })),
         h('div.row', h('label', 'Tandai event'), ...[5, 8, 12, 15].map((s) => h('button.btn.sm', { onclick: () => { RP.mark(s); renderReplay(); } }, s + ' dtk'))),
         h('div.row', h('label', 'Kecepatan'), ...[[0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']].map(([v, l]) => h('button.btn.sm' + (RP.speed === v ? '.on' : ''), { onclick: () => { RP.setSpeed(v); renderReplay(); } }, l))),
+        // KLM Native N3: sudut kamera (replay multi-kamera di mesin native)
+        RP.cur && RP.cur.native && RP.cur.angles.length > 1 ? h('div.row', h('label', 'Sudut'), ...RP.cur.angles.map((g, i) => h('button.btn.sm' + ((RP.cur.angle || 0) === i ? '.on' : ''), { onclick: () => { RP.setAngle(i); renderReplay(); } }, g.name))) : null,
+        KM.isElectron && KM.nengine && KM.nengine.ringUsable && KM.nengine.ringUsable() ? h('div.row', { style: { flexWrap: 'wrap', gap: '4px' } }, h('label', 'Kamera replay (mesin)'),
+          ...S.inputs.filter((i) => !KM.inputTypes[i.type].noVideo && !['replay', 'mix', 'draw'].includes(i.type)).map((i) => { const on = (rs.cams || []).includes(i.id);
+            return h('button.btn.sm' + (on ? '.on' : ''), { title: 'Maks. 4 kamera + Program; berlaku saat buffer dinyalakan ulang', onclick: () => { const l = (rs.cams || []).filter((x) => x !== i.id); if (!on) l.push(i.id); rs.cams = l.slice(-4); KM.saveSettings(); renderReplay(); } }, KM.inputNum(i) + '. ' + i.title); }),
+          h('span.muted', (rs.cams || []).length ? '' : '(kosong = semua kamera, KLMCAM, Call, stream; maks. 4)')) : null,
+        RP.native ? h('p.muted', '⚡ Mesin native merekam ' + RP.angles.length + ' sudut: ' + RP.angles.map((g) => g.name).join(', ') + '. Event tersimpan sebagai file di folder rekaman/Replay.') : null,
         h('div.row', h('button.btn.pri', { onclick: () => RP.playToProgram(null, true) }, '▶ Putar event terakhir ke Program (auto kembali)'),
           h('button.btn', { onclick: () => { RP.mark(8); RP.setSpeed(0.5); RP.playToProgram(null, true); renderReplay(); } }, '⚡ Tandai + putar slow-mo'))),
       h('div.sec', h('h4', 'Event (' + RP.events.length + ')'),

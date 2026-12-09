@@ -40,18 +40,28 @@
     const props = h('div'), layers = h('div.list');
     const changed = () => { inp.rt.srcFrame = -1; KM.changed('title'); };
     const cur = () => d.elements.find((e) => e.id === selId);
+    // KLM N5: animasi keyframe — kfSel = keyframe yang sedang diedit (seret/angka mengubah keyframe itu, bukan posisi awal)
+    let kfSel = null, playT0 = null;
+    const KFK = ['x', 'y', 'w', 'h', 'rot', 'opacity', 'scale'];
+    const geom = (x) => (kfSel && kfSel.e === x ? kfSel.k : x);
+    const tg = () => geom(cur());
+    const kfEnd = () => Math.max(0, ...d.elements.map((x) => Math.max(0, ...(x.kf || []).map((f) => f.t))));
 
     // ---- render kanvas editor ----
     let raf;
     const tmp = { opts: inp.opts, rt: { anim: { phase: 'shown' }, imgs: inp.rt.imgs || (inp.rt.imgs = {}) } };
     const draw = () => {
       cx.clearRect(0, 0, 960, 540);
+      const nowT = KM.now();
+      if (playT0 != null && nowT - playT0 > (kfEnd() + 1) * 1000 && !d.elements.some((x) => x.kfLoop && x.kf && x.kf.length)) playT0 = null;
+      if (playT0 != null && nowT - playT0 > 30000) playT0 = null;
+      tmp.rt.kfT0 = playT0 != null ? playT0 : nowT - (kfSel ? kfSel.k.t * 1000 : 0);
       cx.save(); cx.scale(0.5, 0.5);
       try { KM.titles.TPL.custom.draw(cx, 1920, 1080, KM.titles.fields(inp), KM.titles.THEMES.emas, 1, KM.now(), 1, tmp); } catch (e) {}
       cx.restore();
-      const e = cur();
-      if (e) {
-        cx.strokeStyle = '#3b82f6'; cx.lineWidth = 2; cx.setLineDash([6, 4]); cx.strokeRect(e.x / 2, e.y / 2, e.w / 2, e.h / 2); cx.setLineDash([]);
+      const e0 = cur(), e = e0 && geom(e0);
+      if (e && playT0 == null) {
+        cx.strokeStyle = kfSel && kfSel.e === e0 ? '#f59e0b' : '#3b82f6'; cx.lineWidth = 2; cx.setLineDash([6, 4]); cx.strokeRect(e.x / 2, e.y / 2, e.w / 2, e.h / 2); cx.setLineDash([]);
         cx.fillStyle = '#3b82f6'; cx.fillRect(e.x / 2 + e.w / 2 - 6, e.y / 2 + e.h / 2 - 6, 12, 12);
       }
       // garis bantu safe area
@@ -64,11 +74,11 @@
     let drag = null;
     const pt = (ev) => { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * 1920, y: (ev.clientY - r.top) / r.height * 1080 }; };
     cv.addEventListener('pointerdown', (ev) => {
-      const p = pt(ev), e = cur();
+      const p = pt(ev), e = cur() && geom(cur()); playT0 = null;
       if (e && Math.abs(p.x - (e.x + e.w)) < 24 && Math.abs(p.y - (e.y + e.h)) < 24) drag = { mode: 'resize', e, p0: p, o: { w: e.w, h: e.h } };
       else {
-        const hit = d.elements.slice().reverse().find((x) => !x.hidden && !x.locked && p.x >= x.x && p.x <= x.x + x.w && p.y >= x.y && p.y <= x.y + x.h);
-        if (hit) { selId = hit.id; drag = { mode: 'move', e: hit, p0: p, o: { x: hit.x, y: hit.y } }; renderSide(); }
+        const hit = d.elements.slice().reverse().find((x0) => { const x = geom(x0); return !x0.hidden && !x0.locked && p.x >= x.x && p.x <= x.x + x.w && p.y >= x.y && p.y <= x.y + x.h; });
+        if (hit) { if (kfSel && kfSel.e !== hit) kfSel = null; selId = hit.id; const g = geom(hit); drag = { mode: 'move', e: g, p0: p, o: { x: g.x, y: g.y } }; renderSide(); }
       }
       if (drag) cv.setPointerCapture(ev.pointerId);
     });
@@ -83,12 +93,12 @@
 
     // ---- panel ----
     function renderLayers() {
-      layers.replaceChildren(...d.elements.slice().reverse().map((e) => h('div.li' + (e.id === selId ? '.on' : ''), { style: { cursor: 'pointer' }, onclick: () => { selId = e.id; renderSide(); } },
+      layers.replaceChildren(...d.elements.slice().reverse().map((e) => h('div.li' + (e.id === selId ? '.on' : ''), { style: { cursor: 'pointer' }, onclick: () => { if (kfSel && kfSel.e !== e) kfSel = null; selId = e.id; renderSide(); } },
         h('span', LABEL[e.type].split(' ')[0]), h('span.grow', e.type === 'text' ? (e.name ? '[' + e.name + '] ' : '') + (e.text || '').slice(0, 24) : LABEL[e.type].split(' ').slice(1).join(' ')),
         h('button.cb', { title: 'Tampil/sembunyi', onclick: (x) => { x.stopPropagation(); e.hidden = !e.hidden; changed(); renderLayers(); } }, e.hidden ? '🚫' : '👁'))));
     }
     function num(label, k, min, max, step) {
-      const e = cur();
+      const e = KFK.includes(k) ? tg() : cur();
       return [h('label', label), h('input', { type: 'number', value: e[k] == null ? '' : e[k], min, max, step: step || 1, oninput: (x) => { e[k] = x.target.value === '' ? null : +x.target.value; changed(); } }), h('span')];
     }
     function renderProps() {
@@ -114,11 +124,28 @@
         if (e.type !== 'line') els.push(...col('Gradien ke', 'fill2'), ...num('Sudut bulat', 'radius', 0, 500), ...col('Garis tepi', 'stroke'), ...num('Tebal tepi', 'strokeW', 0, 40));
       }
       els.push(...num('X', 'x', -2000, 4000), ...num('Y', 'y', -2000, 4000), ...num('Lebar', 'w', 1, 4000), ...num('Tinggi', 'h', 1, 4000), ...num('Rotasi °', 'rot', -180, 180),
-        h('label', 'Transparansi'), h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: e.opacity == null ? 1 : e.opacity, oninput: (x) => { e.opacity = +x.target.value; changed(); } }), h('span'),
+        ...(kfSel && kfSel.e === e ? num('Skala', 'scale', 0.01, 20, 0.05) : []),
+        h('label', 'Transparansi'), h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: tg().opacity == null ? 1 : tg().opacity, oninput: (x) => { tg().opacity = +x.target.value; changed(); } }), h('span'),
         h('label', 'Animasi'), sel([['fade', 'Fade'], ['slide-left', 'Geser dari kiri'], ['slide-right', 'Geser dari kanan'], ['slide-up', 'Naik dari bawah'], ['slide-down', 'Turun dari atas'], ['zoom', 'Zoom'], ['wipe', 'Wipe'], ['none', 'Tanpa animasi']], e.anim || 'fade', (v) => { e.anim = v; changed(); }), h('span'),
         h('label', 'Jeda animasi'), h('input', { type: 'range', min: 0, max: 0.8, step: 0.05, value: e.delay || 0, oninput: (x) => { e.delay = +x.target.value; changed(); } }), h('span'),
         h('label', 'Bayangan kotak'), chk('', e.shadow, (v) => { e.shadow = v; changed(); }), h('span'));
-      props.replaceChildren(h('div.kv', { style: { gridTemplateColumns: '96px 1fr 30px' } }, ...els),
+      // ---- KLM N5: animasi keyframe ----
+      const ks = e.kf || [];
+      const kfBox = h('div.sec', { style: { marginTop: '8px' } }, h('h4', '🎞 Animasi keyframe'),
+        h('p.muted', ks.length ? 'Posisi elemen sendiri = detik 0. Tiap keyframe: waktu (detik setelah title tampil) + posisi/ukuran/rotasi/transparansi/skala.' : 'Gerakkan elemen sepanjang waktu (mis. logo masuk lalu bergeser, teks membesar, loop). Posisi sekarang = detik 0.'),
+        ...ks.map((f, i) => h('div.row', { style: { gap: '4px', marginBottom: '4px', background: kfSel && kfSel.k === f ? '#f59e0b22' : '' } },
+          h('span', '⏱'), h('input', { type: 'number', min: 0, max: 600, step: 0.1, value: f.t, style: { width: '64px' }, oninput: (x) => { f.t = Math.max(0, +x.target.value || 0); changed(); } }), h('span.muted', 'dtk'),
+          sel([['ease', 'Halus'], ['linear', 'Linear'], ['out', 'Melambat'], ['in', 'Mempercepat'], ['back', 'Memantul'], ['hold', 'Lompat']], f.ease || 'ease', (v) => { f.ease = v; changed(); }),
+          h('button.btn.sm' + (kfSel && kfSel.k === f ? '.pri' : ''), { onclick: () => { kfSel = kfSel && kfSel.k === f ? null : { e, k: f }; playT0 = null; renderProps(); } }, kfSel && kfSel.k === f ? '✓ Selesai' : '✎ Edit'),
+          h('button.cb', { title: 'Hapus keyframe', onclick: () => { e.kf = ks.filter((x) => x !== f); if (!e.kf.length) delete e.kf; if (kfSel && kfSel.k === f) kfSel = null; changed(); renderProps(); } }, '🗑'))),
+        h('div.row', { style: { gap: '4px' } },
+          h('button.btn.sm', { onclick: () => { const last = ks.length ? ks.slice().sort((a, b) => a.t - b.t)[ks.length - 1] : null, b = last || e;
+            const f = { t: Math.round(((last ? last.t : 0) + 1) * 10) / 10, ease: 'ease' }; for (const k of KFK) f[k] = b[k] == null ? (k === 'opacity' || k === 'scale' ? 1 : 0) : b[k];
+            (e.kf = e.kf || []).push(f); kfSel = { e, k: f }; playT0 = null; changed(); renderProps(); KM.toast('Keyframe ' + f.t + ' dtk dibuat — seret elemen ke posisi tujuannya', 'info', 4000); } }, '＋ Keyframe'),
+          ks.length ? h('button.btn.sm', { onclick: () => { kfSel = null; playT0 = KM.now(); renderProps(); } }, '▶ Putar') : null,
+          ks.length ? chk('Ulang (loop)', !!e.kfLoop, (v) => { e.kfLoop = v; changed(); }) : null),
+        kfSel && kfSel.e === e ? h('p', { style: { color: '#f59e0b', margin: '6px 0 0' } }, '✎ Mengedit keyframe ' + kfSel.k.t + ' dtk — seret elemen / ubah X, Y, Lebar, Tinggi, Rotasi, Skala, Transparansi. Kotak oranye = posisi keyframe.') : null);
+      props.replaceChildren(h('div.kv', { style: { gridTemplateColumns: '96px 1fr 30px' } }, ...els), kfBox,
         h('div.row', { style: { marginTop: '8px' } },
           h('button.btn.sm', { onclick: () => move(1) }, '⬆ Depan'), h('button.btn.sm', { onclick: () => move(-1) }, '⬇ Belakang'),
           h('button.btn.sm', { onclick: () => { const c = Object.assign(KM.deepClone(e), { id: KM.uid(), x: e.x + 30, y: e.y + 30 }); if (c.name) c.name += '2'; d.elements.push(c); selId = c.id; changed(); renderSide(); } }, '⧉ Duplikat'),
