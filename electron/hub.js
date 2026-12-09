@@ -287,7 +287,7 @@ const DETACH_MS = +process.env.KLM_DETACH_MS || 600000; // siaran native tetap j
 // Tiap tujuan live (akun) = proses ffmpeg sendiri yang menyalin MPEG-TS dari satu sumber (sekali encode). Jadi akun bisa
 // DITAMBAH / DIUBAH / DILEPAS saat live tanpa mengganggu tujuan lain, dan tujuan yang putus (server live memutus,
 // internet sesaat hilang) disambung ulang sendiri — dulu satu ffmpeg (tee) untuk semua: putus = seluruh live berhenti.
-const RETRY = [2, 4, 8, 15, 30];
+const RETRY = [1, 2, 4, 8, 15, 30];
 function tsSync(b) { // awal paket TS (0x47 tiap 188 byte) supaya tujuan baru mulai rapi di tengah aliran
   for (let i = 0; i < Math.min(b.length, 188 * 4); i++) if (b[i] === 0x47 && (i + 188 >= b.length || b[i + 188] === 0x47) && (i + 376 >= b.length || b[i + 376] === 0x47)) return i;
   return -1;
@@ -350,6 +350,9 @@ function stopSess(sess, why) {
   clearTimeout(sess.detT); sess.detT = null;
   slog('[' + sess.id + '] dihentikan: ' + why + ' (berjalan ' + dur(Date.now() - sess.t0) + ')');
   for (const d of sess.dests.values()) clearTimeout(d.retryT);
+  // siaran dilanjutkan otomatis ke tujuan yang sama: sambungan lama ke server live segera ditutup, supaya sambungan baru tidak
+  // ditolak (YouTube/Facebook hanya menerima satu sambungan per stream key)
+  if (/^dilanjutkan otomatis/.test(String(why || ''))) for (const d of sess.dests.values()) { d.removed = true; const p = d.proc; if (p) { try { p.stdin.end(); } catch (e) {} setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 300); } }
   const p = sess.proc; if (p) { try { p.stdin.end(); } catch (e) {} setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 4000); }
   if (sess.native && sess.out && nativeStop && sess.detached && !sess.nStop) { sess.nStop = true; try { nativeStop(sess.out); } catch (e) {} } // tidak ada tampilan yang menghentikan output mesin
 }

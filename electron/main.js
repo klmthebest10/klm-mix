@@ -1638,7 +1638,11 @@ function smokeTest() {
           await wait(6000);
           nEngine.write('quit'); // mesin native berhenti mendadak di tengah live & rekam
           let st2 = null; for (let i = 0; i < 60; i++) { await wait(1000); st2 = await js(`JSON.stringify({ on: KM.state.streaming, nat: !!KM.rec.streamNative, busy: KM.rec.autoRes.busy, why: KM.rec.autoRes.last, rec: KM.state.recording, recNat: KM.rec.recNative || null, eng: KM.nengine.state })`).then(JSON.parse); if (st2.on && st2.nat && st2.rec && st2.recNat && st2.recNat !== st1.rec) break; }
-          await wait(6000);
+          // tunggu sampai tujuan benar-benar menerima siaran lanjutan (maks. 25 dtk), catat berapa lama
+          const tRes = Date.now(); let grow = 0; for (let i = 0; i < 50; i++) { await wait(500); const f = parts[1]; grow = f && fs.existsSync(f) ? fs.statSync(f).size : 0; if (grow > 40000) break; }
+          log('Native selalu aktif: siaran lanjutan sampai tujuan dalam ' + ((Date.now() - tRes) / 1000).toFixed(1) + ' dtk (' + grow + ' byte)');
+          try { const hl = fs.readFileSync(path.join(server.configDir(), 'klm-stream.log'), 'utf8').split('\n').slice(-14).join(' ⏎ '); log('log siaran (hub): ' + hl.slice(-2500)); } catch (e) {}
+          await wait(2000);
           const st3 = await js(`(async () => { const f2 = (KM.nengine.outs.get(KM.rec.recNative) || {}).path || ''; KM.rec.stopRecording(); await KM.rec.recDone; await KM.rec.stopStreaming(true); return JSON.stringify({ f2 }); })()`).then(JSON.parse);
           await wait(3000); rxOn = false; try { rxLoop.p.kill(); } catch (e) {}
           await js(`(() => { for (const id of window.__tahan || []) { const i = KM.getInput(id); if (i) KM.inputs.remove(i); } KM.live.cfg().accounts = []; KM.saveSettings(); return 1; })()`);
