@@ -2239,10 +2239,14 @@ static void rbStart(UINT W, UINT H, UINT F, UINT vk, UINT ak, double secs) {
 }
 /** potongan TS → mulai dari PAT terakhir sebelum frame kunci video pertama; -1 bila tidak ada frame kunci */
 static std::string g_rbDiag;
+static int g_rbPkt = 188;
 static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre) {
-  size_t o = 0; while (o + 376 < b.size() && !(b[o] == 0x47 && b[o + 188] == 0x47 && b[o + 376] == 0x47)) o++;
+  // paket TS 188 byte, atau 192 (M2TS: 4 byte cap waktu sebelum byte sinkron) / 204 — dideteksi dari jarak byte 0x47
+  size_t o = 0; int P = 0;
+  for (; o + 3 * 204 < b.size() && !P; o++) { if (b[o] != 0x47) continue; for (int q : { 188, 192, 204 }) if (b[o + q] == 0x47 && b[o + 2 * q] == 0x47 && b[o + 3 * q] == 0x47) { P = q; break; } if (P) break; }
+  g_rbPkt = P ? P : 188;
   int vpid = -1, pmt = -1; long long lastPat = -1; std::vector<uint8_t> patPkt, pmtPkt;
-  for (size_t p = o; p + 188 <= b.size(); p += 188) {
+  if (P) for (size_t p = o; p + 188 <= b.size(); p += P) {
     const uint8_t* k = &b[p]; if (k[0] != 0x47) continue;
     const int pid = ((k[1] & 0x1f) << 8) | k[2]; const bool pusi = k[1] & 0x40; const int afc = (k[3] >> 4) & 3;
     size_t pl = 4; if (afc & 2) pl += 1 + k[4]; if (!(afc & 1) || pl >= 188) continue;
@@ -2251,11 +2255,10 @@ static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre)
     if (pusi && pl + 4 <= 188 && k[pl] == 0 && k[pl + 1] == 0 && k[pl + 2] == 1 && (k[pl + 3] & 0xF0) == 0xE0) vpid = pid;
     if (pid != vpid || !pusi) continue;
     for (size_t i = pl + 9; i + 4 < 188; i++) if (k[i] == 0 && k[i + 1] == 0 && k[i + 2] == 1) { const int nt = k[i + 3] & 0x1f; if (nt == 7 || nt == 5) {
-      if (lastPat >= 0 && (long long)p - lastPat < 188 * 400) return lastPat;
+      if (lastPat >= 0 && (long long)p - lastPat < (long long)P * 400) return lastPat;
       pre.clear(); pre.insert(pre.end(), patPkt.begin(), patPkt.end()); pre.insert(pre.end(), pmtPkt.begin(), pmtPkt.end()); return (long long)p; } }
   }
-  { char d[200]; snprintf(d, sizeof d, "bytes=%zu sync=%zu pmt=%d vpid=%d pat=%lld", b.size(), o, pmt, vpid, lastPat); g_rbDiag = d;
-    if (vpid >= 0) for (size_t p = o; p + 188 <= b.size(); p += 188) { const uint8_t* k = &b[p]; const int pid = ((k[1] & 0x1f) << 8) | k[2]; if (pid == vpid && (k[1] & 0x40)) { std::string hx; for (int i = 0; i < 40; i++) { char x[4]; snprintf(x, sizeof x, "%02x", k[i]); hx += x; } g_rbDiag += " pkt=" + hx; break; } } }
+  { char d[200]; snprintf(d, sizeof d, "bytes=%zu sync=%zu paket=%d pmt=%d vpid=%d pat=%lld", b.size(), o, P, pmt, vpid, lastPat); g_rbDiag = d; }
   return -1;
 }
 static void rbSave(const std::string& path) {
@@ -2270,8 +2273,11 @@ static void rbSave(const std::string& path) {
   if (f == INVALID_HANDLE_VALUE) { emit("rberr tidak bisa menulis file (%lu)", GetLastError()); return; }
   DWORD w = 0; bool ok = true;
   if (!pre.empty()) ok = WriteFile(f, pre.data(), (DWORD)pre.size(), &w, nullptr) != 0;
-  const size_t n = ((all.size() - (size_t)st) / 188) * 188;
-  if (ok) ok = WriteFile(f, all.data() + st, (DWORD)n, &w, nullptr) != 0;
+  // tulis paket TS 188 byte standar (tanpa cap waktu M2TS) → terbaca semua pemutar & ffmpeg
+  std::vector<uint8_t> outb; outb.reserve(all.size());
+  for (size_t p = (size_t)st; p + 188 <= all.size(); p += g_rbPkt) if (all[p] == 0x47) outb.insert(outb.end(), all.begin() + p, all.begin() + p + 188);
+  const size_t n = outb.size();
+  if (ok) ok = WriteFile(f, outb.data(), (DWORD)n, &w, nullptr) != 0;
   CloseHandle(f);
   if (!ok) { emit("rberr menulis file gagal"); return; }
   emit("rbsaved %s %.1f %zu", hexOf(path).c_str(), (t1 - t0) / 1000.0, n);
