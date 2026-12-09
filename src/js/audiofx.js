@@ -105,6 +105,68 @@
     }
   }
   registerProcessor('klm-pitch', Pitch);
+  // KLM Native M6: peredam bising spektral (seperti "Noise Suppression" OBS) — FFT 1024, lompatan 256 (overlap 75%,
+  // jendela Hann ternormalisasi), perkiraan bising = pelacakan minimum spektrum + penghalusan, penguatan Wiener
+  // "decision-directed" dengan batas bawah → bising kipas/AC/hujan/keramaian turun, suara tetap jernih. Latensi ±21 ms.
+  class Denoise extends AudioWorkletProcessor {
+    static get parameterDescriptors() { return [{ name: 'amount', defaultValue: -24 }, { name: 'sens', defaultValue: 1.5 }, { name: 'on', defaultValue: 1 }]; }
+    constructor() {
+      super(); const N = this.N = 1024, H = this.H = 256, B = N / 2 + 1;
+      this.win = new Float32Array(N); let s = 0; for (let i = 0; i < N; i++) { this.win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); s += this.win[i] * this.win[i]; }
+      this.norm = H / s; this.ch = [0, 1].map(() => ({ inb: new Float32Array(N), outb: new Float32Array(N + H), fill: 0, rd: 0, noise: new Float32Array(B).fill(1e-9), mn: new Float32Array(B).fill(1e9), tmp: new Float32Array(B).fill(1e9), ps: new Float32Array(B), prevG: new Float32Array(B).fill(1), prevS: new Float32Array(B), frames: 0 }));
+      this.re = new Float32Array(N); this.im = new Float32Array(N); this.pos = 0;
+      const lg = Math.log2(N); this.rev = new Uint32Array(N); for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < lg; b++) r |= ((i >> b) & 1) << (lg - 1 - b); this.rev[i] = r; }
+      this.cs = new Float32Array(N / 2); this.sn = new Float32Array(N / 2); for (let i = 0; i < N / 2; i++) { this.cs[i] = Math.cos(-2 * Math.PI * i / N); this.sn[i] = Math.sin(-2 * Math.PI * i / N); }
+      this.inQ = [new Float32Array(H), new Float32Array(H)]; this.outQ = [new Float32Array(H), new Float32Array(H)];
+    }
+    fft(re, im, inv) {
+      const N = this.N, rv = this.rev;
+      for (let i = 0; i < N; i++) { const j = rv[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+      for (let size = 2; size <= N; size <<= 1) {
+        const half = size >> 1, step = N / size;
+        for (let i = 0; i < N; i += size) for (let k = 0; k < half; k++) {
+          const c = this.cs[k * step], sn = inv ? -this.sn[k * step] : this.sn[k * step], a = i + k, b = a + half;
+          const tr = re[b] * c - im[b] * sn, ti = re[b] * sn + im[b] * c;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        }
+      }
+    }
+    frame(C, floor, sens) {
+      const N = this.N, H = this.H, B = N / 2 + 1, re = this.re, im = this.im, w = this.win;
+      for (let i = 0; i < N; i++) { re[i] = C.inb[i] * w[i]; im[i] = 0; }
+      this.fft(re, im, false);
+      C.frames++;
+      const reset = C.frames % 94 === 0; // ±0,5 dtk: jendela pelacakan minimum diperbarui
+      for (let k = 0; k < B; k++) {
+        const p = re[k] * re[k] + im[k] * im[k];
+        C.ps[k] = C.frames < 3 ? p : 0.8 * C.ps[k] + 0.2 * p;
+        C.tmp[k] = Math.min(C.tmp[k], C.ps[k]); C.mn[k] = Math.min(C.mn[k], C.ps[k]);
+        if (reset) { C.mn[k] = Math.min(C.tmp[k], C.ps[k]); C.tmp[k] = C.ps[k]; }
+        const nEst = C.mn[k] * 1.8; // bias pelacakan minimum
+        C.noise[k] = C.frames < 20 ? Math.max(C.noise[k] * 0.9, nEst) : 0.95 * C.noise[k] + 0.05 * nEst;
+        const post = p / Math.max(1e-12, C.noise[k] * sens), prio = 0.98 * (C.prevS[k] / Math.max(1e-12, C.noise[k] * sens)) + 0.02 * Math.max(0, post - 1);
+        let g = prio / (1 + prio); g = Math.max(floor, Math.min(1, g));
+        C.prevS[k] = g * g * p; C.prevG[k] = g;
+        re[k] *= g; im[k] *= g; if (k > 0 && k < N / 2) { re[N - k] = re[k]; im[N - k] = -im[k]; }
+      }
+      this.fft(re, im, true);
+      const ob = C.outb; ob.copyWithin(0, H); ob.fill(0, N);
+      for (let i = 0; i < N; i++) ob[i] += re[i] / N * w[i] * this.norm;
+    }
+    process(ins, outs, p) {
+      const i = ins[0], o = outs[0]; if (!i || !i.length) return true;
+      const n = i[0].length, H = this.H, N = this.N, on = p.on[0] > 0.5, floor = Math.pow(10, Math.min(0, p.amount[0]) / 20), sens = Math.max(0.5, p.sens[0]);
+      for (let c = 0; c < o.length; c++) {
+        const x = i[Math.min(c, i.length - 1)], y = o[c], C = this.ch[c]; if (!C) continue;
+        for (let s = 0; s < n; s++) {
+          C.inb[N - H + C.fill] = x[s]; y[s] = on ? C.outb[C.fill] : x[s];
+          if (++C.fill === H) { C.fill = 0; if (on) this.frame(C, floor, sens); C.inb.copyWithin(0, H); }
+        }
+      }
+      return true;
+    }
+  }
+  registerProcessor('klm-nsup', Denoise);
   `;
   const workletDone = new WeakMap();
   FX.addWorklet = function (ctx, code) {
@@ -193,6 +255,9 @@
       const n = W(ctx, 'klm-gate', { attack: 5, hold: 120, release: 220 }); h.connect(l); l.connect(n);
       return { input: h, output: n, set(k, v) { if (k === 'hpf') smooth(h.frequency, v, ctx); else if (k === 'lpf') smooth(l.frequency, v, ctx); else wp(n, k, +v, ctx); } };
     } });
+  def({ id: 'nsup', name: 'Peredam Bising Spektral', cat: 'Dinamika', worklet: true, desc: 'Seperti Noise Suppression OBS: kipas, AC, hujan, keramaian diredam terus-menerus — suara tetap jernih (latensi ±21 ms)',
+    params: [P('amount', 'Redam maks', -40, -6, -24, 1, 'dB'), P('sens', 'Kepekaan', 0.8, 4, 1.5, 0.1, '×')],
+    make(ctx) { const n = W(ctx, 'klm-nsup'); return { input: n, output: n, set(k, v) { wp(n, k, +v, ctx); } }; } });
   def({ id: 'deesser', name: 'De-esser', cat: 'Dinamika', worklet: true, desc: 'Jinakkan bunyi "sss" yang tajam',
     params: [P('freq', 'Frekuensi', 3000, 10000, 6500, 50, 'Hz'), P('thr', 'Threshold', -60, 0, -30, 0.5, 'dB'), P('amount', 'Redam maks', -24, 0, -10, 0.5, 'dB')],
     make(ctx) { const n = W(ctx, 'klm-deesser'); return { input: n, output: n, set(k, v) { wp(n, k, +v, ctx); } }; } });

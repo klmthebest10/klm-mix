@@ -608,6 +608,7 @@
     else if (t === 'camok' || t === 'camerr') camEv(t, rest);
     else if (t === 'kok' || t === 'kerr') kEv(t, rest);
     else if (t === 'monok' || t === 'monerr' || t === 'monoff' || t === 'monis') monEv(t, rest);
+    else if (t === 'rbis' || t === 'rberr' || t === 'rbsaved') rbEv(t, rest);
     else if ((t === 'tdown' || t === 'tmove' || t === 'tup') && KM.tele) { const a = rest.split(' '); if (a[0] === 'pgm') { if (t === 'tup') KM.tele.up(); else KM.tele[t === 'tdown' ? 'down' : 'move'](+a[1], +a[2]); } } // Telestrator di monitor Program native
     else if (t === 'ostarted' || t === 'oerr' || t === 'ostopped') oEv(t, rest);
     else if (t === 'obr') { const a = rest.split(' '), x = outs.get(a[0]); if (x) { if (+a[1]) x.vk = +a[1]; const f = x.brWait; x.brWait = null; if (f) f(a[2] === '1'); } }
@@ -624,7 +625,7 @@
     else if (t === 'naok' || t === 'naerr') naEv(t, rest);
     else if (t === 'luterr') { console.warn('[nengine] LUT:', rest); KM.log && KM.log('mesin native LUT: ' + rest); }
     else if (t === 'uerr') { utcErr = rest.replace(/^\S+ /, '').slice(0, 80); KM.log && KM.log('mesin native UTC: ' + rest); }
-    else if (t === 'exit' || t === 'restart') { if (t === 'exit') N.restarts = (N.restarts || 0) + 1; for (const x of outs.values()) { x.err = 'mesin native berhenti'; if (x.wait) x.wait.rej(new Error(x.err)); if (x.stopWait) x.stopWait(); else if (x.onEnd) x.onEnd(x); } outs.clear(); audStop(); if (mons.size) { mons.clear(); if (KM.engine.extSync) KM.engine.extSync(); } ready = false; N.pvw = N.pgm = false; N.state = t === 'exit' ? 'berhenti' : 'memulai ulang'; resetSent(); camLost(); KM.changed('nengine'); }
+    else if (t === 'exit' || t === 'restart') { if (t === 'exit') N.restarts = (N.restarts || 0) + 1; for (const x of outs.values()) { x.err = 'mesin native berhenti'; if (x.wait) x.wait.rej(new Error(x.err)); if (x.stopWait) x.stopWait(); else if (x.onEnd) x.onEnd(x); } outs.clear(); RB.state = false; audStop(); if (mons.size) { mons.clear(); if (KM.engine.extSync) KM.engine.extSync(); } ready = false; N.pvw = N.pgm = false; N.state = t === 'exit' ? 'berhenti' : 'memulai ulang'; resetSent(); camLost(); KM.changed('nengine'); }
   }
   function resetSent() { wready.clear(); comps.clear(); mixCompSent.clear(); labels.clear(); ovlSent = ''; for (const [id, m] of media) if (m.aud) pcmStop(m.owner, id); media.clear(); avSent = null; srcSent.clear(); out = ''; transKey = ''; tbarSent = ''; ftbSent = ''; bsizeSent = ''; gridSent = ''; gridLabels.clear(); cards.clear(); stPlaying = -1; for (const st of sting) { st.src = ''; st.ok = false; } attrSent.clear(); uready.clear(); ulaySent = null; if (utcWant) { utcWant = false; if (el()) window.klm.send('nengine:utc', false); } for (const k in bus) Object.assign(bus[k], { want: false, shown: false, hideAt: -1, rect: '', id: null }); N.pvw = N.pgm = false; }
   // klik di jendela native diteruskan ke kanvas di bawahnya (pilih kotak grid, klik kanan menu monitor, dll.)
@@ -994,7 +995,7 @@
     this.port.postMessage(o, [o.buffer]); } return true; } } registerProcessor('klm-pcm', P);`;
   async function audStart() {
     if (N.mixOn && N.mixOn()) { audStop(); return; } // mixer audio native: Master/bus dicampur di mesin
-    const bus = [...outs.values()][0].bus || 'M';
+    const bus = ([...outs.values()].find((x) => !x.iso) || {}).bus || 'M';
     if (actx && abus === bus) return;
     audStop(); abus = bus;
     try {
@@ -1006,13 +1007,43 @@
       asrc.connect(anode); anode.connect(g); g.connect(actx.destination);
       anode.port.onmessage = (e) => {
         abuf.push(e.data); alen += e.data.length;
-        if (alen >= 1920) { const o = new Int16Array(alen); let k = 0; for (const b of abuf) { o.set(b, k); k += b.length; } abuf = []; alen = 0; if (outs.size) window.klm.send('nengine:aud', o.buffer); }
+        if (alen >= 1920) { const o = new Int16Array(alen); let k = 0; for (const b of abuf) { o.set(b, k); k += b.length; } abuf = []; alen = 0; if (outs.size || RB.state) window.klm.send('nengine:aud', o.buffer); }
       };
       if (actx.state !== 'running') actx.resume().catch(() => {});
     } catch (e) { console.warn('audio output native', e); KM.toast('Audio output native gagal: ' + e.message + ' — rekaman tanpa suara', 'warn', 7000); }
   }
   function audStop() { try { asrc && asrc.disconnect(); anode && anode.disconnect(); } catch (e) {} try { actx && actx.close(); } catch (e) {} actx = anode = asrc = null; abuf = []; alen = 0; }
-  function audCheck() { if (!outs.size) audStop(); }
+  function audCheck() { if (!outs.size && !RB.state) audStop(); }
+
+  // ---------- KLM Native M6: replay buffer (N detik terakhir Program, disimpan dengan satu tombol / hotkey) ----------
+  const RB = KM.rbuf = { state: false, secs: 0, last: '', wait: null, saveWait: null };
+  RB.on = () => RB.state;
+  RB.start = function () {
+    if (!el() || !running || !ready) return Promise.resolve('mesin native belum aktif');
+    if (RB.state) return Promise.resolve(true);
+    const st = KM.settings, b = st.replayBuf || {};
+    cmd(['rbuf', st.width, st.height, st.fps, Math.round(b.vk || st.recVideoKbps || 8000), Math.round(st.recAudioKbps || 160), Math.round(b.secs || 30)].join(' '));
+    return new Promise((res) => { RB.wait = res; setTimeout(() => { if (RB.wait === res) { RB.wait = null; res('mesin native tidak menjawab'); } }, 8000); });
+  };
+  RB.stop = function () { if (running) cmd('rbuf stop'); RB.state = false; audCheck(); KM.changed('rbuf'); };
+  RB.save = async function () {
+    if (!RB.state) { KM.toast('Replay buffer belum aktif', 'warn'); return ''; }
+    const folder = await KM.defaultFolder('rec'), ts = KM.joinPath(folder, 'Replay-' + KM.stamp() + '.ts');
+    cmd('rbuf save ' + hexStr(ts));
+    const r = await new Promise((res) => { RB.saveWait = res; setTimeout(() => { if (RB.saveWait === res) { RB.saveWait = null; res({ err: 'mesin native tidak menjawab' }); } }, 15000); });
+    if (r.err) { KM.toast('Replay buffer: ' + r.err, 'warn', 6000); return ''; }
+    let out = ts; try { out = await window.klm.invoke('media:remux', ts); } catch (e) {}
+    RB.last = out; KM.toast('⏺ Replay ' + r.secs.toFixed(0) + ' detik terakhir tersimpan: ' + out, 'ok', 6000);
+    if (KM.obs) KM.obs.event('ReplayBufferSaved', { savedReplayPath: out }, 64);
+    KM.changed('rbuf'); return out;
+  };
+  RB.toggle = () => (RB.state ? RB.stop() : RB.start().then((r) => { if (r !== true) KM.toast('Replay buffer: ' + r, 'warn', 6000); else KM.toast('Replay buffer aktif — ' + RB.secs + ' detik terakhir siap disimpan (hotkey ReplayBufferSave)', 'ok', 5000); }));
+  function rbEv(t, rest) {
+    const a = rest.split(' ');
+    if (t === 'rbis') { RB.state = a[0] === '1'; RB.secs = +a[1] || 0; if (RB.state) audStart(); else audCheck(); if (RB.wait) { const w = RB.wait; RB.wait = null; w(RB.state ? true : 'gagal'); } KM.changed('rbuf'); }
+    else if (t === 'rberr') { const m = rest; if (RB.wait) { const w = RB.wait; RB.wait = null; w(m); } else if (RB.saveWait) { const w = RB.saveWait; RB.saveWait = null; w({ err: m }); } else KM.toast('Replay buffer: ' + m, 'warn', 6000); }
+    else if (t === 'rbsaved') { if (RB.saveWait) { const w = RB.saveWait; RB.saveWait = null; w({ path: new TextDecoder().decode(new Uint8Array((a[0].match(/../g) || []).map((x) => parseInt(x, 16)))), secs: +a[1] || 0 }); } }
+  }
 
   // ---------- KLMCAM native (Fase 4a): frame H.264 terenkode → dekoder GPU mesin native ----------
   const kcams = new Map(); // id dekoder → { ok, err, w, h, dxva, last, codec, n }
@@ -1423,7 +1454,7 @@ onmessage = (e) => { const m = e.data || {};
     const r = await window.klm.invoke('nengine:start').catch((e) => ({ state: 'error', msg: e.message }));
     if (r && r.state === 'error') { running = false; N.state = 'gagal: ' + (r.msg || '?'); KM.toast('Mesin video native tidak bisa dimulai: ' + (r.msg || '?'), 'warn', 7000); }
     else if (r && r.state === 'ready' && autoOff(r.adapter)) { /* PC tanpa GPU: tetap jalur biasa */ }
-    else if (r && r.state === 'ready') { ready = true; N.state = 'ready'; N.adapter = r.adapter || ''; resetSent(); camReopen(); kAttachAll(); kSync(); cmd('monlist'); if (KM.rec && KM.rec.adoptOuts) setTimeout(() => KM.rec.adoptOuts(), 300); }
+    else if (r && r.state === 'ready') { ready = true; N.state = 'ready'; N.adapter = r.adapter || ''; resetSent(); camReopen(); kAttachAll(); kSync(); cmd('monlist'); cmd('rbuf stat'); if (KM.rec && KM.rec.adoptOuts) setTimeout(() => KM.rec.adoptOuts(), 300); }
     KM.changed('nengine');
   };
   N.stop = function () {

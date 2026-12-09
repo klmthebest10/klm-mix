@@ -380,6 +380,10 @@
     DataSourceAutoNextOn: (p) => { const s = needDS(p); s.auto = s.auto || 5; KM.saveSettings(); return true; },
     DataSourceAutoNextOff: (p) => { const s = needDS(p); s.auto = 0; KM.saveSettings(); return true; },
     DataSourceReload: (p) => { DS.load(needDS(p)); return true; },
+    ReplayBufferStart: async () => { const r = KM.rbuf ? await KM.rbuf.start() : 'tidak tersedia'; if (r !== true) throw new Error(String(r)); return true; },
+    ReplayBufferStop: () => { if (KM.rbuf) KM.rbuf.stop(); return true; },
+    ReplayBufferToggle: () => { if (KM.rbuf) KM.rbuf.toggle(); return true; },
+    ReplayBufferSave: async () => { if (!KM.rbuf) throw new Error('tidak tersedia'); return !!(await KM.rbuf.save()); },
     GoToPage: (p) => { const i = inpOf(p); if (!i || i.type !== 'pdf') throw new Error('Input bukan PDF / PowerPoint'); return T.pdf.go(i, +p.Value || 1); }
   };
   if (KM.api && KM.api.add) KM.api.add(fns);
@@ -388,9 +392,12 @@
     if (!KM.ui || !KM.ui.actions) return setTimeout(hookUI, 300);
     KM.ui.actions.datasource = () => DS.dialog();
     KM.ui.actions.telestrator = () => TL.set(!TL.on);
+    KM.ui.actions['rbuf-toggle'] = () => KM.rbuf && KM.rbuf.toggle();
+    KM.ui.actions['rbuf-save'] = () => KM.rbuf && KM.rbuf.save();
     const dd = document.querySelector('button[data-act="external"]');
     if (dd && !document.querySelector('button[data-act="datasource"]')) {
-      dd.parentNode.append(h('hr'), h('button', { 'data-act': 'datasource' }, h('i', { 'data-ic': 'grid' }), 'Data Source (Sheets / CSV / RSS)…'), h('button', { 'data-act': 'telestrator' }, h('i', { 'data-ic': 'pencil' }), 'Telestrator (gambar di Program)'));
+      dd.parentNode.append(h('hr'), h('button', { 'data-act': 'datasource' }, h('i', { 'data-ic': 'grid' }), 'Data Source (Sheets / CSV / RSS)…'), h('button', { 'data-act': 'telestrator' }, h('i', { 'data-ic': 'pencil' }), 'Telestrator (gambar di Program)'),
+        h('hr'), h('button', { 'data-act': 'rbuf-toggle' }, h('i', { 'data-ic': 'rewind' }), 'Replay buffer: mulai / berhenti'), h('button', { 'data-act': 'rbuf-save' }, h('i', { 'data-ic': 'save' }), 'Simpan replay buffer (N detik terakhir)'));
       if (window.KI && KI.hydrate) try { KI.hydrate(dd.parentNode); } catch (e) {}
     }
   };

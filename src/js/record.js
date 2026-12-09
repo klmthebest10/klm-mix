@@ -50,7 +50,12 @@
     if (nativeOk()) {
       try {
         const name = 'KLM-' + KM.stamp() + '.mp4', folder = await KM.defaultFolder('rec'), path = KM.joinPath(folder, name);
-        const x = await KM.nengine.outStart('file', { path, vk: KM.settings.recVideoKbps * R.fpsScale(), ak: KM.settings.recAudioKbps, bus: { A: 'A', B: 'B' }[KM.settings.recSource] || 'M' });
+        const oo = { path, vk: KM.settings.recVideoKbps * R.fpsScale(), ak: KM.settings.recAudioKbps, bus: { A: 'A', B: 'B' }[KM.settings.recSource] || 'M' };
+        let x;
+        if (KM.settings.recCodec === 'hevc') { // HEVC bila encoder GPU ada; bila tidak, otomatis H.264
+          try { x = await KM.nengine.outStart('file-hevc', oo); } catch (e) { KM.toast('HEVC tidak tersedia di PC ini (' + e.message + ') — merekam H.264', 'warn', 6000); }
+        }
+        if (!x) x = await KM.nengine.outStart('file', oo);
         x.path = path;
         x.onEnd = (y) => { if (R.recNative !== y.id) return; R.recNative = null; S.recording = false; KM.toast('Rekaman native berhenti' + (y.err ? ': ' + y.err : '') + ' — tersimpan: ' + path, y.err ? 'warn' : 'ok', 7000); R.lastRecording = path; KM.changed('rec'); };
         R.recNative = x.id; R.recT0 = Date.now(); S.recording = true;

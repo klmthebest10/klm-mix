@@ -819,6 +819,8 @@
         return h('div', h('div.sec', h('h4', 'Perekaman program'),
           row('Format', sel([['mp4', 'MP4 (H.264 + AAC)'], ['webm', 'WebM']], st.recFormat, (v) => { st.recFormat = v; save(); }), h('span.muted', 'Codec dipakai: ' + (KM.rec.pickMime(st.recFormat) || 'tidak didukung'))),
           row('Bitrate video', sel([[6000, '6 Mbps'], [8000, '8 Mbps'], [12000, '12 Mbps'], [20000, '20 Mbps'], [40000, '40 Mbps']], st.recVideoKbps, (v) => { st.recVideoKbps = +v; save(); })),
+          row('Codec rekam (mesin native)', sel([['h264', 'H.264 (paling cocok di semua pemutar)'], ['hevc', 'HEVC / H.265 (file ±40% lebih kecil; perlu encoder GPU)']], st.recCodec || 'h264', (v) => { st.recCodec = v; save(); })),
+          row('Replay buffer', sel([[15, '15 detik'], [30, '30 detik'], [60, '60 detik'], [120, '2 menit'], [300, '5 menit']], (st.replayBuf || {}).secs || 30, (v) => { st.replayBuf = Object.assign({}, st.replayBuf, { secs: +v }); save(); }), h('span.muted', 'simpan N detik terakhir Program dengan satu tombol / hotkey ReplayBufferSave')),
           row('Bitrate audio', sel([[128, '128 kbps'], [192, '192 kbps'], [256, '256 kbps'], [320, '320 kbps']], st.recAudioKbps, (v) => { st.recAudioKbps = +v; save(); })),
           row('Sumber audio', sel([['master', 'Master'], ['A', 'Bus A'], ['B', 'Bus B']], st.recSource, (v) => { st.recSource = v; save(); })),
           row('Folder', folder, KM.isElectron ? h('button.btn', { onclick: async () => { const f = await window.klm.invoke('dialog:folder', {}); if (f) { folder.value = f; st.recFolder = f; save(); } } }, 'Pilih…') : h('span.muted', '(browser: folder Unduhan)'))),
