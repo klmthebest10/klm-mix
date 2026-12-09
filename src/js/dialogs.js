@@ -734,6 +734,10 @@
         return h('div', h('div.sec', h('h4', 'Output NDI'),
           row('Nama sumber', h('input', { value: st.ndiName || 'KLM', onchange: (e) => { st.ndiName = e.target.value; save(); } })),
           row('Resolusi NDI', sel([[960, '960×540 (ringan)'], [1280, '1280×720'], [1920, '1920×1080']], st.ndiWidth || 1280, (v) => { st.ndiWidth = +v; save(); })),
+          chk('NDI langsung dari mesin native (dengan audio Master, tanpa encode ulang — paling ringan)', st.nativeNdi !== false, (v) => { st.nativeNdi = !!v; save(); }),
+          chk('NDI Fill & Key — sumber kedua "' + (st.ndiName || 'KLM') + ' (Key)": grafis/overlay saja dengan transparansi (untuk switcher/vMix/Ross)', !!st.ndiKey, (v) => { KM.rec.setNdiKey(v); }),
+          (() => { const e = KM.rec.ndiEng, ns = KM.nengine && KM.nengine.ndis; if (!e || !ns) return null; const a = ns.get('n1'), b = ns.get('n2');
+            return h('p.muted', 'Mesin native: "' + e.name + '" • ' + (a ? a.conns + ' penonton' : '-') + (b ? ' • Key: ' + b.conns + ' penonton' : '')); })(),
           h('div.row', h('button.btn' + (S.ndiOut ? '.red' : '.green'), { onclick: async () => { await KM.rec.toggleNdi(); show('ndi'); } }, S.ndiOut ? '■ Matikan NDI' : '▶ Nyalakan NDI'),
             h('button.btn', { onclick: async () => { const r = await fetch('/hub/ndi/check').then((x) => x.json()).catch(() => ({ ok: false, msg: 'Hub tidak tersedia' })); KM.toast(r.ok ? 'NDI Runtime terdeteksi ✓' : '⚠ ' + r.msg, r.ok ? 'ok' : 'warn', 6000); } }, 'Cek NDI Runtime'))),
           h('div.sec', h('h4', '🎦 Virtual Camera (Zoom, Google Meet, Teams, OBS)'),

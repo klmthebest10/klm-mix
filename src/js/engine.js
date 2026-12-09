@@ -504,7 +504,7 @@
     return movingInput(inp) || !!E.liveStream(inp) || !!KM.inputs.isPlaying(inp) || !!(inp.rt && inp.rt.anim) || compMoving(inp, 0);
   }
   /** output/rekam/monitor eksternal aktif → Program harus selalu digambar (frame keluar terus) */
-  E.outputBusy = () => !!((S.recording && !(KM.rec && KM.rec.recNative)) || (S.streaming && !(KM.rec && KM.rec.streamNative)) || (S.ndiOut && !(KM.rec && KM.rec.ndiNat)) || (S.multicorder && !(KM.rec && KM.rec.mcNative)) || (S.srt && !(KM.rec && KM.rec.srtNat)) || E.outputs.length > 0 || E.mvOn || (KM.replay && KM.replay.enabled && !KM.replay.native) || !!(KM.vert && KM.vert.busy()));
+  E.outputBusy = () => !!((S.recording && !(KM.rec && KM.rec.recNative)) || (S.streaming && !(KM.rec && KM.rec.streamNative)) || (S.ndiOut && !(KM.rec && (KM.rec.ndiNat || KM.rec.ndiEng))) || (S.multicorder && !(KM.rec && KM.rec.mcNative)) || (S.srt && !(KM.rec && KM.rec.srtNat)) || E.outputs.length > 0 || E.mvOn || (KM.replay && KM.replay.enabled && !KM.replay.native) || !!(KM.vert && KM.vert.busy()));
   function previewMoving() {
     if (E.gridActive()) return E.gridIds().some((id) => feedMoving(KM.getInput(id)));
     return feedMoving(KM.getInput(S.previewId));

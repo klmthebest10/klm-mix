@@ -1572,6 +1572,12 @@ function smokeTest() {
             if (!/hevc/i.test(ph.info)) { fail++; log('GAGAL: N2 live HEVC tidak menghasilkan HEVC di FLV'); } else log('N2: OK — live HEVC (Enhanced RTMP/FLV) dari aliran mesin');
           }
         } catch (e) { fail++; log('GAGAL N2: ' + e.message); }
+        // KLM Native N4: NDI dari mesin — tanpa NDI Runtime di PC uji harus ditolak rapi & KLM jatuh ke jalur lama tanpa macet
+        try {
+          const r = JSON.parse(await js(`(async () => { const t0 = Date.now(); const e = await KM.nengine.ndiStart('nx', 'KLM Uji', 640, 360, 'pgm'); const ms = Date.now() - t0; if (e.ok) KM.nengine.ndiStop('nx'); return JSON.stringify({ e, ms, fps: KM.nengine.fps }); })()`));
+          log('N4 NDI mesin: ' + JSON.stringify(r.e) + ' dalam ' + r.ms + ' ms, mesin ' + r.fps + ' fps');
+          if (!r.e.ok && !/NDI Runtime|NDI/.test(r.e.err || '')) { fail++; log('GAGAL: N4 NDI mesin tidak menjawab dengan benar'); } else log('N4: OK — NDI mesin ' + (r.e.ok ? 'membuat pengirim' : 'menolak rapi tanpa NDI Runtime'));
+        } catch (e) { fail++; log('GAGAL N4: ' + e.message); }
         // KLM Native M6: obs-websocket v5 (seperti klien Stream Deck / Companion) + replay buffer mesin
         try {
           const WS = require('ws'), st = server.obs && server.obs() ? server.obs().status() : {};

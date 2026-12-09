@@ -540,10 +540,40 @@
   R.srtTime = () => (S.srt ? (Date.now() - R.srtT0) / 1000 : 0);
 
   // ---------- OUTPUT NDI (juga = Virtual Camera lewat "NDI Webcam") ----------
+  // KLM Native N4: NDI langsung dari mesin (video GPU tanpa encode/decode ulang + audio Master) & Fill & Key (alfa)
+  const ndiEngWant = () => KM.nengine && KM.nengine.ndiUsable && KM.nengine.ndiUsable() && KM.settings.nativeNdi !== false;
+  async function ndiEngStart(nm, w, hgt) {
+    const N = KM.nengine, st = KM.settings;
+    const r = await N.ndiStart('n1', nm, w, hgt, 'pgm', Math.min(60, st.fps));
+    if (!r.ok) return r;
+    R.ndiEng = { name: nm, key: false };
+    if (st.ndiKey) { // Fill & Key: sumber kedua "<nama> (Key)" — grafis/overlay saja dengan kanal alfa (BGRA)
+      const k = await N.ndiStart('n2', nm + ' (Key)', st.width, st.height, 'key', Math.min(60, st.fps));
+      if (k.ok) R.ndiEng.key = true; else KM.toast('NDI Fill & Key: ' + k.err, 'warn', 6000);
+    }
+    return r;
+  }
+  R.ndiEngLost = () => { // mesin native mulai ulang → pengirim NDI-nya hilang; nyalakan lagi (mesin / jalur lama)
+    if (!R.ndiEng) return; R.ndiEng = null;
+    if (!S.ndiOut) return; S.ndiOut = false; KM.changed('ndi');
+    setTimeout(() => { if (!S.ndiOut) R.startNdi(); }, 4000);
+  };
+  R.setNdiKey = async (on) => { // Fill & Key bisa dinyalakan/dimatikan saat NDI sedang jalan
+    KM.settings.ndiKey = !!on; KM.saveSettings();
+    if (!R.ndiEng) return;
+    if (!on) { KM.nengine.ndiStop('n2'); R.ndiEng.key = false; }
+    else if (!R.ndiEng.key) { const k = await KM.nengine.ndiStart('n2', R.ndiEng.name + ' (Key)', KM.settings.width, KM.settings.height, 'key', Math.min(60, KM.settings.fps)); if (k.ok) R.ndiEng.key = true; else KM.toast('NDI Fill & Key: ' + k.err, 'warn', 6000); }
+    KM.changed('ndi');
+  };
   R.startNdi = async function (name) {
     if (S.ndiOut) return true;
     const w = Math.min(KM.settings.width, KM.settings.ndiWidth || 1280), hgt = Math.round(w * KM.settings.height / KM.settings.width);
     const opts = { name: name || KM.settings.ndiName || 'KLM', width: w, height: hgt, fps: Math.min(30, KM.settings.fps) };
+    if (ndiEngWant()) {
+      const e = await ndiEngStart(opts.name, w, hgt);
+      if (e.ok) { S.ndiOut = true; KM.changed('ndi'); KM.toast('NDI aktif (mesin native, dengan audio' + (R.ndiEng.key ? ' + Fill & Key' : '') + '): "' + opts.name + '"', 'ok', 5000); return true; }
+      console.warn('[ndi] mesin native:', e.err); // NDI Runtime tidak ada / galat → jalur lama (pesan galat yang sama muncul di bawah bila gagal juga)
+    } else if (KM.settings.ndiKey) KM.toast('NDI Fill & Key butuh mesin native aktif (Pengaturan → Performa)', 'warn', 6000);
     const nat = await natOut(w, hgt, 20000, 128); // KLM Native N1: aliran mesin berkualitas tinggi (didekode lagi untuk NDI)
     const r = await openHubOut('ndi', nat ? { opts, native: true, out: nat.id } : { opts }, (m) => {
       if ((m.t === 'closed' || m.t === 'closed-native') && S.ndiOut) { S.ndiOut = false; KM.changed('ndi'); }
@@ -560,6 +590,7 @@
   R.stopNdi = function () {
     if (!S.ndiOut) return true;
     S.ndiOut = false;
+    if (R.ndiEng) { KM.nengine.ndiStop('n1'); KM.nengine.ndiStop('n2'); R.ndiEng = null; KM.changed('ndi'); return true; }
     if (R.ndiNat) { try { R.ndiWs.send(JSON.stringify({ kind: 'stop' })); } catch (e) {} R.ndiNat = null; }
     try { R.ndiRec && R.ndiRec.stop(); } catch (e) {}
     setTimeout(() => { try { R.ndiWs.close(); } catch (e) {} }, 200);

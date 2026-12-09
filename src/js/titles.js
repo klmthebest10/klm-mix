@@ -457,8 +457,10 @@
     draw(ctx, W, H, f, th, a, t, k, inp) {
       const d = inp.opts.design || { elements: [] };
       const sx = W / 1920, sy = H / 1080;
-      for (const el of d.elements) {
-        if (el.hidden) continue;
+      const tk = Math.max(0, (t - (inp.rt.kfT0 || 0)) / 1000); // detik sejak title tampil (animasi keyframe)
+      for (const el0 of d.elements) {
+        if (el0.hidden) continue;
+        const el = el0.kf && el0.kf.length ? KM.titles.kfAt(el0, tk) : el0;
         const delay = KM.clamp(el.delay || 0, 0, 0.9);
         const p = KM.easeOut(KM.clamp((a - delay) / (1 - delay), 0, 1));
         if (p <= 0) continue;
@@ -517,15 +519,35 @@
   };
 
   const ANIM_DUR = 650;
+  // ---------- KLM N5: animasi keyframe per elemen (Title Designer) ----------
+  // el.kf = [{ t: detik, x, y, w, h, opacity, rot, scale, ease }] — keadaan elemen sendiri = detik 0. el.kfLoop = ulang terus.
+  const KF_PROPS = ['x', 'y', 'w', 'h', 'opacity', 'rot', 'scale'];
+  const EASE = { linear: (p) => p, ease: (p) => p * p * (3 - 2 * p), in: (p) => p * p * p, out: (p) => 1 - Math.pow(1 - p, 3), back: (p) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); }, hold: (p) => (p >= 1 ? 1 : 0) };
+  function kfAt(el, tk) {
+    const ks = el.kf.slice().sort((a, b) => a.t - b.t), end = ks[ks.length - 1].t;
+    if (el.kfLoop && end > 0) tk = tk % (end + (+el.kfGap || 0));
+    const o = Object.assign({}, el);
+    for (const k of KF_PROPS) {
+      let pt = 0, pv = el[k] == null ? (k === 'opacity' || k === 'scale' ? 1 : 0) : el[k], done = false;
+      for (const f of ks) {
+        if (f[k] == null) continue;
+        if (tk <= f.t) { const span = f.t - pt, p = span > 0 ? KM.clamp((tk - pt) / span, 0, 1) : 1; o[k] = pv + (f[k] - pv) * (EASE[f.ease] || EASE.ease)(p); done = true; break; }
+        pt = f.t; pv = f[k];
+      }
+      if (!done) o[k] = pv;
+    }
+    if (o.scale != null && o.scale !== 1) { const cx = o.x + o.w / 2, cy = o.y + o.h / 2; o.w *= o.scale; o.h *= o.scale; o.x = cx - o.w / 2; o.y = cy - o.h / 2; if (o.size) o.size *= o.scale; }
+    return o;
+  }
 
   KM.titles = {
-    THEMES, TPL,
+    THEMES, TPL, kfAt, KF_PROPS, EASE,
     init(inp) {
       inp.opts = Object.assign({ template: 'lt-klasik', theme: 'emas', fields: {}, list: [], listIdx: 0, logo: '', cdEnd: 0, cdPausedLeft: null }, inp.opts);
       const W = KM.settings.width, H = KM.settings.height;
       const c = document.createElement('canvas'); c.width = W; c.height = H;
       inp.rt.canvas = c; inp.rt.ctx = c.getContext('2d');
-      inp.rt.anim = { phase: 'shown', t0: 0 };
+      inp.rt.anim = { phase: 'shown', t0: 0 }; inp.rt.kfT0 = KM.now();
       KM.titles.loadLogo(inp);
       if (!inp.title || inp.title === 'Title UTC KLM Acara') inp.title = 'Title: ' + (TPL[inp.opts.template] || {}).name;
     },
@@ -558,10 +580,10 @@
       try { tpl.draw(ctx, W, H, KM.titles.fields(inp), th, a, now, H / 1080, inp); } catch (e) { console.error('title', e); }
       ctx.restore();
     },
-    animIn(inp) { inp.rt.anim = { phase: 'in', t0: KM.now() }; },
+    animIn(inp) { inp.rt.anim = { phase: 'in', t0: KM.now() }; inp.rt.kfT0 = KM.now(); },
     animOut(inp) { if (inp.rt.anim.phase !== 'hidden') inp.rt.anim = { phase: 'out', t0: KM.now() }; },
     hideNow(inp) { inp.rt.anim = { phase: 'hidden', t0: 0 }; },
-    reset(inp) { inp.rt.anim = { phase: 'shown', t0: 0 }; },
+    reset(inp) { inp.rt.anim = { phase: 'shown', t0: 0 }; inp.rt.kfT0 = KM.now(); },
     isHidden(inp) { return inp.rt.anim.phase === 'hidden'; },
     setField(inp, key, val) {
       const defs = KM.titles.defs(inp);

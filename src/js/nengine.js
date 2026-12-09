@@ -612,6 +612,7 @@
     else if (t === 'monok' || t === 'monerr' || t === 'monoff' || t === 'monis') monEv(t, rest);
     else if (t === 'rbis' || t === 'rberr' || t === 'rbsaved') rbEv(t, rest);
     else if (t === 'rris' || t === 'rrerr' || t === 'rrsaved') rrEv(t, rest);
+    else if (t === 'ndiok' || t === 'ndierr' || t === 'ndist' || t === 'ndioff') ndiEv(t, rest);
     else if ((t === 'tdown' || t === 'tmove' || t === 'tup') && KM.tele) { const a = rest.split(' '); if (a[0] === 'pgm') { if (t === 'tup') KM.tele.up(); else KM.tele[t === 'tdown' ? 'down' : 'move'](+a[1], +a[2]); } } // Telestrator di monitor Program native
     else if (t === 'ostarted' || t === 'oerr' || t === 'ostopped') oEv(t, rest);
     else if (t === 'obr') { const a = rest.split(' '), x = outs.get(a[0]); if (x) { if (+a[1]) x.vk = +a[1]; const f = x.brWait; x.brWait = null; if (f) f(a[2] === '1'); } }
@@ -628,7 +629,7 @@
     else if (t === 'naok' || t === 'naerr') naEv(t, rest);
     else if (t === 'luterr') { console.warn('[nengine] LUT:', rest); KM.log && KM.log('mesin native LUT: ' + rest); }
     else if (t === 'uerr') { utcErr = rest.replace(/^\S+ /, '').slice(0, 80); KM.log && KM.log('mesin native UTC: ' + rest); }
-    else if (t === 'exit' || t === 'restart') { if (t === 'exit') N.restarts = (N.restarts || 0) + 1; for (const x of outs.values()) { x.err = 'mesin native berhenti'; if (x.wait) x.wait.rej(new Error(x.err)); if (x.stopWait) x.stopWait(); else if (x.onEnd) x.onEnd(x); } outs.clear(); RB.state = false; rings.clear(); if (KM.replay && KM.replay.native) KM.replay.nativeLost(); audStop(); if (mons.size) { mons.clear(); if (KM.engine.extSync) KM.engine.extSync(); } ready = false; N.pvw = N.pgm = false; N.state = t === 'exit' ? 'berhenti' : 'memulai ulang'; resetSent(); camLost(); KM.changed('nengine'); }
+    else if (t === 'exit' || t === 'restart') { if (t === 'exit') N.restarts = (N.restarts || 0) + 1; for (const x of outs.values()) { x.err = 'mesin native berhenti'; if (x.wait) x.wait.rej(new Error(x.err)); if (x.stopWait) x.stopWait(); else if (x.onEnd) x.onEnd(x); } outs.clear(); RB.state = false; rings.clear(); if (ndis.size) { ndis.clear(); if (KM.rec && KM.rec.ndiEngLost) KM.rec.ndiEngLost(); } if (KM.replay && KM.replay.native) KM.replay.nativeLost(); audStop(); if (mons.size) { mons.clear(); if (KM.engine.extSync) KM.engine.extSync(); } ready = false; N.pvw = N.pgm = false; N.state = t === 'exit' ? 'berhenti' : 'memulai ulang'; resetSent(); camLost(); KM.changed('nengine'); }
   }
   function resetSent() { wready.clear(); comps.clear(); mixCompSent.clear(); labels.clear(); ovlSent = ''; for (const [id, m] of media) if (m.aud) pcmStop(m.owner, id); media.clear(); avSent = null; srcSent.clear(); out = ''; transKey = ''; tbarSent = ''; ftbSent = ''; bsizeSent = ''; gridSent = ''; gridLabels.clear(); cards.clear(); stPlaying = -1; for (const st of sting) { st.src = ''; st.ok = false; } attrSent.clear(); uready.clear(); ulaySent = null; if (utcWant) { utcWant = false; if (el()) window.klm.send('nengine:utc', false); } for (const k in bus) Object.assign(bus[k], { want: false, shown: false, hideAt: -1, rect: '', id: null }); N.pvw = N.pgm = false; }
   // klik di jendela native diteruskan ke kanvas di bawahnya (pilih kotak grid, klik kanan menu monitor, dll.)
@@ -1064,6 +1065,26 @@
     if (t === 'rris') { if (r) { r.on = a[1] === '1'; r.secs = +a[2] || 0; } KM.changed('replay'); }
     else if (t === 'rrsaved') { if (r && r.waits.length) r.waits.shift()({ path: new TextDecoder().decode(new Uint8Array((a[1].match(/../g) || []).map((x) => parseInt(x, 16)))), secs: +a[2] || 0 }); }
     else if (t === 'rrerr') { const m = rest.slice(a[0].length + 1); if (r && r.waits.length) r.waits.shift()({ err: m }); else { if (r) r.err = m; KM.toast('Replay: ' + m, 'warn', 5000); } }
+  }
+  // ---------- KLM Native N4: pengirim NDI langsung dari mesin (video GPU + audio Master) & Fill & Key ----------
+  const ndis = N.ndis = new Map(); // id → { name, mode, ok, err, conns, frames, wait }
+  N.ndiUsable = () => el() && running && ready && KM.settings.nativeEngine === true;
+  // mode: 'pgm' | 'key' (Fill & Key: hanya grafis/overlay di atas transparan) | input (ISO)
+  N.ndiStart = (id, name, w, h, mode, fps) => new Promise((res) => {
+    if (!N.ndiUsable()) return res({ err: 'mesin native tidak aktif' });
+    const n = { name, mode: mode || 'pgm', ok: false, err: '', conns: 0, frames: 0, wait: res };
+    ndis.set(id, n);
+    let src = n.mode; if (src !== 'pgm' && src !== 'key') { const inp = KM.getInput(src); src = inp && spec(inp) ? eidOf(inp) : ''; if (!src) { ndis.delete(id); return res({ err: 'input belum di mesin' }); } }
+    cmd(['ndi', id, hexStr(name), w & ~1, h & ~1, src, fps || KM.settings.fps].join(' '));
+    setTimeout(() => { if (n.wait) { n.wait = null; ndis.delete(id); res({ err: 'mesin tidak menjawab' }); } }, 8000);
+  });
+  N.ndiStop = (id) => { if (running && ndis.has(id)) cmd('ndi ' + id + ' -'); ndis.delete(id); };
+  function ndiEv(t, rest) {
+    const a = rest.split(' '), n = ndis.get(a[0]); if (!n) return;
+    if (t === 'ndiok') { n.ok = true; if (n.wait) { const w = n.wait; n.wait = null; w({ ok: true }); } }
+    else if (t === 'ndierr') { n.err = rest.slice(a[0].length + 1); if (n.wait) { const w = n.wait; n.wait = null; ndis.delete(a[0]); w({ err: n.err }); } else KM.toast('NDI: ' + n.err, 'warn', 6000); }
+    else if (t === 'ndist') { n.conns = +a[1] || 0; n.frames = +a[2] || 0; KM.changed('ndi'); }
+    else if (t === 'ndioff') { /* dihentikan */ }
   }
   function rbEv(t, rest) {
     const a = rest.split(' ');
