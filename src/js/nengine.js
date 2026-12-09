@@ -1191,6 +1191,9 @@ onmessage = (e) => { const m = e.data || {};
     const t = KM.inputTypes[inp.type]; if (!t || t.noVideo || hasLayers(inp)) return '';
     const vt = inp.rt.stream && inp.rt.stream.getVideoTracks().find((x) => x.readyState === 'live');
     if (inp.type === 'call') return vt ? 'track' : 'canvas';
+    // UTC Acara / Score sebagai input: grafisnya sudah tayang native sebagai lapisan DSK → dijembatani hanya saat input itu sendiri
+    // di Program (output tetap native); di Preview/daftar input digambar KLM seperti dulu (beban tampilan tidak bertambah)
+    if (inp.type === 'utc' || inp.type === 'score') return inp.id === KM.state.programId || KM.engine.isLive(inp) ? 'canvas' : '';
     if (BRIDGE_TYPES.has(inp.type)) return 'canvas';
     if ((inp.type === 'camera' && !inp.rt.ncam) || (inp.type === 'screen' && !/^(screen|window):/.test((inp.opts || {}).sourceId || ''))) return vt ? 'track' : '';
     return '';
