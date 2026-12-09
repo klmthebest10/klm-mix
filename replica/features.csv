@@ -41,18 +41,18 @@ V19,vmix-pro,Audio ASIO,vMix,could,belum,tidak,
 V20,vmix-pro,Zoom integration,vMix,won't,belum,—,butuh SDK Zoom berlisensi
 O01,obs,Scene bersarang & grup sumber (scene sebagai sumber di scene lain),OBS,must,sebagian,sebagian,Virtual Set/lapisan; belum bersarang bebas
 O02,obs,Rantai filter per sumber (video): crop/pad; scale; color; LUT; mask gambar; blur; sharpen; scroll; render delay; chroma/luma key,OBS,must,sebagian,sebagian,
-O03,obs,Filter audio per sumber: noise suppression (RNNoise); noise gate; expander; upward compressor; limiter; gain; VST,OBS,must,sebagian,tidak,
-O04,obs,Replay buffer (simpan N detik terakhir ke file dengan hotkey),OBS,must,belum,tidak,
+O03,obs,Filter audio per sumber: noise suppression (RNNoise); noise gate; expander; upward compressor; limiter; gain; VST,OBS,must,ada,ya,M6: Peredam Bising Spektral (FFT, Wiener) + gate/expander/limiter/VST yang sudah ada
+O04,obs,Replay buffer (simpan N detik terakhir ke file dengan hotkey),OBS,must,ada,ya,M6: replay buffer di mesin (N detik, simpan → MP4), hotkey ReplayBufferSave, obs-websocket
 O05,obs,Hotkey bebas per scene/sumber/aksi,OBS,must,sebagian,—,
 O06,obs,Koleksi scene & profil (ganti seluruh susunan acara/pengaturan),OBS,must,sebagian,—,preset
-O07,obs,Output HEVC & AV1 (NVENC/QSV/AMF) + Enhanced RTMP,OBS,must,belum,tidak,
+O07,obs,Output HEVC & AV1 (NVENC/QSV/AMF) + Enhanced RTMP,OBS,must,sebagian,ya,M6: rekam HEVC (encoder GPU) + fallback H.264; AV1 & Enhanced RTMP belum (ffmpeg bawaan 6.0)
 O08,obs,Output WHIP (WebRTC) & RIST,OBS,should,belum,tidak,
-O09,obs,Hybrid MP4/MOV (rekaman tahan putus listrik) + chapter marker,OBS 32,should,belum,tidak,
+O09,obs,Hybrid MP4/MOV (rekaman tahan putus listrik) + chapter marker,OBS 32,should,ada,ya,rekaman mesin = MP4 terfragmentasi (tahan putus listrik); chapter marker belum
 O10,obs,Projector per sumber/scene/multiview di monitor mana saja,OBS,must,sebagian,sebagian,
 O11,obs,Audio monitoring per sumber (dengar saja / dengar + output),OBS,must,sebagian,tidak,
 O12,obs,Statistik (frame terlewat render/encode/jaringan; CPU; disk),OBS,must,ada,—,Kesehatan + render time beta.12
 O13,obs,Studio mode dengan transisi per scene & override,OBS,should,sebagian,sebagian,
-O14,obs,API WebSocket (kompatibel obs-websocket v5) & plugin manager,OBS,should,sebagian,—,KLM API kompatibel vMix
+O14,obs,API WebSocket (kompatibel obs-websocket v5) & plugin manager,OBS,should,ada,—,M6: server kompatibel obs-websocket v5 (port 4455) + API KLM kompatibel vMix
 O15,obs,Image Slide Show & sumber teks (GDI+) dengan scroll,OBS,should,sebagian,sebagian,
 O16,obs,Undo/redo tindakan,OBS,should,ada,—,
 O17,obs,Multitrack video (Enhanced Broadcasting: beberapa kualitas ke satu tujuan),OBS,could,belum,tidak,
