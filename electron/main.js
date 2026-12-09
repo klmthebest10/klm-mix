@@ -1188,7 +1188,7 @@ function smokeTest() {
             await wait(3500);
             await js('(() => { const v = KM.getInput(window.__nvid); try { v.rt.el.currentTime = 1; } catch (e) {} KM.engine.cut(window.__nvid); KM.engine.setPreview(window.__nimg); return 1; })()');
             await wait(2500);
-            for (let i = 0; i < 16 && !(await js('KM.nengine.pgm && [...KM.nengine.media.values()].some((m) => m.kind === "video" && m.ok)')); i++) await wait(500); // PC uji tanpa GPU: dekode pertama bisa lambat
+            for (let i = 0; i < 30 && !(await js('KM.nengine.pgm && [...KM.nengine.media.values()].some((m) => m.kind === "video" && m.ok)')); i++) await wait(500); // PC uji tanpa GPU: dekode pertama bisa lambat
             const ms = JSON.parse(await js('JSON.stringify({ media: [...KM.nengine.media.values()].map((m) => ({ kind: m.kind, ok: m.ok, err: m.err, w: m.w, h: m.h })), pgm: KM.nengine.pgm, pvw: KM.nengine.pvw, why: KM.nengine.why })'));
             const pp = await js(`KM.nengine.probe('pvw', 0.5, 0.5).then((p) => JSON.stringify(p))`);
             const pg = await js(`Promise.all([KM.nengine.probe('pgm', 0.03, 0.5), KM.nengine.probe('pgm', 0.97, 0.5)]).then((p) => JSON.stringify(p))`);
@@ -1518,7 +1518,7 @@ function smokeTest() {
           const m5 = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms));
             const r = KM.inputs.create('colour', { title: 'R5', opts: { color: '#ff0000' } }), b = KM.inputs.create('colour', { title: 'B5', opts: { color: '#0000ff' } });
             const m = KM.inputs.create('mix', { title: 'Mix5', opts: { pgm: r.id } }), pd = KM.inputs.create('pdf', { title: 'PDF5', opts: { path: ${JSON.stringify(pdfF)}, url: KM.fileUrl(${JSON.stringify(pdfF)}) } });
-            KM.engine.cut(m.id); KM.engine.setPreview(pd.id); let t = 0; while (t++ < 40 && !(KM.nengine.pgm && KM.nengine.pvw)) await w(250);
+            KM.engine.cut(m.id); KM.engine.setPreview(pd.id); let t = 0; while (t++ < 60 && !(KM.nengine.pgm && KM.nengine.pvw && pd.opts.pages > 0)) await w(250); await w(1000); // pdf.js pertama kali butuh waktu di PC uji tanpa GPU
             await w(600); const p1 = await KM.nengine.probe('pgm', 0.5, 0.5), v1 = await KM.nengine.probe('pvw', 0.5, 0.5);
             await KM.api.exec('MixFade', { Input: m.id, Value: b.id, Duration: 400 }); await w(1500); const p2 = await KM.nengine.probe('pgm', 0.5, 0.5);
             const o = { pgm: KM.nengine.pgm, pvw: KM.nengine.pvw, why: KM.nengine.why, p1, v1, p2, pages: pd.opts.pages, err: pd.rt.err, live: KM.engine.isLive(b) };
