@@ -143,6 +143,16 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.2 — KLM Native lanjutan
+Versi uji (beta, PC). Semua fitur baru memakai mesin native (Pengaturan → Performa → KLM Native) dan bisa dimatikan:
+- **SRT, NDI, dan kamera virtual memakai encode mesin native**, jadi tetap mengalir walau tampilan KLM macet. Bisa dimatikan di Pengaturan → Performa ("SRT, NDI & kamera virtual memakai encode mesin native").
+- **NDI langsung dari mesin**: gambar GPU dikirim tanpa encode/dekode ulang, sekarang **dengan audio Master**. Butuh NDI Tools / NDI Runtime (gratis, ndi.video). Bila Runtime tidak ada, KLM otomatis memakai jalur lama.
+- **NDI Fill & Key**: sumber kedua "<nama> (Key)" berisi grafis/overlay saja dengan transparansi, untuk switcher lain (vMix, Ross, TriCaster, OBS). Nyalakan di Pengaturan → NDI & VCam.
+- **Live HEVC / AV1 (Enhanced RTMP) dan WHIP**: ffmpeg diperbarui ke 8.x. Pilih di Pengaturan → Streaming → "Codec live" (H.264 / HEVC / AV1). Pilihan muncul hanya bila encoder-nya ada di PC (NVENC / QSV / AMF / CPU). Tujuan `whip://` / `whips://` didukung.
+- **Replay multi-kamera di mesin**: Instant Replay merekam Program dan hingga 4 kamera sekaligus. Saat ditandai, semua sudut tersimpan dan bisa dipilih dengan tombol sudut di panel Replay (slow motion tetap ada).
+- **Input Video Delay**: menunda input lain beberapa detik (mis. untuk menyamakan dengan audio, atau tayang ulang tertunda). Tambah Input → Video Delay.
+- **Animasi keyframe di Title Designer**: tiap elemen bisa bergerak, berubah ukuran, berputar, membesar atau memudar sepanjang waktu (Halus / Linear / Melambat / Mempercepat / Memantul / Lompat), bisa diulang (loop). Klik "＋ Keyframe", seret elemen ke posisi tujuannya, lalu "▶ Putar" untuk melihat hasilnya.
+
 ### Baru di v1.22.0-beta.1 — KLM Native
 Versi uji (beta besar, PC). Siaran tetap jalan walau tampilan KLM macet, crash, atau dimuat ulang:
 - **Mesin native menjadi inti siaran.** Program/Preview digambar GPU; rekam, live, dan MultiCorder ditulis mesin. Tampilan KLM tetap sebagai panel kendali seperti biasa. Lencana ⚡ ●●● di bilah atas (Video / Audio / Output) — klik untuk status lengkap.
