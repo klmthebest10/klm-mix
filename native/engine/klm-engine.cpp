@@ -2043,7 +2043,63 @@ struct Out {
   ComPtr<ID3D11Texture2D> ring[6]; ComPtr<ID3D11Texture2D> staging; int ri = 0; bool sizeWarned = false;
   ComPtr<ICodecAPI> api; bool cbr = false; UINT vk = 0; // bitrate bisa diubah saat siaran berjalan (perintah obr)
   std::string src; std::unique_ptr<Bus> iso; // KLM Native M4: rekam ISO / MultiCorder satu input (bukan Program)
+  std::shared_ptr<struct POut> pipe;         // KLM Native N1: keluaran lewat pipa bernama (SRT / NDI / kamera virtual)
 };
+// ---- KLM Native N1: output lewat pipa bernama \\.\pipe\klm-engine-<pid>-<id> — tiap output (SRT, NDI, …) punya aliran MPEG
+// sendiri, tidak berebut fd 3 dengan siaran. Bila pembaca (KLM) putus lalu tersambung lagi: kepala aliran (pack + PSM) dikirim
+// ulang lalu data disambung mulai frame kunci berikutnya.
+struct POut {
+  std::string id; std::wstring name; HANDLE h = INVALID_HANDLE_VALUE; std::thread th; std::atomic<bool> stop{ false };
+  std::mutex mx; std::condition_variable cv; std::deque<std::vector<uint8_t>> q; size_t qb = 0;
+  std::vector<uint8_t> hdr; bool hdrDone = false; std::atomic<bool> conn{ false }; std::atomic<unsigned long long> sent{ 0 }, dropped{ 0 };
+};
+static long long rbCutPS(const std::vector<uint8_t>& b, const std::vector<uint8_t>& hdr, std::vector<uint8_t>& pre);
+static void pipeThread(std::shared_ptr<POut> p) {
+  while (!p->stop) {
+    const BOOL c = ConnectNamedPipe(p->h, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
+    if (p->stop) break;
+    if (!c) { Sleep(100); continue; }
+    p->conn = true;
+    std::vector<uint8_t> hdr; { std::lock_guard<std::mutex> l(p->mx); hdr = p->hdr; p->q.clear(); p->qb = 0; }
+    bool synced = false, ok = true; std::vector<uint8_t> tail;
+    while (!p->stop && ok) {
+      std::vector<uint8_t> b;
+      { std::unique_lock<std::mutex> l(p->mx); p->cv.wait_for(l, std::chrono::milliseconds(200), [&] { return p->stop || !p->q.empty(); }); if (p->q.empty()) continue; b = std::move(p->q.front()); p->q.pop_front(); p->qb -= b.size(); }
+      if (!synced) { // mulai dari pack header sebelum SPS (frame kunci) + kepala aliran
+        std::vector<uint8_t> win = tail; win.insert(win.end(), b.begin(), b.end());
+        std::vector<uint8_t> pre; const long long st = rbCutPS(win, hdr, pre);
+        if (st < 0) { tail.assign(win.end() - std::min<size_t>(win.size(), 65536), win.end()); continue; }
+        b.assign(win.begin() + st, win.end()); b.insert(b.begin(), pre.begin(), pre.end()); synced = true; tail.clear();
+      }
+      DWORD w = 0; size_t off = 0;
+      while (off < b.size() && ok) { if (!WriteFile(p->h, b.data() + off, (DWORD)std::min<size_t>(b.size() - off, 1 << 20), &w, nullptr)) ok = false; else off += w; }
+      if (ok) p->sent += b.size();
+    }
+    p->conn = false; FlushFileBuffers(p->h); DisconnectNamedPipe(p->h);
+  }
+}
+static std::shared_ptr<POut> pipeOpen(const std::string& id) {
+  auto p = std::make_shared<POut>(); p->id = id;
+  p->name = L"\\\\.\\pipe\\klm-engine-" + std::to_wstring(GetCurrentProcessId()) + L"-" + widen(id);
+  p->h = CreateNamedPipeW(p->name.c_str(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 8 << 20, 0, 0, nullptr);
+  if (p->h == INVALID_HANDLE_VALUE) return nullptr;
+  p->th = std::thread(pipeThread, p);
+  return p;
+}
+static void pipeFeed(const std::shared_ptr<POut>& p, const char* d, ULONG n) {
+  std::lock_guard<std::mutex> l(p->mx);
+  if (!p->hdrDone) { p->hdr.insert(p->hdr.end(), (const uint8_t*)d, (const uint8_t*)d + std::min<size_t>(n, 8192 - p->hdr.size())); if (p->hdr.size() >= 8192) p->hdrDone = true; }
+  if (!p->conn) return;                                     // belum ada pembaca: buang (disambung dari frame kunci)
+  if (p->qb > (48u << 20)) { p->dropped++; return; }        // pembaca macet: jangan menumpuk memori
+  p->q.emplace_back((const uint8_t*)d, (const uint8_t*)d + n); p->qb += n; p->cv.notify_one();
+}
+static void pipeClose(const std::shared_ptr<POut>& p) {
+  if (!p) return; p->stop = true; p->cv.notify_all();
+  HANDLE c = CreateFileW(p->name.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); // lepaskan ConnectNamedPipe yang menunggu
+  if (c != INVALID_HANDLE_VALUE) CloseHandle(c);
+  if (p->th.joinable()) { CancelSynchronousIo((HANDLE)p->th.native_handle()); p->th.join(); } // WriteFile ke pembaca yang macet tidak menahan mesin
+  CloseHandle(p->h); p->h = INVALID_HANDLE_VALUE;
+}
 static std::mutex g_isoMx; static std::vector<std::string> g_isoIds; // sumber ISO → audio mentah sumber itu dari mixer native
 static std::map<std::string, std::unique_ptr<Out>> g_out;
 static void isoSync() { std::vector<std::string> v; for (auto& kv : g_out) if (!kv.second->src.empty()) v.push_back(kv.second->src); std::lock_guard<std::mutex> l(g_isoMx); g_isoIds = v; }
@@ -2134,7 +2190,10 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
     break;
   }
   o->t0 = nowMs();
-  if (!src.empty()) { o->src = src; o->iso = std::make_unique<Bus>(); o->iso->name = "iso"; o->iso->id = src; }
+  if (!src.empty() || o->w != g_W || o->h != g_H) { // ISO (satu input) atau ukuran lain dari Program (mis. SRT 720p dari Program 1080p)
+    o->src = src; o->iso = std::make_unique<Bus>(); o->iso->name = "iso"; o->iso->id = src.empty() ? "@pgm" : src;
+    if (o->w != g_W || o->h != g_H) { o->iso->cw = o->w; o->iso->ch = o->h; }
+  }
   emit("ostarted %s %s %d %d", id.c_str(), hexOf(o->enc).c_str(), o->hw ? 1 : 0, o->cpu ? 1 : 0);
   g_out[id] = std::move(o);
   isoSync();
@@ -2181,7 +2240,7 @@ static void oVideo(double now) {
     if (SUCCEEDED(hr) && b) {
       ComPtr<IMFSample> sm; MFCreateSample(&sm); sm->AddBuffer(b.Get()); sm->SetSampleTime(tsv + vOffT()); sm->SetSampleDuration(dur);
       hr = o.sw->WriteSample(o.vs, sm.Get());
-      if (FAILED(hr)) { emit("oerr %s menulis video 0x%08lx — output dihentikan", o.id.c_str(), (unsigned long)hr); emit("ostopped %s %llu", o.id.c_str(), o.frames); it = g_out.erase(it); isoSync(); continue; }
+      if (FAILED(hr)) { emit("oerr %s menulis video 0x%08lx — output dihentikan", o.id.c_str(), (unsigned long)hr); emit("ostopped %s %llu", o.id.c_str(), o.frames); { auto pp = o.pipe; it = g_out.erase(it); isoSync(); if (pp) pipeClose(pp); } continue; }
       o.frames++;
     }
     // audio sunyi bila KLM tidak mengirim audio (> 120 ms tertinggal dari jam) → aliran audio tidak pernah putus
@@ -2214,8 +2273,10 @@ static void oStop(const std::string& id) {
   Out& o = *it->second; HRESULT hr = o.sw->Finalize();
   if (FAILED(hr)) emit("oerr %s Finalize 0x%08lx", id.c_str(), (unsigned long)hr);
   emit("ostopped %s %llu %llu", id.c_str(), o.frames, o.skipped);
+  auto pp = o.pipe;
   g_out.erase(it);
   isoSync();
+  if (pp) pipeClose(pp);
 }
 // ---- KLM Native M6: replay buffer (seperti OBS) — N detik terakhir Program dienkode terus ke MPEG-TS di memori; "simpan"
 // menulis potongan mulai dari frame kunci (SPS/IDR) + tabel PAT/PMT ke file .ts (KLM lalu mengemasnya ulang jadi .mp4)
@@ -2616,6 +2677,13 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
     is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph >> src; if (src == "-") src.clear();
     if (id.empty() || id.size() > 32 || src.size() > 64) return;
     const bool hevc = kind.size() > 5 && kind.compare(kind.size() - 5, 5, "-hevc") == 0; if (hevc) kind.resize(kind.size() - 5); // file-hevc / iso-hevc
+    if (kind == "pipe") { // KLM Native N1: SRT / NDI / kamera virtual — aliran MPEG sendiri lewat pipa bernama
+      auto pp = pipeOpen(id); if (!pp) { emit("oerr %s pipa keluaran tidak bisa dibuat (%lu)", id.c_str(), GetLastError()); return; }
+      emit("opipe %s %s", id.c_str(), hexOf(narrow(pp->name.c_str())).c_str());
+      if (!oStart(id, true, w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, "", INVALID_HANDLE_VALUE, src, false, [pp](const char* d, ULONG n) { pipeFeed(pp, d, n); })) { pipeClose(pp); return; }
+      g_out[id]->pipe = pp;
+      return;
+    }
     oStart(id, kind == "ts", w ? w : g_W, h ? h : g_H, f ? f : g_fps, vk ? vk : 6000, ak ? ak : 160, cbr != 0, unhex(ph), INVALID_HANDLE_VALUE, src, hevc);
     return;
   }
@@ -3180,6 +3248,25 @@ static int selftest(bool warp) {
         command("rbuf stop"); emit("  %s replay buffer berhenti", g_rb || g_out.count("rbuf") ? "GAGAL" : "OK "); if (g_rb || g_out.count("rbuf")) ok = 0;
       }
       DeleteFileW(rbf.c_str());
+    }
+    { // KLM Native N1: output lewat pipa bernama (SRT / NDI) — dua kali tersambung, tiap kali mulai dari kepala + frame kunci; ukuran 320x180 (skala dari Program)
+      command("ostart o5 pipe 320 180 30 1500 128 0 -");
+      if (!g_out.count("o5") || !g_out["o5"]->pipe) { emit("  GAGAL output pipa tidak mulai"); ok = 0; }
+      else {
+        const std::wstring nm = g_out["o5"]->pipe->name;
+        for (int round = 0; round < 2; round++) {
+          std::vector<uint8_t> got; std::atomic<bool> fin{ false };
+          HANDLE c = INVALID_HANDLE_VALUE; for (int i = 0; i < 50 && c == INVALID_HANDLE_VALUE; i++) { c = CreateFileW(nm.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); if (c == INVALID_HANDLE_VALUE) { WaitNamedPipeW(nm.c_str(), 100); } }
+          std::thread rd([&] { uint8_t buf[65536]; DWORD r = 0; while (!fin && ReadFile(c, buf, sizeof buf, &r, nullptr) && r) got.insert(got.end(), buf, buf + r); });
+          realtime(75); fin = true; CloseHandle(c); rd.join();
+          bool sps = false; for (size_t i = 0; i + 4 < got.size() && !sps; i++) if (got[i] == 0 && got[i + 1] == 0 && got[i + 2] == 1 && !(got[i + 3] & 0x80) && (got[i + 3] & 0x1f) == 7) sps = true;
+          const bool pk = got.size() > 4 && got[0] == 0 && got[1] == 0 && got[2] == 1 && got[3] == 0xBA;
+          emit("  %s output pipa sambungan %d: %zu KB, mulai pack header %s, frame kunci %s", got.size() > 2000 && pk && sps ? "OK " : "GAGAL", round + 1, got.size() / 1024, pk ? "ya" : "tidak", sps ? "ya" : "tidak");
+          if (!(got.size() > 2000 && pk && sps)) ok = 0;
+          realtime(10);
+        }
+        command("ostop o5"); emit("  %s output pipa berhenti", g_out.count("o5") ? "GAGAL" : "OK "); if (g_out.count("o5")) ok = 0;
+      }
     }
     { // KLM Native M6: HEVC — dipakai bila encoder ada; bila tidak, harus gagal dengan pesan (KLM lalu memakai H.264)
       const std::wstring hf = mp4 + L".hevc.mp4"; DeleteFileW(hf.c_str());
