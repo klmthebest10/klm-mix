@@ -2258,7 +2258,8 @@ static long long rbCut(const std::vector<uint8_t>& b, std::vector<uint8_t>& pre)
       if (lastPat >= 0 && (long long)p - lastPat < (long long)P * 400) return lastPat;
       pre.clear(); pre.insert(pre.end(), patPkt.begin(), patPkt.end()); pre.insert(pre.end(), pmtPkt.begin(), pmtPkt.end()); return (long long)p; } }
   }
-  { char d[200]; snprintf(d, sizeof d, "bytes=%zu sync=%zu paket=%d pmt=%d vpid=%d pat=%lld", b.size(), o, P, pmt, vpid, lastPat); g_rbDiag = d; }
+  { char d[200]; snprintf(d, sizeof d, "bytes=%zu sync=%zu paket=%d pmt=%d vpid=%d pat=%lld awal=", b.size(), o, P, pmt, vpid, lastPat); g_rbDiag = d;
+    for (size_t i = 0; i < 48 && i < b.size(); i++) { char x[4]; snprintf(x, sizeof x, "%02x", b[i]); g_rbDiag += x; } }
   return -1;
 }
 static void rbSave(const std::string& path) {
