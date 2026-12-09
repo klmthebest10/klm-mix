@@ -3258,7 +3258,7 @@ static int selftest(bool warp) {
           std::vector<uint8_t> got; std::atomic<bool> fin{ false };
           HANDLE c = INVALID_HANDLE_VALUE; for (int i = 0; i < 50 && c == INVALID_HANDLE_VALUE; i++) { c = CreateFileW(nm.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); if (c == INVALID_HANDLE_VALUE) { WaitNamedPipeW(nm.c_str(), 100); } }
           std::thread rd([&] { uint8_t buf[65536]; DWORD r = 0; while (!fin && ReadFile(c, buf, sizeof buf, &r, nullptr) && r) got.insert(got.end(), buf, buf + r); });
-          realtime(75); fin = true; CloseHandle(c); rd.join();
+          realtime(75); fin = true; CancelSynchronousIo((HANDLE)rd.native_handle()); rd.join(); CloseHandle(c);
           bool sps = false; for (size_t i = 0; i + 4 < got.size() && !sps; i++) if (got[i] == 0 && got[i + 1] == 0 && got[i + 2] == 1 && !(got[i + 3] & 0x80) && (got[i + 3] & 0x1f) == 7) sps = true;
           const bool pk = got.size() > 4 && got[0] == 0 && got[1] == 0 && got[2] == 1 && got[3] == 0xBA;
           emit("  %s output pipa sambungan %d: %zu KB, mulai pack header %s, frame kunci %s", got.size() > 2000 && pk && sps ? "OK " : "GAGAL", round + 1, got.size() / 1024, pk ? "ya" : "tidak", sps ? "ya" : "tidak");
