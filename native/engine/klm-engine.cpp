@@ -3067,8 +3067,8 @@ static int selftest(bool warp) {
       { std::lock_guard<std::mutex> l(g_fd4Mx); g_testPcmCapture = false; pb = g_testPcm.size();
         if (pb > 10) { uint8_t il = g_testPcm[4]; id0.assign((const char*)&g_testPcm[5], il); memcpy(&rate0, &g_testPcm[5 + il], 4); } }
       emit("  %s audio file video native: %zu byte PCM (id=%s, %u Hz)", pb > 48000 && id0 == "v2" ? "OK " : "GAGAL", pb, id0.c_str(), rate0); if (!(pb > 48000 && id0 == "v2")) ok = 0;
-      { VPlay vl; vl.odur = 2; vl.loop = true; vl.playing = true; vl.rate = 1; vl.aT = 1.5; vl.aWall = nowMs() - 1000; const c = vClock(vl);
-        emit("  %s jam video loop di mesin: %.2f (harap ±0,50)", std::fabs(c - 0.5) < 0.05 ? "OK " : "GAGAL", c); if (std::fabs(c - 0.5) >= 0.05) ok = 0; }
+      { VPlay vl; vl.odur = 2; vl.loop = true; vl.playing = true; vl.rate = 1; vl.aT = 1.5; vl.aWall = nowMs() - 1000; const double lc = vClock(vl);
+        emit("  %s jam video loop di mesin: %.2f (harap ±0,50)", std::fabs(lc - 0.5) < 0.05 ? "OK " : "GAGAL", lc); if (std::fabs(lc - 0.5) >= 0.05) ok = 0; }
       command("avoff 120"); emit("  %s geser A/V output native = %d ms", g_avOff == 120 ? "OK " : "GAGAL", g_avOff); if (g_avOff != 120) ok = 0; command("avoff 0");
       // ---- KLM Native M2: mixer audio native (sumber → DSP → bus Master/A, PCM KLM lewat apcm)
       {
