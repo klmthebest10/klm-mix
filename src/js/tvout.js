@@ -129,6 +129,10 @@
         try { await pc.setLocalDescription({ type: 'answer', sdp: sortAnswer(ans.sdp) }); } catch (e) { await pc.setLocalDescription(ans); }
       } else await pc.setLocalDescription(ans);
       const sent = await pickSendCodec(pc);
+      // kualitas (720p / 30 fps / bitrate) dipasang SEBELUM tersambung: encoder langsung mulai di ukuran akhirnya.
+      // Dulu baru dipasang saat 'connected' → encoder dimulai ulang → frame pertama terlambat >2 dtk
+      // (gateway MediaMTX menyerah setelah 2 dtk tanpa frame → TV beda Wi-Fi tidak mendapat jalur ringan).
+      tune(pc, +m.fps || 0, +m.h || 0);
       await gathered(pc, 2500);
       const p = { id, pc, ip: m.ip || '', at: Date.now(), dc: 0, codec: sent || videoCodec(pc.localDescription.sdp), fps: +m.fps || 0, h: +m.h || 0 };
       T.peers.set(id, p);
