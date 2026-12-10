@@ -3,12 +3,15 @@
 // bersama dari proses utama, input mouse/keyboard dikirim balik ke halaman offscreen.
 const electron = require('electron');
 const { contextBridge, ipcRenderer } = electron;
+// tekstur bersama: release() Electron mengembalikan promise yang bisa ditolak ("Shared texture ... not found" saat sudah dilepas)
+// → dibungkus supaya tidak jadi galat "Uncaught (in promise)" di konsol
+const safeImp = (imp) => (!imp ? null : { getVideoFrame: () => imp.getVideoFrame(), release: () => { try { const p = imp.release(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) {} } });
 contextBridge.exposeInMainWorld('klmView', {
   onFrame: (cb) => {
     const st = electron.sharedTexture;
     if (!st || typeof st.setSharedTextureReceiver !== 'function') return false;
     st.setSharedTextureReceiver(async (data, id, meta) => {
-      const imp = data && data.importedSharedTexture; if (!imp) return;
+      const imp = safeImp(data && data.importedSharedTexture); if (!imp) return;
       try { await cb(imp, meta || {}); } catch (e) { try { imp.release(); } catch (x) {} }
     });
     return true;

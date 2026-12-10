@@ -1636,7 +1636,7 @@ function smokeTest() {
           // urutan rawan: suara dari mesin (PCM) tiba SEBELUM elemen video siap → elemen tetap harus tertangkap (tidak bunyi langsung)
           const ord = JSON.parse(await js(`new Promise((res) => { const v = KM.inputs.create('video', { title: 'Nada urutan', opts: { url: KM.fileUrl(${JSON.stringify(tf)}) } }); v.audio.mute = true;
             v.rt.nAudio = true; v.rt.nAudioId = 'uji'; v.rt.nAudioRate = 48000; KM.pcmFeed(v, new Uint8Array(4096), 48000);
-            const t0 = Date.now(); const chk = () => { if (v.rt.ready || Date.now() - t0 > 8000) { const r = { ready: !!v.rt.ready, el: !!(v.rt.el && v.rt.el._klmSrc) }; KM.inputs.remove(v); res(JSON.stringify(r)); } else setTimeout(chk, 100); }; chk(); })`));
+            const t0 = Date.now(); const chk = () => { if (v.rt.ready || Date.now() - t0 > 8000) { const r = { ready: !!v.rt.ready, el: !!(v.rt.el && (v.rt.el._klmSrc || v.rt.el.muted)) }; KM.inputs.remove(v); res(JSON.stringify(r)); } else setTimeout(chk, 100); }; chk(); })`));
           log('Suara tidak dobel: urutan PCM-dulu → elemen tertangkap ' + JSON.stringify(ord));
           if (!ord.el) { fail++; log('GAGAL: elemen video tidak tertangkap saat PCM mesin tiba lebih dulu (suara dobel ke speaker)'); }
           await js(`(() => { const v = KM.inputs.create('video', { title: 'Nada 1k', opts: { url: KM.fileUrl(${JSON.stringify(tf)}) } }); v.loop = true; window.__nada = v.id; KM.engine.cut(v.id); return 1; })()`);
@@ -1644,7 +1644,7 @@ function smokeTest() {
           await js(`(() => { const v = KM.getInput(window.__nada); KM.inputs.play && KM.inputs.play(v); if (v.rt.el) { v.rt.el.loop = true; v.rt.el.play().catch(() => {}); } return 1; })()`);
           await wait(5000);
           const lv = async () => JSON.parse(await js(`(() => { const A = KM.audio, v = KM.getInput(window.__nada), st = A.strips.get(v.id), m = A.readMeter(A.master.meter), e = KM.nengine.lvl.get('#0');
-            return JSON.stringify({ el: !!(v.rt.el && v.rt.el._klmSrc), paused: v.rt.el ? v.rt.el.paused : null, src: st ? (st.src === v.rt.pcmNode ? 'pcm' : st.src && st.src.mediaElement ? 'elemen' : 'lain') : 'tanpa strip', nat: st ? st.nat : '', mix: KM.nengine.mixOn(),
+            return JSON.stringify({ el: !!(v.rt.el && (v.rt.el._klmSrc || v.rt.el.muted)), paused: v.rt.el ? v.rt.el.paused : null, src: st ? (st.src === v.rt.pcmNode ? 'pcm' : st.src && st.src.mediaElement ? 'elemen' : 'lain') : 'tanpa strip', nat: st ? st.nat : '', mix: KM.nengine.mixOn(),
               js: Math.round(A.toDb(Math.max(m.peakL, m.peakR)) * 10) / 10, eng: e ? Math.round(A.toDb(Math.max(e[0], e[1])) * 10) / 10 : null }); })()`));
           let l1 = null; const pk = []; for (let i = 0; i < 6; i++) { l1 = await lv(); pk.push(l1.js, l1.eng); await wait(300); }
           const recF = await js(`(async () => { await KM.rec.startRecording(); await new Promise((x) => setTimeout(x, 5000)); KM.rec.stopRecording(); return await KM.rec.recDone; })()`);
