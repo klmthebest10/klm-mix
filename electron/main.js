@@ -170,6 +170,7 @@ function createMain() {
   };
   setInterval(() => blankCheck(false), 45000);
   mainWin.webContents.on('render-process-gone', (e, d) => {
+    uiEpochN++; // Tahap 3: tampilan yang mengetahui output yang sedang berjalan sudah hilang
     reveal('renderer-gone');
     if (quitting || !d || d.reason === 'clean-exit' || d.reason === 'killed') return;
     console.warn('[KLM] proses tampilan berhenti:', d.reason, d.exitCode);
@@ -252,7 +253,7 @@ function createMain() {
     asking = true;
     askClose().catch(() => {}).finally(() => { asking = false; });
   });
-  mainWin.webContents.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !inPlace && vstMgr) vstMgr.resetFor(mainWin.webContents.id); });
+  mainWin.webContents.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !inPlace) uiEpochN++; if (isMain && !inPlace && vstMgr) vstMgr.resetFor(mainWin.webContents.id); });
   mainWin.on('closed', () => { mainWin = null; hardQuit('closed'); });
 }
 
@@ -284,7 +285,12 @@ process.on('unhandledRejection', (e) => { console.warn('[KLM] unhandledRejection
 const vstMgr = require('./vst').setup({ win: () => mainWin });
 const airplay = require('./airplay').setup({ win: () => mainWin, server, configDir: server.configDir });
 const procAudio = require('./procaudio').setup({ win: () => mainWin, server, nEngine: { apcm: (id, b) => nEngine.apcm(id, b) } }); // nEngine dibuat di baris berikut
-const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } } }); // mesin video native (eksperimen)
+let uiEpochN = 0; // bertambah tiap tampilan crash / dimuat ulang (Tahap 3)
+const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } },
+  // Tahap 3: tampilan dianggap hidup bila jendela ada, tidak crash, dan detak jantungnya (nengine:hb) masih datang
+  uiAlive: () => { try { return !!(mainWin && !mainWin.isDestroyed() && !mainWin.webContents.isCrashed() && Date.now() - nEngine.lastHb() < 8000); } catch (e) { return false; } },
+  uiEpoch: () => uiEpochN,
+  onResumed: (r) => { if (r && r.ts) try { server.hub.restartNative('mesin native dijalankan ulang saat tampilan tidak ada'); } catch (e) {} } }); // mesin video native
 try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); server.hub.setNativePipe(nEngine.pipeTap); } catch (e) {}
 // output yang sedang berjalan (streaming / rekam native): tampilan tidak dimuat ulang otomatis selama ada siaran
 const liveOutputs = () => { let n = 0; try { n += server.hub.activeOutputs(); } catch (e) {} try { n += nEngine.outs().length; } catch (e) {} return n; };
@@ -1863,6 +1869,26 @@ function smokeTest() {
         log('M1 tampilan crash saat rekam native: tampilan kembali ' + up + ', diambil alih ' + adopted + ' (' + Math.round(back / 100) / 10 + ' dtk), file ' + file + ' durasi ' + dur.toFixed(1) + ' dtk (harus ≥ ' + need.toFixed(1) + ')');
         if (!r0.native || !up || !adopted || pr.code !== 0 || dur < need) { fail++; log('GAGAL: rekaman native tidak bertahan saat tampilan crash'); }
         else log('M1: OK — rekaman native tetap berjalan selama tampilan crash & dipulihkan');
+        // Tahap 3: tampilan crash DAN mesin berhenti bersamaan → proses utama yang melanjutkan rekaman ke file baru, tampilan yang
+        // kembali mengambil alih (dulu: rekaman berhenti karena pemulihan otomatis hanya ada di tampilan)
+        try {
+          await js('KM.rec.startRecording()'); await wait(2500);
+          const f1 = (nEngine.outs().find((o) => o.kind === 'file') || {}).path || '';
+          try { mainWin.webContents.forcefullyCrashRenderer(); } catch (e) {}
+          nEngine.write('quit');
+          let rs = null; for (let i = 0; i < 50 && !rs; i++) { await wait(400); rs = nEngine.outs().find((o) => o.kind === 'file' && /-lanjut1/.test(o.path || '')) || null; }
+          let up3 = false; for (let i = 0; i < 60 && !up3; i++) { await wait(500); up3 = await jsT('!!(window.KM && KM.readyAt)').catch(() => false); }
+          if (!up3) { try { mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`); } catch (e) {} for (let i = 0; i < 60 && !up3; i++) { await wait(500); up3 = await jsT('!!(window.KM && KM.readyAt)').catch(() => false); } }
+          let ad3 = false; for (let i = 0; i < 40 && up3 && !ad3; i++) { await wait(500); ad3 = await jsT('!!(KM.state.recording && KM.rec.recNative)').catch(() => false); }
+          await wait(2500);
+          const f2 = ad3 ? await js('(async () => { KM.rec.stopRecording(); return await KM.rec.recDone; })()') : '';
+          await wait(800);
+          const probe = (f) => (f ? new Promise((res) => { let o = ''; const q = require('child_process').spawn(server.hub.ffmpegPath(), ['-hide_banner', '-i', f, '-map', '0', '-f', 'null', '-'], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', (c) => { const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(o); res({ code: c, dur: m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0 }); }); }) : Promise.resolve({ code: -1, dur: 0 }));
+          const p1 = await probe(f1), p2 = await probe(f2);
+          log('Tahap 3 tampilan crash + mesin berhenti saat rekam: file1 ' + f1 + ' ' + p1.dur.toFixed(1) + ' dtk • dilanjutkan proses utama ' + !!rs + ' → ' + ((rs && rs.path) || '-') + ' • tampilan kembali ' + up3 + ', mengambil alih ' + ad3 + ' • file2 ' + f2 + ' ' + p2.dur.toFixed(1) + ' dtk');
+          if (!rs || !up3 || !ad3 || !(p1.dur > 1.5) || !(p2.dur > 2) || p2.code !== 0) { fail++; log('GAGAL: rekaman tidak dilanjutkan proses utama saat tampilan & mesin berhenti bersamaan'); }
+          else log('Tahap 3: OK — rekaman dilanjutkan proses utama ke file baru, tampilan yang kembali mengambil alih');
+        } catch (e) { fail++; log('GAGAL Tahap 3: ' + e.message); }
       } else log('M1: mesin native tidak tersedia — dilewati');
     } catch (e) { fail++; log('GAGAL M1 crash tampilan: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---

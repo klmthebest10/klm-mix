@@ -654,11 +654,11 @@ static void vThread(std::shared_ptr<VPlay> v, std::wstring path) {
   if (FAILED(hr)) { emit("srcerr %s codec video tidak didukung Windows (0x%08lx)", v->id.c_str(), (unsigned long)hr); break; }
   UINT32 w = 0, h = 0; { ComPtr<IMFMediaType> cur; if (SUCCEEDED(rd->GetCurrentMediaType(ST, &cur))) MFGetAttributeSize(cur.Get(), MF_MT_FRAME_SIZE, &w, &h); }
   double dur = 0; { PROPVARIANT pv; PropVariantInit(&pv); if (SUCCEEDED(rd->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &pv)) && pv.vt == VT_UI8) dur = pv.uhVal.QuadPart / 1e7; PropVariantClear(&pv); }
-  ComPtr<IMFSample> pend; double pendPts = 0, lastPts = -1, seekT = -1; bool eos = false, okSent = false;
+  ComPtr<IMFSample> pend; double pendPts = 0, lastPts = -1, seekT = -1; bool eos = false, okSent = false, endSent = false;
   auto seek = [&](double t) {
     PROPVARIANT pv; PropVariantInit(&pv); pv.vt = VT_I8; pv.hVal.QuadPart = (LONGLONG)(std::max(0.0, t) * 1e7);
     rd->SetCurrentPosition(GUID_NULL, pv); PropVariantClear(&pv);
-    pend.Reset(); eos = false; lastPts = std::max(0.0, t) - 0.001; seekT = t;
+    pend.Reset(); eos = false; endSent = false; lastPts = std::max(0.0, t) - 0.001; seekT = t;
   };
   bool liveFail = false;
   while (!v->stop) {
@@ -689,7 +689,7 @@ static void vThread(std::shared_ptr<VPlay> v, std::wstring path) {
       DWORD si = 0, fl = 0; LONGLONG ts = 0; ComPtr<IMFSample> smp;
       hr = rd->ReadSample(ST, 0, &si, &fl, &ts, &smp);
       if (FAILED(hr) || (fl & MF_SOURCE_READERF_ERROR)) { emit("srcerr %s dekode video gagal (0x%08lx)", v->id.c_str(), (unsigned long)hr); break; }
-      if (fl & MF_SOURCE_READERF_ENDOFSTREAM) { eos = true; continue; }
+      if (fl & MF_SOURCE_READERF_ENDOFSTREAM) { eos = true; if (!endSent) { endSent = true; emit("vend %s %.3f", v->id.c_str(), std::max(0.0, lastPts)); } continue; } // Tahap 2: akhir file (durasi untuk pemutar maya bila MF tidak tahu, mis. MP4 terfragmentasi)
       if (!smp) continue;
       pend = smp; pendPts = ts / 1e7;
     }

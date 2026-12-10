@@ -602,6 +602,7 @@
     else if (t === 'srcerr') { const id = rest.split(' ')[0]; const m = media.get(id); if (m) { m.ok = false; m.err = rest.slice(id.length + 1); } else { srcErr.add(id); srcSent.delete(id); } KM.log && KM.log('mesin native: ' + rest); }
     else if (t === 'alvl') mixLvl(rest);
     else if (t === 'aloud') loudEv(rest);
+    else if (t === 'oresumed') { if (KM.rec && KM.rec.adoptOuts) KM.rec.adoptOuts(); KM.toast('Mesin native dijalankan ulang saat tampilan tidak ada — rekaman/live dilanjutkan otomatis', 'warn', 8000); }
     else if (t === 'afxgr') { N.fxGr.clear(); if (rest !== '-') for (const part of rest.split(';')) { const i = part.indexOf(':'); if (i < 0) continue; const tg = part.slice(0, i) === '#0' ? '_master' : part.slice(0, i); for (const kv of part.slice(i + 1).split(',')) { const [k, v] = kv.split('='); if (k) N.fxGr.set(tg + ':' + k, (+v || 0) / 10); } } }
     else if (t.startsWith('vst')) { if (KM.vst && KM.vst.engEv) KM.vst.engEv(t, rest); }
     else if (t === 'airok' || t === 'airerr') { if (t === 'airerr') console.warn('[nengine] IR', rest); }
@@ -621,6 +622,7 @@
     else if ((t === 'tdown' || t === 'tmove' || t === 'tup') && KM.tele) { const a = rest.split(' '); if (a[0] === 'pgm') { if (t === 'tup') KM.tele.up(); else KM.tele[t === 'tdown' ? 'down' : 'move'](+a[1], +a[2]); } } // Telestrator di monitor Program native
     else if (t === 'ostarted' || t === 'oerr' || t === 'ostopped') oEv(t, rest);
     else if (t === 'obr') { const a = rest.split(' '), x = outs.get(a[0]); if (x) { if (+a[1]) x.vk = +a[1]; const f = x.brWait; x.brWait = null; if (f) f(a[2] === '1'); } }
+    else if (t === 'vend') { const a = rest.split(' '), m = media.get(a[0]); if (m) m.endPts = +a[1] || 0; }
     else if (t === 'vok' || t === 'srcok') {
       const a = rest.split(' '), m = media.get(a[0]);
       if (m) { m.ok = true; m.w = +a[1]; m.h = +a[2]; m.dur = +a[3] || 0; m.err = ''; if (m.onok) m.onok(); }
@@ -833,6 +835,7 @@
   N.engStream = (inp) => { if (!engUp()) return false; const m = media.get(nid(inp)); return !(m && m.err && !m.ok); };
   /** frame terakhir media ini dari mesin (tekstur bersama) untuk digambar tampilan — ekspor dinyalakan hanya selama diminta */
   /** Tahap 2: layar penuh / jendela cukup ditangkap mesin (DXGI / WGC) — peramban tidak ikut menangkap */
+  if (window.klm && window.klm.send) setInterval(() => { try { window.klm.send('nengine:hb'); } catch (e) {} }, 1500); // detak jantung tampilan (Tahap 3)
   N.specOf = (inp) => { try { return spec(inp); } catch (e) { return null; } }; // diagnosa / uji
   N.engScreen = (inp) => {
     const o = inp.opts || {}; if (!engUp() || o.sysAudio || !/^(screen|window):/.test(o.sourceId || '')) return false;
