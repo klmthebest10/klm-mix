@@ -12,9 +12,9 @@
   const EV = ['loadedmetadata', 'loadeddata', 'canplay', 'play', 'playing', 'pause', 'ended', 'error', 'timeupdate', 'seeking', 'seeked', 'ratechange', 'durationchange'];
 
   class NMedia extends EventTarget {
-    constructor() {
+    constructor(kind) {
       super();
-      this.isNMedia = true; this.tagName = 'VIDEO'; this.nodeName = 'VIDEO';
+      this.isNMedia = true; this.tagName = this.nodeName = kind === 'audio' ? 'AUDIO' : 'VIDEO'; this._kind = kind === 'audio' ? 'audio' : 'video';
       this._el = null; this._src = ''; this._loop = false; this._rate = 1; this._muted = false; this._vol = 1;
       this._paused = true; this._t0 = 0; this._w0 = now(); this._dur = NaN; this._ended = false; this._rs = 0; this._vw = 0; this._vh = 0;
       this._mode = ''; this._fail = ''; this._tuAt = 0; this.autoplay = false; this.preload = 'auto'; this.crossOrigin = 'anonymous';
@@ -45,7 +45,7 @@
     }
     _real() {
       if (this._el) return this._el;
-      const e = this._el = document.createElement('video');
+      const e = this._el = document.createElement(this._kind);
       e.playsInline = true; e.preload = 'auto'; e.crossOrigin = 'anonymous'; e.disablePictureInPicture = true; e.style.cssText = 'width:2px;height:2px';
       try { (KM.mediaPool ? KM.mediaPool() : document.body).appendChild(e); } catch (x) {}
       e.addEventListener('loadedmetadata', () => { if (e._nmT > 0.05) { try { e.currentTime = e._nmT; } catch (x) {} } if (e._nmPlay) e.play().catch(() => {}); e._nmT = 0; e._nmPlay = false; });
@@ -65,9 +65,24 @@
         if (this.autoplay && this._paused) this.play();
       }
       if (m.failed || (m.err && !m.ok)) { this._fail = m.err || 'gagal'; this._pick(); } // codec ditolak mesin → peramban mencoba
+      // durasi tidak diketahui mesin (mis. MP4 terfragmentasi hasil rekaman): baca metadata saja dengan elemen sementara,
+      // atau pakai posisi akhir file yang dilaporkan mesin
+      if (this._rs >= 4 && !(this._dur > 0)) {
+        if (m.endPts > 0) { this._dur = m.endPts + 0.04; this.dispatchEvent(new Event('durationchange')); }
+        else if (!this._probing && this._src) this._probe();
+      }
+    }
+    _probe() {
+      this._probing = true; const src = this._src, e = document.createElement(this._kind); e.preload = 'metadata'; e.muted = true; e.crossOrigin = 'anonymous';
+      const done = () => { try { e.removeAttribute('src'); e.load(); } catch (x) {} };
+      e.addEventListener('loadedmetadata', () => { if (this._src === src && isFinite(e.duration) && e.duration > 0 && !(this._dur > 0)) { this._dur = e.duration; this.dispatchEvent(new Event('durationchange')); } done(); }, { once: true });
+      e.addEventListener('error', done, { once: true });
+      e.src = src;
     }
     _tick() {
       this._pick();
+      // mesin baru membuka file saat dipakai: durasi untuk antarmuka (garis waktu, stinger, sisa waktu) dibaca dari metadata saja
+      if (this._mode === 'eng' && this._src && !(this._dur > 0) && !this._probing && now() - (this._srcAt || 0) > 1200) this._probe();
       if (this._mode !== 'eng' || this._paused) return;
       const d = this._dur, c = this._raw();
       if (d > 0 && c >= d) {
@@ -108,7 +123,7 @@
     set volume(v) { this._vol = +v; if (this._el) this._el.volume = this._vol; }
     get src() { return this._src; }
     set src(u) {
-      u = String(u || ''); this._src = u; this._fail = ''; this._t0 = 0; this._w0 = now(); this._ended = false; this._dur = NaN; this._vw = this._vh = 0; this.error = null;
+      u = String(u || ''); this._src = u; this._fail = ''; this._probing = false; this._srcAt = now(); this._t0 = 0; this._w0 = now(); this._ended = false; this._dur = NaN; this._vw = this._vh = 0; this.error = null;
       this._rs = u && this._mode === 'eng' ? 1 : 0;
       this._mode = ''; this._pick();
       if (this._mode === 'eng' && this._el && this._el.getAttribute('src')) { try { this._el.pause(); this._el.removeAttribute('src'); this._el.load(); } catch (x) {} }

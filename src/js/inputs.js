@@ -144,7 +144,8 @@
     label: 'File Audio (MP3/WAV)', icon: '🎵', playable: true,
     create(inp) {
       inp.audio.auto = false;
-      const a = new Audio(); a.crossOrigin = 'anonymous'; a.src = inp.opts.url; a.loop = !!inp.loop; a.preload = 'auto';
+      // Tahap 2: suara file audio didekode mesin native (pemutar maya); elemen <audio> hanya bila mesin tidak bisa
+      const a = KM.NMedia ? new KM.NMedia('audio') : new Audio(); a.crossOrigin = 'anonymous'; a.src = inp.opts.url; a.loop = !!inp.loop; a.preload = 'auto';
       a.addEventListener('loadeddata', () => { inp.rt.ready = true; KM.audio && KM.audio.attach(inp); KM.changed('input'); });
       a.addEventListener('ended', () => KM.emit('input-ended', inp));
       inp.rt.el = a;
@@ -281,6 +282,21 @@
     label: 'Tangkap Layar / Jendela', icon: '🖥️',
     async create(inp) {
       inp.opts = Object.assign({ sourceId: '', sysAudio: false, pcAudio: false, fps: 30 }, inp.opts);
+      // Tahap 2: layar/jendela ditangkap mesin native saja; peramban hanya menangkap bila mesin tidak bisa (dicek tiap detik)
+      inp.rt.scrT = setInterval(() => { if (inp.rt.gone) return clearInterval(inp.rt.scrT); T.screen.sync(inp); }, 1000);
+      // suara PC tanpa suara KLM sendiri (Miracast: suara HP) — helper Windows, tanpa gema
+      if (inp.opts.pcAudio && KM.mirror && KM.mirror.pcAudioStart) KM.mirror.pcAudioStart(inp);
+      await T.screen.sync(inp);
+    },
+    async sync(inp) {
+      const rt = inp.rt, eng = !!(KM.isElectron && KM.nengine && KM.nengine.engScreen && KM.nengine.engScreen(inp));
+      if (eng) {
+        if (rt.stream) { try { rt.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} rt.stream = null; rt.el = null; }
+        if (!rt.engCap) { rt.engCap = true; rt.ready = true; rt.err = ''; KM.changed('input'); }
+        return;
+      }
+      if (rt.stream || rt.capBusy || (rt.capNext && performance.now() < rt.capNext)) return;
+      rt.engCap = false; rt.capBusy = true;
       try {
         let st;
         if (KM.isElectron && inp.opts.sourceId) {
@@ -291,15 +307,15 @@
         } else {
           st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: inp.opts.fps }, audio: !!inp.opts.sysAudio });
         }
+        if (rt.gone) { st.getTracks().forEach((t) => t.stop()); return; }
         inp.rt.stream = st; inp.rt.el = streamVideo(st); inp.rt.ready = true;
         if (st.getAudioTracks().length) KM.audio && KM.audio.attach(inp);
         KM.changed('input');
-      } catch (e) { inp.rt.err = 'Capture gagal: ' + e.name; KM.changed('input'); }
-      // suara PC tanpa suara KLM sendiri (Miracast: suara HP) — helper Windows, tanpa gema
-      if (inp.opts.pcAudio && KM.mirror && KM.mirror.pcAudioStart) KM.mirror.pcAudioStart(inp);
+      } catch (e) { inp.rt.err = 'Capture gagal: ' + e.name; rt.capNext = performance.now() + (KM.isElectron ? 5000 : 1e12); KM.changed('input'); } // versi web: jangan tanya ulang
+      rt.capBusy = false;
     },
-    destroy(inp) { if (inp.opts.pcAudio && KM.mirror) KM.mirror.pcAudioStop(inp); },
-    source: (inp) => vSrc(inp) || placeholder(inp, inp.title, inp.rt.err || 'Memulai capture…'),
+    destroy(inp) { inp.rt.gone = true; clearInterval(inp.rt.scrT); if (inp.rt.stream) { try { inp.rt.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} } if (inp.opts.pcAudio && KM.mirror) KM.mirror.pcAudioStop(inp); },
+    source: (inp) => vSrc(inp) || placeholder(inp, inp.title, inp.rt.err || (inp.rt.engCap ? 'Ditangkap mesin native' : 'Memulai capture…')),
     hasAudio: (inp) => !!(inp.rt.pcmNode || inp.opts.pcAudio || (inp.rt.stream && inp.rt.stream.getAudioTracks().length))
   };
 

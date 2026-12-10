@@ -27,7 +27,7 @@ function findExe() {
   return c.find((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || '';
 }
 // hanya perintah yang dikenal mesin, tanpa baris baru / karakter kendali (perintah utex/utk/ublob hanya dari proses utama)
-const OK = /^(parent|out|rect|src|del|pvw|pgm|trans|tbar|stats|quit|ulay|probe|cam|camtest|camoff|camexp|camlist|kdecoff|ostart|ostop|obr|vt|naud|camaud|avoff|comp|ovl|ftb|ipos|fx|seg|bsize|szoom|card|cardoff|amix|aset|abus|aout|ain|adel|amm|aloudreset|mon|monlist|tele|rbuf|rring|ndi)( [\w.,=@\- ]{0,4000})?$/;
+const OK = /^(parent|out|rect|src|del|pvw|pgm|trans|tbar|stats|quit|ulay|probe|cam|camtest|camoff|camexp|camlist|kdecoff|ostart|ostop|obr|vt|naud|camaud|avoff|comp|ovl|ftb|ipos|fx|seg|bsize|szoom|card|cardoff|amix|aset|abus|aout|ain|adel|amm|aloudreset|afx|airload|amm2|vstnew|vstdel|vsted|vstbyp|vstpar|vstget|vstplist|vstld|vstldend|mon|monlist|tele|rbuf|rring|ndi)( [\w.,=@\- ]{0,4000})?$/;
 
 // DuplicateHandle (kernel32) lewat koffi: handle NT tekstur lapisan UTC → disalin ke proses klm-engine
 let K = null;
@@ -48,7 +48,8 @@ function k32() {
 }
 const ntHandleOf = (ti) => { const b = (ti && ti.handle && ti.handle.ntHandle) || (ti && ti.sharedTextureHandle); return b && b.length >= 8 ? b.readBigUInt64LE(0) : b && b.length >= 4 ? BigInt(b.readUInt32LE(0)) : 0n; };
 
-function setup({ win, log = () => {} }) {
+let mmSink = null; // mix-minus tamu Call dari mesin → proses kamera (camhost.js)
+function setup({ win, log = () => {}, uiAlive = () => true, uiEpoch = () => 0, onResumed = () => {} }) {
   const tsTaps = new Set(); // penerima aliran MPEG (hub streaming)
   // output mesin yang sedang berjalan (rekam / streaming) — tetap berjalan walau tampilan dimuat ulang; tampilan yang baru
   // dimuat mengambil alih lagi (nengine:outs) dan proses utama tidak memuat ulang tampilan selama ada output
@@ -56,13 +57,13 @@ function setup({ win, log = () => {} }) {
   const unhex = (h) => { try { return h && h !== '-' ? Buffer.from(h, 'hex').toString('utf8') : ''; } catch (e) { return ''; } };
   function outTrack(l) {
     const a = l.split(' ');
-    if (a[0] === 'ostart' && a[1]) outsM.set(a[1], { id: a[1], kind: String(a[2]).replace(/-hevc$/, ''), w: +a[3], h: +a[4], fps: +a[5], vk: +a[6], ak: +a[7], cbr: a[8] === '1', path: unhex(a[9]), src: a[10] || '', t0: Date.now(), ok: false });
+    if (a[0] === 'ostart' && a[1]) outsM.set(a[1], { line: l, id: a[1], kind: String(a[2]).replace(/-hevc$/, ''), w: +a[3], h: +a[4], fps: +a[5], vk: +a[6], ak: +a[7], cbr: a[8] === '1', path: unhex(a[9]), src: a[10] || '', t0: Date.now(), ok: false });
     else if (a[0] === 'ostop' && outsM.has(a[1])) outsM.get(a[1]).stopping = true;
   }
   function outEv(s) {
     const a = s.split(' '), o = outsM.get(a[1]); if (!o) return;
     if (a[0] === 'ostarted') { o.ok = true; o.enc = a[2] === '-' ? '' : unhex(a[2]); o.hw = a[3] === '1'; o.cpu = a[4] === '1'; }
-    else if (a[0] === 'ostopped') outsM.delete(a[1]);
+    else if (a[0] === 'ostopped') { outsM.delete(a[1]); if (o.ok && !o.stopping) queueResume([o]); } // berhenti tanpa diminta → mungkin dilanjutkan (Tahap 3)
     else if (a[0] === 'oerr' && !o.ok) outsM.delete(a[1]); // gagal dimulai
     else if (a[0] === 'obr' && +a[2] && a[3] === '1') o.vk = +a[2];
   }
@@ -222,6 +223,7 @@ function setup({ win, log = () => {} }) {
           const f = pb.subarray(4, 4 + n); pb = pb.subarray(4 + n);
           const il = f[0], id = f.toString('latin1', 1, 1 + il), rate = f.readUInt32LE(1 + il), ch = f[5 + il];
           const pcm = Buffer.from(f.subarray(6 + il)); // salinan (pb berikutnya bisa menimpa)
+          if (id.startsWith('_mm')) { if (mmSink) try { mmSink(id.slice(3), pcm); } catch (e) {} continue; } // mix-minus tamu Call → proses kamera
           const w = win(); if (w && !w.isDestroyed()) w.webContents.send('nengine:pcm', { id, rate, ch, pcm });
         }
       });
@@ -243,6 +245,7 @@ function setup({ win, log = () => {} }) {
           const k = k32(); hProc = k ? k.OpenProcess(0x40 /* PROCESS_DUP_HANDLE */, 0, p.pid) : 0;
           if (utcOn) { resendTk(); if (onUtcWant) onUtcWant(); }
           const sm = segModelPath(); if (sm) write('segmodel ' + sm); else log('[nengine] model Latar AI tidak ditemukan — Latar AI memakai jalur biasa');
+          if (resumeQ.length) setTimeout(resumeOuts, 2500);
         }
         else if (/^opipe /.test(s)) pipeOpen(s.split(' ')[1], unhex(s.split(' ')[2]));
         else if (/^(err|uerr|oerr|ostarted|ostopped|kerr|camerr|srcerr|naerr|segmodel|luterr|obr) /.test(s)) { log('[nengine] ' + s); if (/^(oerr|ostarted|ostopped|obr) /.test(s)) outEv(s); if (/^ostopped /.test(s)) pipeEnd(s.split(' ')[1]); }
@@ -252,7 +255,10 @@ function setup({ win, log = () => {} }) {
     p.stderr.on('data', (d) => log('[nengine] stderr ' + String(d).slice(0, 300)));
     p.on('error', (e) => { st = { state: 'error', msg: e.message }; toWin('exit error'); });
     p.on('exit', (code) => {
-      if (P !== p) return; P = null; log('[nengine] mesin berhenti, kode ' + code); outsM.clear();
+      if (P !== p) return; P = null; log('[nengine] mesin berhenti, kode ' + code);
+      // Tahap 3: output yang sedang berjalan dicatat — bila tampilan tidak ada saat mesin siap lagi, proses utama yang melanjutkannya
+      queueResume([...outsM.values()].filter((o) => o.ok && !o.stopping));
+      outsM.clear();
       dropUtc(); camDropAll(); if (hProc && k32()) { try { k32().CloseHandle(hProc); } catch (e) {} } hProc = 0;
       toWin('exit ' + code);
       // mesin native = inti siaran → selalu dinyalakan lagi (jeda bertambah sampai maks. 10 dtk bila gagal berulang)
@@ -260,6 +266,35 @@ function setup({ win, log = () => {} }) {
       else st = { state: 'off' };
     });
     return st;
+  }
+  // ---- Tahap 3: mesin dijalankan ulang saat tampilan tidak ada (crash / dimuat ulang) → rekaman & live dilanjutkan di sini ----
+  // Tampilan yang hidup melanjutkan sendiri (record.js autoResume); proses utama hanya turun tangan bila tampilan tidak menjawab.
+  let resumeQ = []; let lastHb = 0, exitEpoch = 0, resT = null;
+  function queueResume(list) {
+    const add = list.filter((o) => o.kind === 'file' || o.kind === 'iso' || o.kind === 'ts').map((o) => Object.assign({}, o));
+    if (!add.length) return;
+    if (!resumeQ.length) exitEpoch = uiEpoch();
+    for (const o of add) if (!resumeQ.some((x) => x.id === o.id)) resumeQ.push(o);
+    clearTimeout(resT); resT = setTimeout(resumeOuts, 3000);
+  }
+  function resumeOuts() {
+    if (!resumeQ.length || !P || st.state !== 'ready') return; // mesin belum siap → dicoba lagi saat "ready"
+    const q = resumeQ; resumeQ = [];
+    // tampilan yang sama (tidak crash / dimuat ulang sejak mesin berhenti) masih hidup → ia yang melanjutkan (record.js autoResume)
+    if (uiAlive() && uiEpoch() === exitEpoch) { log('[nengine] mesin siap lagi — tampilan aktif, output dilanjutkan tampilan'); return; }
+    let ts = 0;
+    for (const o of q) {
+      const a = o.line.split(' ');
+      if (o.kind === 'file' || o.kind === 'iso') { // rekaman → file baru di sebelahnya (file lama utuh, MP4 terfragmentasi)
+        const pth = o.path || ''; const m = /^(.*?)(?:-lanjut(\d+))?(\.[^.\\/]+)?$/.exec(pth); const n = m && m[2] ? +m[2] + 1 : 1;
+        const np = m ? m[1] + '-lanjut' + n + (m[3] || '') : pth + '-lanjut';
+        a[9] = Buffer.from(np, 'utf8').toString('hex');
+      } else ts++;
+      const line = a.join(' ');
+      if (OK.test(line)) { outTrack(line); write(line); log('[nengine] output dilanjutkan proses utama (tampilan tidak ada): ' + o.id + ' ' + o.kind); }
+    }
+    try { onResumed({ ts }); } catch (e) {}
+    setTimeout(() => toWin('oresumed'), 1500); // tampilan (yang baru dimuat) mengambil alih output yang dilanjutkan
   }
   function stop() { want = false; if (P) { write('quit'); const p = P; setTimeout(() => { try { p.kill(); } catch (e) {} }, 800); } }
 
@@ -330,6 +365,7 @@ function setup({ win, log = () => {} }) {
     P.stdin.write('apcm ' + id + ' 48000 2 ' + b.length + '\n'); P.stdin.write(b);
   }
   ipcMain.on('nengine:apcm', (e, id, data) => apcm(id, data));
+  ipcMain.on('nengine:hb', () => { lastHb = Date.now(); }); // tampilan hidup (Tahap 3)
   // Fase 4a/10: frame H.264 KLMCAM (dari WebRTC di mixer) → dekoder GPU mesin native. ts = cap waktu RTP (satuan 100 ns)
   const kst = { port: 0, ipc: 0, written: 0, skipped: 0, ports: 0, raw: 0 };
   function kencWrite(id, key, ts, data) {
@@ -385,6 +421,7 @@ function setup({ win, log = () => {} }) {
     // KLM Native N1: aliran output pipa (SRT/NDI); fn(null) = output berhenti. Kepala aliran dikirim dulu.
     pipeTap: (id, fn) => { const p = pipes.get(id); if (!p) return null; if (p.hdrLen) try { fn(Buffer.concat(p.hdr), true); } catch (e) {} p.taps.add(fn); return () => p.taps.delete(fn); },
     extPush, ready: () => !!P && st.state === 'ready', kstats: () => Object.assign({}, kst),
+    onMm: (fn) => { mmSink = fn; }, lastHb: () => lastHb,
     apcm, write: (l) => { if (typeof l === 'string' && OK.test(l)) write(l); }, // KLM N6: proses kamera terpisah
     // output yang sedang berjalan (rekam/streaming) & hentikan output yatim (siaran yang tampilannya tidak kembali)
     outs: () => [...outsM.values()].filter((o) => o.ok && !o.stopping), ostop: (id) => { if (/^\w{1,64}$/.test(String(id)) && outsM.has(id)) { outTrack('ostop ' + id); write('ostop ' + id); } }

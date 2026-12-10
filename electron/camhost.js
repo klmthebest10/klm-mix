@@ -47,6 +47,8 @@ function setup({ server, nEngine, mainWin, port, log }) {
     if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
     if (typeof line === 'string' && /^kdecoff k\w{1,40}$/.test(line) && nEngine.write) nEngine.write(line);
   });
+  // mix-minus tamu KLM Call dihitung mesin (Master tanpa suara tamu itu) → langsung ke proses kamera, tidak lewat tampilan
+  if (nEngine.onMm) nEngine.onMm((id, pcm) => { if (win && !win.isDestroyed()) win.webContents.send('camhost:mm', id, pcm); });
   ipcMain.handle('camhost:status', () => status());
   ipcMain.handle('camhost:set', (e, on) => (on ? start() : stop()));
   return { start, stop, status, destroy: () => { want = false; if (win && !win.isDestroyed()) try { win.destroy(); } catch (e) {} win = null; } };

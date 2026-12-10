@@ -59,6 +59,28 @@ int main() {
     chk(std::fabs(linDb(mon) - linDb(0.3f)) < 1.0, "solo sumber KLM (_klmS) → monitor", linDb(mon));
     chk(std::fabs(linDb(mst) + 20) < 1.0, "solo tidak mengubah Master siaran", linDb(mst));
   }
+  { // rak efek native: gain −12 dB per input, reverb paralel, bypass
+    Mixer m; auto s = m.get("a", true); s->sends = 1; double ph = 0; float pk0 = 0, pk1 = 0, pk2 = 0;
+    for (int k = 0; k < 40; k++) { { std::lock_guard<std::mutex> l(s->mx); sine(*s, 500, 0.5f, 1, ph); } m.block(); if (k > 20) for (int i = 0; i < BLK * 2; i++) pk0 = std::max(pk0, std::fabs(m.out[0][i])); }
+    m.setFx("a", "g1|gain|1|1|db=-12,inv=0");
+    for (int k = 0; k < 40; k++) { { std::lock_guard<std::mutex> l(s->mx); sine(*s, 500, 0.5f, 1, ph); } m.block(); if (k > 20) for (int i = 0; i < BLK * 2; i++) pk1 = std::max(pk1, std::fabs(m.out[0][i])); }
+    chk(std::fabs(linDb(pk1) - linDb(pk0) + 12) < 0.5, "rak input: gain −12 dB", linDb(pk1) - linDb(pk0));
+    m.setFx("a", "g1|gain|0|1|db=-12,inv=0;r1|reverb|1|0.5|ir=room,decay=0.8");
+    for (int k = 0; k < 60; k++) { { std::lock_guard<std::mutex> l(s->mx); sine(*s, 500, 0.5f, 1, ph); } m.block(); }
+    float tail = 0; for (int k = 0; k < 30; k++) { m.block(); for (int i = 0; i < BLK * 2; i++) tail = std::max(tail, std::fabs(m.out[0][i])); }
+    chk(linDb(tail) > -50.f, "rak input: reverb paralel berekor & gain dibypass", linDb(tail));
+    m.setFx("_master", "l1|gain|1|1|db=-6,inv=0"); ph = 0;
+    for (int k = 0; k < 120; k++) { { std::lock_guard<std::mutex> l(s->mx); sine(*s, 500, 0.5f, 1, ph); } m.block(); if (k > 100) for (int i = 0; i < BLK * 2; i++) pk2 = std::max(pk2, std::fabs(m.out[0][i])); }
+    chk(pk2 > 0 && pk2 < pk0 * 0.6f, "rak Master: gain −6 dB", linDb(pk2) - linDb(pk0));
+  }
+  { // mix-minus per tamu (amm2): tamu tidak mendengar dirinya sendiri
+    Mixer m; double p1 = 0, p2 = 0; auto v = m.get("V1", true); v->sends = 1; auto g = m.get("Hg", true); g->sends = 1;
+    { std::lock_guard<std::mutex> l(m.mmMx); m.mmIds = { "Hg" }; }
+    float own = 0, oth = 0;
+    for (int k = 0; k < 40; k++) { { std::lock_guard<std::mutex> l(v->mx); sine(*v, 300, 0.1f, 1, p1); } { std::lock_guard<std::mutex> l(g->mx); sine(*g, 900, 0.3f, 1, p2); } m.block();
+      if (k > 10) { std::lock_guard<std::mutex> l(m.mmMx); auto& o = m.mmOut["Hg"]; for (int i = 0; i < BLK * 2; i++) oth = std::max(oth, std::fabs(o[i])); } }
+    (void)own; chk(std::fabs(linDb(oth) + 20) < 1.0, "mix-minus tamu: hanya suara lain (±−20 dB), suara tamu (−10 dB) tidak ikut", linDb(oth));
+  }
   printf("HASIL amix: %s\n", fails ? "GAGAL" : "OK");
   return fails ? 1 : 0;
 }

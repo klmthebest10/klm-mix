@@ -5,5 +5,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 window.addEventListener('message', (e) => { if (e.source === window && e.data === 'klm-kport' && e.ports && e.ports[0]) ipcRenderer.postMessage('nengine:kport', null, [e.ports[0]]); });
 contextBridge.exposeInMainWorld('klmh', {
   pcm: (id, buf) => ipcRenderer.send('camhost:pcm', id, buf),
-  cmd: (line) => ipcRenderer.send('camhost:cmd', line)
+  cmd: (line) => ipcRenderer.send('camhost:cmd', line),
+  onMm: (fn) => ipcRenderer.on('camhost:mm', (e, id, pcm) => fn(id, pcm))
 });

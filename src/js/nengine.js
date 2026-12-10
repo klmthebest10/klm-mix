@@ -278,10 +278,12 @@
       if (!src) { window.klm.invoke('stinger:drop', i).catch(() => {}); continue; }
       st.wait = true;
       window.klm.invoke('stinger:prep', i, src, KM.settings.width, KM.settings.height, KM.settings.fps || 30)
-        .then((r) => { if (st.src === src) { st.ok = !!(r && r.ok); st.wait = false; if (!st.ok && r && r.err) console.warn('[nengine] stinger', i, r.err); } })
+        .then((r) => { if (st.src === src) { st.ok = !!(r && r.ok); st.dur = r && r.dur > 0 ? +r.dur : 0; st.wait = false; if (!st.ok && r && r.err) console.warn('[nengine] stinger', i, r.err); } })
         .catch(() => { if (st.src === src) { st.ok = false; st.wait = false; } });
     }
   }
+  /** durasi video stinger menurut halaman offscreen (detik) — cadangan bila pemutar input belum tahu durasinya */
+  N.stingerDur = (slot) => { const st = sting[slot]; return st && st.ok && st.dur > 0 ? st.dur : 0; };
   function stingerReady(tr) {
     const i = stSlot(tr); if (i < 0 || !tr.stingerId) return false;
     const st = sting[i]; return st.ok && st.src && st.src === stingerSrc(i) && uready.has('k' + i);
@@ -602,6 +604,10 @@
     else if (t === 'srcerr') { const id = rest.split(' ')[0]; const m = media.get(id); if (m) { m.ok = false; m.err = rest.slice(id.length + 1); } else { srcErr.add(id); srcSent.delete(id); } KM.log && KM.log('mesin native: ' + rest); }
     else if (t === 'alvl') mixLvl(rest);
     else if (t === 'aloud') loudEv(rest);
+    else if (t === 'oresumed') { if (KM.rec && KM.rec.adoptOuts) KM.rec.adoptOuts(); KM.toast('Mesin native dijalankan ulang saat tampilan tidak ada — rekaman/live dilanjutkan otomatis', 'warn', 8000); }
+    else if (t === 'afxgr') { N.fxGr.clear(); if (rest !== '-') for (const part of rest.split(';')) { const i = part.indexOf(':'); if (i < 0) continue; const tg = part.slice(0, i) === '#0' ? '_master' : part.slice(0, i); for (const kv of part.slice(i + 1).split(',')) { const [k, v] = kv.split('='); if (k) N.fxGr.set(tg + ':' + k, (+v || 0) / 10); } } }
+    else if (t.startsWith('vst')) { if (KM.vst && KM.vst.engEv) KM.vst.engEv(t, rest); }
+    else if (t === 'airok' || t === 'airerr') { if (t === 'airerr') console.warn('[nengine] IR', rest); }
     else if (t === 'aok' || t === 'aerr') { const a = rest.split(' '); if (t === 'aerr') { console.warn('[nengine] audio', rest); mixErr.set(a[0], rest.slice(a[0].length + 1)); if (/^out\d/.test(a[0])) aoutErr(+a[0].slice(3), rest.slice(a[0].length + 1)); } else { mixErr.delete(a[0]); if (/^out\d/.test(a[0])) aoutOk(+a[0].slice(3)); } KM.changed('audio'); }
     else if (t === 'stats') { const m = /fps=(\d+) ms=([\d.]+) mem=(\d+)/.exec(rest); if (m) { N.fps = +m[1]; N.ms = +m[2]; N.mem = +m[3]; } const u = /utex=(\d+)/.exec(rest); if (u) N.utex = +u[1]; const cm = /cams=(\S+)/.exec(rest); N.camStat = cm ? cm[1] : '-';
       // dekoder KLMCAM masih menghasilkan frame? (jumlah frame per id dari statistik mesin)
@@ -618,6 +624,7 @@
     else if ((t === 'tdown' || t === 'tmove' || t === 'tup') && KM.tele) { const a = rest.split(' '); if (a[0] === 'pgm') { if (t === 'tup') KM.tele.up(); else KM.tele[t === 'tdown' ? 'down' : 'move'](+a[1], +a[2]); } } // Telestrator di monitor Program native
     else if (t === 'ostarted' || t === 'oerr' || t === 'ostopped') oEv(t, rest);
     else if (t === 'obr') { const a = rest.split(' '), x = outs.get(a[0]); if (x) { if (+a[1]) x.vk = +a[1]; const f = x.brWait; x.brWait = null; if (f) f(a[2] === '1'); } }
+    else if (t === 'vend') { const a = rest.split(' '), m = media.get(a[0]); if (m) m.endPts = +a[1] || 0; }
     else if (t === 'vok' || t === 'srcok') {
       const a = rest.split(' '), m = media.get(a[0]);
       if (m) { m.ok = true; m.w = +a[1]; m.h = +a[2]; m.dur = +a[3] || 0; m.err = ''; if (m.onok) m.onok(); }
@@ -661,6 +668,7 @@
   // ---------- file video, gambar, daftar putar, GIF, SVG, sumber internet, stream masuk (Fase 5–6) ----------
   // dibuka di mesin native sejak awal (siap saat dipotong ke Program); audio sumber bisa ikut didekode native
   const MEDIA_TYPES = new Set(['image', 'video', 'urlvideo', 'list', 'stream']);
+  const SYNC_TYPES = new Set([...MEDIA_TYPES, 'audiofile']); // + File Audio (Tahap 2): suara didekode mesin, tanpa gambar
   const media = new Map(); // id mesin → { kind, src, owner, ok, err, vt, aud }
   N.media = media;
   if (KM.settings.nativeAudio == null) KM.settings.nativeAudio = true;
@@ -690,6 +698,7 @@
     const o = inp.opts || {}, rt = inp.rt;
     if (inp.type === 'image') { const e = imageEntry(o.url, rt.el); return e ? [Object.assign(e, { id: nid(inp) })] : []; }
     if (inp.type === 'video' || inp.type === 'urlvideo') { const e = videoEntry(o.url); return e ? [Object.assign(e, { id: nid(inp), vEl: rt.el, aud: true })] : []; }
+    if (inp.type === 'audiofile') { const e = videoEntry(o.url); return e ? [{ id: nid(inp), kind: 'audio', src: e.src, vEl: rt.el, aud: true }] : []; }
     if (inp.type === 'stream') { if (rt.status !== 'live') return []; return [{ id: nid(inp), kind: 'live', src: location.origin + '/hub/in/data/' + inp.id, aud: true }]; }
     if (inp.type === 'list') { // item sekarang + item berikutnya (disiapkan lebih dulu agar pergantian mulus)
       const items = o.items || []; if (!items.length || rt.idx < 0) return [];
@@ -760,7 +769,7 @@
     const want = new Map(), now = performance.now();
     curId.clear();
     for (const inp of KM.state.inputs) {
-      if (MEDIA_TYPES.has(inp.type)) {
+      if (SYNC_TYPES.has(inp.type)) {
         const es = entriesOf(inp);
         if (es.length) curId.set(inp.id, es[0].id);
         for (const e of es) { e.owner = inp.id; e.cur = e === es[0]; want.set(e.id, e); }
@@ -819,7 +828,7 @@
   N.mediaAudOn = (inp) => { if (!el() || !running || !ready || !audioWanted()) return false; const id = curId.get(inp.id), m = id && media.get(id); return !!(m && m.aud && !m.noAudio); };
   // mesin sedang menyala / menyala ulang (≤25 dtk): suara media AKAN dari mesin → elemen jangan ditangkap AudioContext dulu
   // (elemen yang sudah ditangkap tidak bisa dilepas lagi dan ikut beku bila AudioContext tertahan)
-  N.mediaAudSoon = (inp) => !!(inp && el() && running && !ready && audioWanted() && MEDIA_TYPES.has(inp.type) && performance.now() - (N.downAt || 0) < 25000);
+  N.mediaAudSoon = (inp) => !!(inp && el() && running && !ready && audioWanted() && SYNC_TYPES.has(inp.type) && performance.now() - (N.downAt || 0) < 25000);
   // ---- Tahap 2: file video / URL / daftar putar / aliran masuk hanya didekode mesin (lihat nmedia.js) ----
   const engUp = () => el() && running && (ready || performance.now() - (N.downAt || 0) < 25000);
   /** pemutar maya boleh memakai mesin untuk alamat ini? (file lokal / http; mesin siap atau sedang menyala ulang) */
@@ -827,6 +836,17 @@
   /** aliran masuk (RTMP/SRT/RTSP/NDI) cukup dibuka mesin? (galat mesin → peramban membuka lewat MSE) */
   N.engStream = (inp) => { if (!engUp()) return false; const m = media.get(nid(inp)); return !(m && m.err && !m.ok); };
   /** frame terakhir media ini dari mesin (tekstur bersama) untuk digambar tampilan — ekspor dinyalakan hanya selama diminta */
+  /** Tahap 2: layar penuh / jendela cukup ditangkap mesin (DXGI / WGC) — peramban tidak ikut menangkap */
+  if (window.klm && window.klm.send) setInterval(() => { try { window.klm.send('nengine:hb'); } catch (e) {} }, 1500); // detak jantung tampilan (Tahap 3)
+  N.specOf = (inp) => { try { return spec(inp); } catch (e) { return null; } }; // diagnosa / uji
+  N.engScreen = (inp) => {
+    const o = inp.opts || {}; if (!engUp() || o.sysAudio || !/^(screen|window):/.test(o.sourceId || '')) return false;
+    if (/^screen:/.test(o.sourceId) && scr.get(o.sourceId) === false) return false; // layar tidak dikenali mesin
+    const m = /^window:/.test(o.sourceId) && media.get(nid(inp)); if (m && m.err && !m.ok) return false; // jendela ditolak WGC
+    return true;
+  };
+  /** suara PC (klm-procaudio) input ini langsung ke mixer mesin? */
+  N.engPcAudio = (inp) => !!(N.mixOn() && inp.opts && inp.opts.pcAudio && /^[a-f0-9]{8,32}$/.test(inp.opts.audioToken || ''));
   N.mediaFrame = (inp) => {
     const id = curId.get(inp.id), m = id && media.get(id); if (!m) return null;
     m.wantAt = performance.now();
@@ -873,7 +893,9 @@
   let mixSent = false, mixAt = 0, mixBus = 0;
   const aSent = new Map(); // id → string aset terakhir
   // rak efek Master (EQ/kompresor/VST di KLM) aktif → Master tetap dicampur KLM seperti dulu (mesin menerima hasil akhirnya)
-  N.mixOn = () => el() && running && ready && KM.settings.nativeMix !== false && KM.settings.nativeAudio !== false && !(KM.settings.masterFx || []).some((x) => x.on !== false);
+  // rak efek Master berisi efek bawaan → dijalankan mesin; hanya plugin .js / VST di Master yang membuat campuran kembali ke tampilan
+  N.masterFxNative = () => !(KM.settings.masterFx || []).some((x) => x.on !== false) || !!(KM.afx && KM.afx.nativeOk && KM.afx.nativeOk(KM.settings.masterFx));
+  N.mixOn = () => el() && running && ready && KM.settings.nativeMix !== false && KM.settings.nativeAudio !== false && N.masterFxNative();
   function mixLvl(rest) {
     mixAt = performance.now();
     const [srcs, buses] = rest.split('|');
@@ -885,12 +907,17 @@
   /** id sumber audio mesin untuk input ini (bila suaranya memang dari mesin), atau '' */
   N.audioIdOf = function (inp) {
     if (!N.mixOn() || !inp) return '';
-    if (MEDIA_TYPES.has(inp.type)) { const id = curId.get(inp.id), m = id && media.get(id); return m && m.aud && !m.noAudio ? id : ''; }
+    if (SYNC_TYPES.has(inp.type)) { const id = curId.get(inp.id), m = id && media.get(id); return m && m.aud && !m.noAudio ? id : ''; }
+    if (inp.type === 'screen' && N.engPcAudio(inp) && inp.rt.pcEng) return 'P' + inp.opts.audioToken.slice(0, 16);
     if (inp.type === 'camera') { const c = inp.rt.ncam && cams.get(inp.rt.ncam); return c && c.audOn ? c.id : ''; }
     if (inp.type === 'audio') { const id = 'A' + nid(inp).slice(1), x = ains.get(id); return x && x.ok ? id : ''; }
     if ((inp.type === 'klmcam' || inp.type === 'call') && inp.rt.host && inp.rt.nAudio && KM.link) return KM.link.hostAudId(inp); // N6: suara HP sudah dikirim proses kamera ke mesin
     return '';
   };
+  /** rak efek di mesin: id sumber atau '_master' */
+  N.afx = function (id, spec) { const k = 'fx:' + id; if (!N.mixOn() || aSent.get(k) === spec) return; aSent.set(k, spec); cmd('afx ' + id + ' ' + (spec === '-' ? '-' : KM.afx.hex(spec))); };
+  N.cmdRaw = (l) => { if (running && ready) cmd(l); };
+  N.fxGr = new Map();
   N.aset = function (id, kv) { if (!N.mixOn() || aSent.get(id) === kv) return; aSent.set(id, kv); cmd('aset ' + id + ' ' + kv); };
   N.abus = function (n, kv) { const k = '#' + n; if (!N.mixOn() || aSent.get(k) === kv) return; aSent.set(k, kv); cmd('abus ' + n + ' ' + kv); };
   N.aout = function (n, label) { const k = 'o' + n, v = label ? hexStr(label) : '-'; if (!N.mixOn() || aSent.get(k) === v) return; aSent.set(k, v); aoutSt.set(n, { label: label || '', ok: false, err: '' }); cmd('aout ' + n + ' ' + v); };
@@ -918,6 +945,9 @@
   /** jumlah sumber mesin → KLM (sumber "_nat") untuk mix-minus tamu KLM Call */
   N.amm = function (on) { on = !!on && N.mixOn(); if (on === ammSent) return; ammSent = on; cmd('amm ' + (on ? 1 : 0)); };
   /** sumber mesin ini suaranya juga ada di KLM (mic yang KLM buka sendiri, HP di proses kamera) — tidak ikut "_nat" */
+  let mm2 = new Set();
+  /** mix-minus per tamu Call (proses kamera) dari mesin */
+  N.amm2 = function (ids) { if (!N.mixOn()) return; for (const id of ids) if (!mm2.has(id)) cmd('amm2 ' + id + ' 1'); for (const id of mm2) if (!ids.has(id)) cmd('amm2 ' + id + ' 0'); mm2 = new Set(ids); };
   N.klmHasAud = (id) => !!id && (ains.has(id) || id[0] === 'H');
   /** mic / audio device ditangkap mesin (label perangkat Chromium) */
   N.ainSync = function (inp, label) {
@@ -992,7 +1022,7 @@
     }
     for (const [id, x] of ains) if (!seen.has(x.owner)) { ains.delete(id); cmd('ain ' + id + ' -'); }
   }
-  N.mixReset = () => { mixSent = false; ammSent = false; aSent.clear(); aoutSt.clear(); for (const x of ains.values()) x.label = ''; };
+  N.mixReset = () => { mixSent = false; ammSent = false; mm2 = new Set(); aSent.clear(); if (KM.afx && KM.afx.irReset) KM.afx.irReset(); if (KM.vst && KM.vst.nativeReset) KM.vst.nativeReset(); aoutSt.clear(); for (const x of ains.values()) x.label = ''; };
 
   // ---------- output native (Fase 4b): rekam & streaming dikodekan mesin native dari Program native ----------
   const outs = new Map(); // oid → { kind, enc, hw, wait, stopWait, err, frames }

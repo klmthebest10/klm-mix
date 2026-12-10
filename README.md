@@ -143,6 +143,15 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.11 — Tahap 1 & 2 dituntaskan, Tahap 3: pemulihan dipegang proses inti
+Versi uji (beta, PC):
+- **Rak efek audio (per input & Master) sekarang dijalankan mesin native.** Ke-19 efek bawaan (EQ 5-band, Filter, Penghilang Dengung, Kompresor, Limiter, Noise Gate, Peredam Bising, De-esser, AGC, Reverb termasuk file impulse response, Delay, Chorus, Flanger, Tremolo, Saturasi, Pitch Shift, Stereo Width, Gain) ditulis ulang di C++. Hasilnya diuji setara dengan versi lama. Mengaktifkan FX Master tidak lagi memindahkan seluruh campuran ke tampilan.
+- **Plugin VST3/VST2 di rak yang dicampur mesin sekarang dijalankan mesin langsung.** Editor, parameter, state, dan muat ulang tetap sama. Kalau plugin crash, suara asli tetap diteruskan.
+- **Mix-minus tamu KLM Call dihitung mesin** dan dikirim langsung ke proses kamera.
+- **File Audio (MP3/WAV/…) didekode mesin.** Tangkap Layar/Jendela hanya ditangkap mesin, dan suara PC (tanpa suara KLM) langsung masuk mixer mesin.
+- **Pemulihan otomatis kini juga dipegang proses inti aplikasi.** Kalau mesin berhenti saat tampilan sedang crash atau dimuat ulang, rekaman dilanjutkan ke file baru dan live disambung lagi ke tujuan yang sama. Tampilan yang kembali langsung mengambil alih.
+- Yang tetap di tampilan: plugin audio format .js buatan sendiri (berbasis JavaScript) dan rekaman audio sistem lama ("ikut suara KLM").
+
 ### Baru di v1.22.0-beta.10 — Tahap 2 (bagian 1): file video & stream masuk hanya didekode mesin
 Versi uji (beta, PC):
 - **File video, Video dari URL, Daftar Putar, dan Stream Masuk (RTMP/SRT/RTSP/NDI) sekarang hanya didekode mesin native.** Dulu file yang sama didekode dua kali: oleh mesin dan oleh tampilan KLM. Sekarang tampilan hanya memegang jam putar (play, jeda, lompat, loop, kecepatan, mark in/out). Beban CPU/GPU berkurang, terutama dengan banyak video.

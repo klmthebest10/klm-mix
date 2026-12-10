@@ -359,9 +359,12 @@
     if (on) for (const inp of KM.state.inputs) if (!A.strips.has(inp.id) && N.audioIdOf(inp)) { try { A.attach(inp); } catch (e) {} } // sumber mesin tanpa strip (PCM tidak lagi ke KLM)
     for (const st of A.strips.values()) {
       const inp = st.inp, a = inp.audio;
-      const fx = (a.fx || []).some((x) => x.on !== false); // rak efek/VST hanya ada di KLM → strip tetap diproses KLM
+      // rak efek: efek bawaan dijalankan mesin; hanya plugin .js eksternal / VST yang membuat strip diproses tampilan
+      const fx = (a.fx || []).some((x) => x.on !== false) && !(KM.afx && KM.afx.nativeOk(a.fx));
       const eid = on ? N.audioIdOf(inp) : '', id = fx ? '' : eid;
       if (id !== st.nat) { if (st.nat && on) N.aset(st.nat, 's=0,r=1'); st.nat = id; A.apply(inp); }
+      if (st.rack && st.rack.setNative) st.rack.setNative(!!id, id);
+      if (id) N.afx(id, KM.afx ? KM.afx.spec(a.fx) : '-');
       if (!id) { if (eid) N.aset(eid, 's=0,r=1'); if (a.solo) anySoloK = true; continue; } // ber-efek: PCM mesin diteruskan ke KLM (r=1) dan diproses di sini
       const trim = a.gain || 0, lin = A.volToGain(a.vol) * (st.liveVal == null ? 1 : st.liveVal) * (st.duckVal == null ? 1 : st.duckVal);
       const eq = a.eq && a.eq.on ? a.eq : null, cp = a.comp && a.comp.on ? a.comp : null, gt = a.gate && a.gate.on ? a.gate : null;
@@ -372,7 +375,9 @@
         'gt=' + (gt ? r1(gt.thr - trim) : -100), 'ct=' + (cp ? r1(cp.thr - trim) : 0), 'cr=' + (cp ? cp.ratio : 1), 'ca=5,cl=150',
         'rv=' + Math.round(KM.clamp(a.rv || 0, 0, 1) * 100) / 100].join(','));
     }
+    if (A.masterRack && A.masterRack.setNative) A.masterRack.setNative(on, '_master');
     if (!on) return;
+    N.afx('_master', KM.afx ? KM.afx.spec(KM.settings.masterFx) : '-');
     const LD = KM.loud, ceil = LD && LD.ceiling ? LD.ceiling() : -1;
     [A.master, A.busA, A.busB].forEach((b, n) => N.abus(n, 'g=' + (b.vol > 0 ? r1(20 * Math.log10(A.volToGain(b.vol))) : -100) + ',m=' + (b.muted ? 1 : 0) +
       (n === 0 ? ',lim=' + (KM.settings.masterLimiter !== false ? 1 : 0) + ',lc=' + r1(ceil) + ',lr=' + Math.round(+KM.settings.limRelease || 150) : '')));
@@ -383,6 +388,9 @@
     const bd = KM.settings.busDevice || {};
     ['A', 'B'].forEach((b, k) => { const l = bd[b] && A.busOn(b) ? outLabel(bd[b]) : null; if (l !== '') N.aout(k + 1, l || ''); });
     N.amm(KM.state.inputs.some((i) => i.rt.mm)); // mix-minus tamu Call butuh jumlah sumber mesin
+    // tamu KLM Call di proses kamera: mix-minus dihitung mesin & dikirim langsung ke proses kamera
+    const mmIds = new Set(); for (const i of KM.state.inputs) if (i.type === 'call' && i.rt.host) { const id = N.audioIdOf(i); if (id) mmIds.add(id); }
+    if (N.amm2) N.amm2(mmIds);
   }
   // mix-minus: jumlah sumber mesin (tanpa salinan di KLM) → bus mix-minus KLM
   A.natFeed = function (pcm) {

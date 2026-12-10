@@ -91,6 +91,13 @@
     let rate = 48000;
     const connect = () => {
       if (rt.gone || rt.pcStop) return;
+      // Tahap 2: mixer mesin aktif → PCM langsung ke mesin (proses utama), tampilan tidak menerima suara ini
+      const N = KM.nengine;
+      if (N && N.engPcAudio && N.engPcAudio(inp)) {
+        if (!rt.pcEng) { rt.pcEng = true; window.klm.invoke('procaudio:engine', { token: o.audioToken, on: true }).catch(() => {}); KM.audio && KM.audio.attach(inp); KM.changed('audio'); }
+        setTimeout(connect, 1000); return;
+      }
+      if (rt.pcEng) { rt.pcEng = false; window.klm.invoke('procaudio:engine', { token: o.audioToken, on: false }).catch(() => {}); }
       const ws = rt.aws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/mirror-feed?t=' + o.audioToken + '&n=' + encodeURIComponent(inp.title || ''));
       ws.binaryType = 'arraybuffer';
       ws.onmessage = (e) => {
@@ -105,6 +112,7 @@
   };
   MR.pcAudioStop = function (inp) {
     const rt = inp.rt; rt.pcStop = true;
+    if (rt.pcEng && inp.opts.audioToken) { rt.pcEng = false; window.klm.invoke('procaudio:engine', { token: inp.opts.audioToken, on: false }).catch(() => {}); }
     try { rt.aws && rt.aws.close(); } catch (e) {}
     if (rt.pcmNode) { try { rt.pcmNode.port.close(); rt.pcmNode.disconnect(); } catch (e) {} rt.pcmNode = null; rt.pcmWait = false; }
     if (inp.opts.audioToken && window.klm && window.klm.invoke) window.klm.invoke('procaudio:stop', { token: inp.opts.audioToken }).catch(() => {});
