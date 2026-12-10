@@ -8,12 +8,17 @@
 // Perintah:
 //   amix <0|1>                       mixer native jadi sumber audio output native
 //   aset <id> <k=v,...>              parameter sumber (lihat amix::Mixer::setSrc)
-//   abus <0..7> <k=v,...>            parameter bus (0 = Master, 1..7 = A..G): g m lim
+//   abus <0..7> <k=v,...>            parameter bus (0 = Master, 1..7 = A..G): g m lim; Master juga lc (plafon dBTP) lr (release ms)
+//   amm <0|1>                        kirim jumlah sumber mesin ke KLM (sumber "_nat" lewat fd 4) untuk mix-minus tamu KLM Call
+//   aloudreset                       ulang meter loudness Integrated / True Peak maks.
 //   aout <0..8> <namaHex|->          putar bus ke perangkat keluaran (8 = monitor: Master / sumber solo; nama perangkat / "default"; - = berhenti)
 //   ain <id> <labelHex|->            tangkap perangkat audio (mic / line in) sebagai sumber mixer
 //   apcm <id> <rate> <ch> <n>        + n byte PCM s16le (sumber dari KLM)
 //   adel <id>                        hapus sumber
 // Keluaran: alvl <id>=<pkL>,<pkR> ... |0=..|1=..   (puncak dB×10, 20×/dtk)  •  aerr <id> <pesan>  •  aok <id> <info>
+//           aloud <M> <S> <I> <TP> <TPmaks> <durasi dtk×10> <GR limiter>   (dB×10, −999 = sunyi; 10×/dtk, Master)
+// Tahap 1 (mixer native penuh): selama amix 1, PCM sumber mesin TIDAK lagi dikirim ke tampilan KLM — meter, monitor, loudness,
+// reverb & solo dikerjakan di sini. Hanya sumber ber-efek/VST (r=1) atau yang diminta (k=1) yang tetap diteruskan.
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <ksmedia.h>
@@ -25,7 +30,14 @@ static amix::Mixer g_amix;
 static std::atomic<bool> g_amixOn{ false }, g_amixRun{ false };
 static std::atomic<unsigned long long> g_amixBlocks{ 0 };
 static std::atomic<int> g_amixBus{ 0 }; // bus yang dikirim ke output native (0 = Master, 1..7 = A..G)
-static bool amixLocal(const std::string& id) { auto s = g_amix.get(id, false); if (!s) return false; std::lock_guard<std::mutex> l(s->mx); return s->local; }
+static std::atomic<bool> g_amm{ false }, g_loudReset{ false };
+static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames);
+// PCM sumber mesin perlu dikirim ke tampilan KLM? (mixer native mati = selalu, kecuali mic yang KLM buka sendiri)
+static bool amixToKlm(const std::string& id) {
+  auto s = g_amix.get(id, false); if (!s) return !g_amixOn;
+  std::lock_guard<std::mutex> l(s->mx); if (s->local) return false;
+  return !g_amixOn || s->remote || s->toKlm;
+}
 static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!g_amixRun) return;
   { auto s0 = g_amix.get(id, false); if (s0) { std::lock_guard<std::mutex> l(s0->mx); if (s0->remote) return; } }
@@ -94,7 +106,15 @@ static void amixThread() {
     const unsigned long long due = (unsigned long long)((nowMs() - t0) / 10.0);
     if (due > done + 50) done = due - 1; // tertinggal jauh (mesin tersendat) → jangan mengejar beruntun
     while (done < due) {
+      if (g_loudReset.exchange(false)) g_amix.loud.reset();
       g_amix.block(); done++; g_amixBlocks++;
+      if (g_amm) { int16_t nb[amix::BLK * 2]; for (int i = 0; i < amix::BLK * 2; i++) nb[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, g_amix.nat[i])) * 32767.f); pcmSend("_nat", amix::RATE, 2, nb, amix::BLK); }
+      if (g_amix.loud.fresh) {
+        g_amix.loud.fresh = false; auto& L = g_amix.loud;
+        auto d = [](float v) { return std::isfinite(v) && v > -99.f ? (int)std::lround(v * 10) : -999; };
+        const float gr = g_amix.mlim.grMin < 0.9999f ? amix::linDb(g_amix.mlim.grMin) : 0.f; g_amix.mlim.grMin = 1;
+        emit("aloud %d %d %d %d %d %d %d", d(L.M), d(L.S), d(L.I), d(L.TP), d(L.TPmax), (int)std::lround(L.dur * 10), (int)std::lround(gr * 10));
+      }
       if (g_amixOn) { // Master → output native (dijalankan di utas utama bersama perintah lain)
         int16_t* p = (int16_t*)s16.data();
         for (int i = 0; i < amix::BLK * 2; i++) p[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, g_amix.out[g_amixBus][i])) * 32767.f);
@@ -145,7 +165,9 @@ static bool amixCommand(const std::string& c, std::istringstream& is, const std:
   if (c == "amixi") { std::string id; is >> id; oAudio(data, id); return true; }
   if (c == "amix") { int on = 0, b = 0; is >> on; if (!(is >> b)) b = 0; g_amixBus = std::max(0, std::min(amix::NBUS - 1, b)); g_amixOn = on != 0; if (on) amixStart(); emit("amix %d %d", on ? 1 : 0, (int)g_amixBus); return true; }
   if (c == "aset") { std::string id, kv; is >> id >> kv; if (id.empty() || id.size() > 64) return true; auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); amix::Mixer::setSrc(*s, kv); return true; }
-  if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b >= 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
+  if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b == 0) g_amix.setMaster(kv); else if (b > 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
+  if (c == "amm") { int on = 0; is >> on; g_amm = on != 0; if (on) amixStart(); return true; }
+  if (c == "aloudreset") { g_loudReset = true; return true; }
   if (c == "aout") { int b = -1; std::string h; is >> b >> h; if (b >= 0 && b <= amix::NBUS) { amixStart(); aoutSet(b, widen(unhex(h))); } return true; }
   if (c == "ain") { std::string id, h; is >> id >> h; if (!id.empty() && id.size() <= 64) ainSet(id, unhex(h)); return true; }
   if (c == "adel") { std::string id; is >> id; g_amix.del(id); return true; }

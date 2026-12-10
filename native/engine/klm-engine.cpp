@@ -443,14 +443,14 @@ static std::mutex g_fd4Mx;
 static std::atomic<unsigned long long> g_pcmBytes{ 0 };
 static std::vector<uint8_t> g_testPcm; static bool g_testPcmCapture = false; // uji mandiri: tangkap bingkai di memori
 static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames); // klm-audio.inl
+static bool amixToKlm(const std::string& id); // klm-audio.inl
 static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames);
-static bool amixLocal(const std::string& id);
 // PCM sumber mesin: dicampur mixer native (rekam/live mesin tetap bersuara walau tampilan macet) DAN tetap dikirim ke KLM
 // (panel audio, monitor, meter LUFS, mix-minus, jalur rekam lama tetap lengkap seperti dulu)
 static void pcmOut(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!frames || id.size() > 255) return;
   amixFeed(id, rate, ch, pcm, frames);
-  if (!amixLocal(id)) pcmSend(id, rate, ch, pcm, frames);
+  if (amixToKlm(id)) pcmSend(id, rate, ch, pcm, frames); // mixer native aktif: hanya sumber ber-efek (r=1) / diminta (k=1) yang ke KLM
 }
 static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!frames || id.size() > 255) return;
@@ -3461,6 +3461,28 @@ static int selftest(bool warp) {
         while (nowMs() < end) { amixFeed("tA", 48000, 2, sn.data(), 480); Sleep(10); }
         { const float r = g_amix.bus[0].pk[0]; emit("  %s sumber remote tidak dicampur ganda: Master %.3f", r < 0.05f ? "OK " : "GAGAL", r); if (r >= 0.05f) ok = 0; }
         { std::lock_guard<std::mutex> l(g_qMx); g_q.clear(); }
+        // Tahap 1 mixer native penuh: PCM sumber mesin tidak lagi ke tampilan KLM (kecuali r=1 / k=1), loudness & mix-minus dari mesin
+        {
+          const bool toR = amixToKlm("tA"); command("aset tA r=0,hp=0,g=-6"); const bool toN = amixToKlm("tA"); command("aset tA k=1"); const bool toK = amixToKlm("tA"); command("aset tA k=0");
+          { std::lock_guard<std::mutex> l(g_fd4Mx); g_testPcmCapture = true; g_testPcm.clear(); }
+          command("amm 1"); command("aloudreset"); command("abus 0 g=0,m=0,lim=1,lc=-1,lr=150");
+          end = nowMs() + 1600;
+          while (nowMs() < end) { for (int i = 0; i < 480; i++) { int16_t v = (int16_t)(16383 * std::sin(ph)); ph += 2 * 3.14159265358979 * 1000 / 48000; sn[i * 2] = sn[i * 2 + 1] = v; } pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
+          command("amm 0");
+          size_t nNat = 0, nA = 0;
+          { std::lock_guard<std::mutex> l(g_fd4Mx); g_testPcmCapture = false;
+            for (size_t k = 0; k + 5 < g_testPcm.size();) { uint32_t body; memcpy(&body, &g_testPcm[k], 4); const uint8_t il = g_testPcm[k + 4]; const std::string id((const char*)&g_testPcm[k + 5], il);
+              if (id == "_nat") nNat++; else if (id == "tA") nA++; k += 4 + body; } g_testPcm.clear(); }
+          const float lm = g_amix.loud.M;
+          const bool t1 = toR && !toN && toK, t2 = nNat > 50 && nA == 0, t3 = std::fabs(lm + 12.f) < 1.5f;
+          emit("  %s PCM ke tampilan KLM hanya untuk sumber ber-efek (r=1 %d, biasa %d, k=1 %d)", t1 ? "OK " : "GAGAL", toR, toN, toK); if (!t1) ok = 0;
+          emit("  %s mix-minus dari mesin: %zu blok _nat, %zu blok sumber ke KLM (harap 0)", t2 ? "OK " : "GAGAL", nNat, nA); if (!t2) ok = 0;
+          emit("  %s loudness Master native: %.1f LUFS (harap ±−12)", t3 ? "OK " : "GAGAL", lm); if (!t3) ok = 0;
+          command("aset tA rv=0.5,s=0"); end = nowMs() + 400;
+          while (nowMs() < end) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
+          const float rvp = g_amix.bus[0].pk[0]; command("aset tA rv=0");
+          emit("  %s reverb native: Master %.3f dari kirim reverb saja", rvp > 0.02f ? "OK " : "GAGAL", rvp); if (!(rvp > 0.02f)) ok = 0;
+        }
         command("amix 0"); command("adel tA"); command("adel tB");
       }
       // ---- KLM Native N3: Video Delay — merah, lalu biru; keluaran tertunda ±600 ms

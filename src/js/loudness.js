@@ -127,20 +127,22 @@ registerProcessor('klm-lufs', Lufs);
       const lim = new AudioWorkletNode(ctx, 'klm-tplimit', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
       lim.parameters.get('ceiling').value = LD.ceiling();
       lim.parameters.get('release').value = (+KM.settings.limRelease || 150) / 1000;
-      lim.port.onmessage = (e) => { const g = e.data; LD.gr = g < 0.9999 ? 20 * Math.log10(g) : 0; };
+      lim.port.onmessage = (e) => { if (natLoud()) return; const g = e.data; LD.gr = g < 0.9999 ? 20 * Math.log10(g) : 0; };
       const L = A.limiter;
       if (L && L.src && L.comp) { L.src.connect(lim); lim.connect(L.wet); try { L.src.disconnect(L.comp); } catch (e) {} try { L.comp.disconnect(); } catch (e) {} L.tp = lim; }
       LD.lim = lim;
     } catch (e) { console.warn('[KLM] limiter true-peak', e); }
     try {
       const met = new AudioWorkletNode(ctx, 'klm-lufs', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
-      met.port.onmessage = (e) => { const d = e.data; Object.assign(LD, d); LD.hist.push(d.s); if (LD.hist.length > 600) LD.hist.shift(); };
+      met.port.onmessage = (e) => { if (natLoud()) return; const d = e.data; Object.assign(LD, d); LD.src = 'klm'; LD.hist.push(d.s); if (LD.hist.length > 600) LD.hist.shift(); };
       A.master.mute.connect(met); // = yang dikirim ke rekaman/streaming
       LD.met = met; LD.ok = true;
     } catch (e) { console.warn('[KLM] meter LUFS', e); }
     KM.changed('audio');
   };
-  LD.reset = () => { if (LD.met) LD.met.port.postMessage('reset'); LD.i = -Infinity; LD.tpMax = -Infinity; LD.dur = 0; };
+  // mixer native aktif: Master dicampur & diukur mesin (event aloud di nengine.js) — meter di tampilan hanya cadangan
+  function natLoud() { const N = KM.nengine; return !!(N && N.mixOn && N.mixOn() && N.loudFresh && N.loudFresh()); }
+  LD.reset = () => { if (LD.met) LD.met.port.postMessage('reset'); if (KM.nengine && KM.nengine.loudReset) KM.nengine.loudReset(); LD.i = -Infinity; LD.tpMax = -Infinity; LD.dur = 0; };
   LD.setCeiling = (db) => { KM.settings.limCeiling = KM.clamp(+db, -6, 0); KM.saveSettings(); if (LD.lim) LD.lim.parameters.get('ceiling').setTargetAtTime(KM.settings.limCeiling, KM.audio.ctx.currentTime, 0.05); };
   LD.fmt = (v) => (isFinite(v) && v > -70 ? v.toFixed(1) : '—');
 })(window.KM);

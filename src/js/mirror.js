@@ -60,12 +60,17 @@
       return true; } }
   registerProcessor('klm-pcm', KlmPcm);`;
   let pcmMod = null;
-  async function pcmNode(inp, rate) {
+  /** pemutar PCM s16 stereo (AudioWorklet) tanpa strip — dipakai juga untuk mix-minus dari mesin */
+  async function pcmMake(rate) {
     const A = KM.audio; A.init(); const ctx = A.ctx;
     if (!pcmMod) pcmMod = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET], { type: 'text/javascript' })));
     await pcmMod;
-    const node = new AudioWorkletNode(ctx, 'klm-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { rate: rate || 44100, target: 0.08 } });
-    inp.rt.pcmNode = node; A.attach(inp, true); KM.changed('audio');
+    return new AudioWorkletNode(ctx, 'klm-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { rate: rate || 44100, target: 0.08 } });
+  }
+  KM.pcmMake = pcmMake;
+  async function pcmNode(inp, rate) {
+    const node = await pcmMake(rate);
+    inp.rt.pcmNode = node; KM.audio.attach(inp, true); KM.changed('audio');
     return node;
   }
 
