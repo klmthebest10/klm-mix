@@ -927,6 +927,9 @@
   /** jumlah sumber mesin → KLM (sumber "_nat") untuk mix-minus tamu KLM Call */
   N.amm = function (on) { on = !!on && N.mixOn(); if (on === ammSent) return; ammSent = on; cmd('amm ' + (on ? 1 : 0)); };
   /** sumber mesin ini suaranya juga ada di KLM (mic yang KLM buka sendiri, HP di proses kamera) — tidak ikut "_nat" */
+  let mm2 = new Set();
+  /** mix-minus per tamu Call (proses kamera) dari mesin */
+  N.amm2 = function (ids) { if (!N.mixOn()) return; for (const id of ids) if (!mm2.has(id)) cmd('amm2 ' + id + ' 1'); for (const id of mm2) if (!ids.has(id)) cmd('amm2 ' + id + ' 0'); mm2 = new Set(ids); };
   N.klmHasAud = (id) => !!id && (ains.has(id) || id[0] === 'H');
   /** mic / audio device ditangkap mesin (label perangkat Chromium) */
   N.ainSync = function (inp, label) {
@@ -1001,7 +1004,7 @@
     }
     for (const [id, x] of ains) if (!seen.has(x.owner)) { ains.delete(id); cmd('ain ' + id + ' -'); }
   }
-  N.mixReset = () => { mixSent = false; ammSent = false; aSent.clear(); if (KM.afx && KM.afx.irReset) KM.afx.irReset(); if (KM.vst && KM.vst.nativeReset) KM.vst.nativeReset(); aoutSt.clear(); for (const x of ains.values()) x.label = ''; };
+  N.mixReset = () => { mixSent = false; ammSent = false; mm2 = new Set(); aSent.clear(); if (KM.afx && KM.afx.irReset) KM.afx.irReset(); if (KM.vst && KM.vst.nativeReset) KM.vst.nativeReset(); aoutSt.clear(); for (const x of ains.values()) x.label = ''; };
 
   // ---------- output native (Fase 4b): rekam & streaming dikodekan mesin native dari Program native ----------
   const outs = new Map(); // oid → { kind, enc, hw, wait, stopWait, err, frames }

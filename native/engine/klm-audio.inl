@@ -9,6 +9,7 @@
 //   amix <0|1>                       mixer native jadi sumber audio output native
 //   aset <id> <k=v,...>              parameter sumber (lihat amix::Mixer::setSrc)
 //   abus <0..7> <k=v,...>            parameter bus (0 = Master, 1..7 = A..G): g m lim; Master juga lc (plafon dBTP) lr (release ms)
+//   amm2 <id> <0|1>                  mix-minus untuk tamu <id> (Master tanpa suaranya sendiri) → PCM "_mm<id>" lewat fd 4
 //   amm <0|1>                        kirim jumlah sumber mesin ke KLM (sumber "_nat" lewat fd 4) untuk mix-minus tamu KLM Call
 //   aloudreset                       ulang meter loudness Integrated / True Peak maks.
 //   afx <id|#0> <specHex>            rak efek input (id sumber) atau Master (#0); spec (hex UTF-8, "-" = kosong): slot
@@ -139,6 +140,8 @@ static void amixThread() {
     while (done < due) {
       if (g_loudReset.exchange(false)) g_amix.loud.reset();
       g_amix.block(); done++; g_amixBlocks++;
+      { std::map<std::string, std::vector<float>> mo; { std::lock_guard<std::mutex> l(g_amix.mmMx); mo = g_amix.mmOut; }
+        for (auto& kv : mo) { int16_t nb[amix::BLK * 2]; for (int i = 0; i < amix::BLK * 2; i++) nb[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, kv.second[i])) * 32767.f); pcmSend("_mm" + kv.first, amix::RATE, 2, nb, amix::BLK); } }
       if (g_amm) { int16_t nb[amix::BLK * 2]; for (int i = 0; i < amix::BLK * 2; i++) nb[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, g_amix.nat[i])) * 32767.f); pcmSend("_nat", amix::RATE, 2, nb, amix::BLK); }
       if (g_amix.loud.fresh) {
         g_amix.loud.fresh = false; auto& L = g_amix.loud;
@@ -198,6 +201,7 @@ static bool amixCommand(const std::string& c, std::istringstream& is, const std:
   if (c == "amix") { int on = 0, b = 0; is >> on; if (!(is >> b)) b = 0; g_amixBus = std::max(0, std::min(amix::NBUS - 1, b)); g_amixOn = on != 0; if (on) amixStart(); emit("amix %d %d", on ? 1 : 0, (int)g_amixBus); return true; }
   if (c == "aset") { std::string id, kv; is >> id >> kv; if (id.empty() || id.size() > 64) return true; auto s = g_amix.get(id, true); std::lock_guard<std::mutex> l(s->mx); amix::Mixer::setSrc(*s, kv); return true; }
   if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b == 0) g_amix.setMaster(kv); else if (b > 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
+  if (c == "amm2") { std::string id; int on = 0; is >> id >> on; if (!id.empty()) { amixStart(); std::lock_guard<std::mutex> l(g_amix.mmMx); auto& v = g_amix.mmIds; v.erase(std::remove(v.begin(), v.end(), id), v.end()); if (on) v.push_back(id); } return true; }
   if (c == "amm") { int on = 0; is >> on; g_amm = on != 0; if (on) amixStart(); return true; }
   if (c == "aloudreset") { g_loudReset = true; return true; }
   if (c == "afx") { std::string id, hx; is >> id >> hx; const std::string spec = unhex(hx); if (!id.empty()) { amixStart(); g_amix.setFx(id, spec.empty() ? "-" : spec); } return true; }

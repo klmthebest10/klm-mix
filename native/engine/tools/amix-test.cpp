@@ -73,6 +73,14 @@ int main() {
     for (int k = 0; k < 120; k++) { { std::lock_guard<std::mutex> l(s->mx); sine(*s, 500, 0.5f, 1, ph); } m.block(); if (k > 100) for (int i = 0; i < BLK * 2; i++) pk2 = std::max(pk2, std::fabs(m.out[0][i])); }
     chk(pk2 > 0 && pk2 < pk0 * 0.6f, "rak Master: gain −6 dB", linDb(pk2) - linDb(pk0));
   }
+  { // mix-minus per tamu (amm2): tamu tidak mendengar dirinya sendiri
+    Mixer m; double p1 = 0, p2 = 0; auto v = m.get("V1", true); v->sends = 1; auto g = m.get("Hg", true); g->sends = 1;
+    { std::lock_guard<std::mutex> l(m.mmMx); m.mmIds = { "Hg" }; }
+    float own = 0, oth = 0;
+    for (int k = 0; k < 40; k++) { { std::lock_guard<std::mutex> l(v->mx); sine(*v, 300, 0.1f, 1, p1); } { std::lock_guard<std::mutex> l(g->mx); sine(*g, 900, 0.3f, 1, p2); } m.block();
+      if (k > 10) { std::lock_guard<std::mutex> l(m.mmMx); auto& o = m.mmOut["Hg"]; for (int i = 0; i < BLK * 2; i++) oth = std::max(oth, std::fabs(o[i])); } }
+    (void)own; chk(std::fabs(linDb(oth) + 20) < 1.0, "mix-minus tamu: hanya suara lain (±−20 dB), suara tamu (−10 dB) tidak ikut", linDb(oth));
+  }
   printf("HASIL amix: %s\n", fails ? "GAGAL" : "OK");
   return fails ? 1 : 0;
 }

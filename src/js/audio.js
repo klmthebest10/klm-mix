@@ -388,6 +388,9 @@
     const bd = KM.settings.busDevice || {};
     ['A', 'B'].forEach((b, k) => { const l = bd[b] && A.busOn(b) ? outLabel(bd[b]) : null; if (l !== '') N.aout(k + 1, l || ''); });
     N.amm(KM.state.inputs.some((i) => i.rt.mm)); // mix-minus tamu Call butuh jumlah sumber mesin
+    // tamu KLM Call di proses kamera: mix-minus dihitung mesin & dikirim langsung ke proses kamera
+    const mmIds = new Set(); for (const i of KM.state.inputs) if (i.type === 'call' && i.rt.host) { const id = N.audioIdOf(i); if (id) mmIds.add(id); }
+    if (N.amm2) N.amm2(mmIds);
   }
   // mix-minus: jumlah sumber mesin (tanpa salinan di KLM) → bus mix-minus KLM
   A.natFeed = function (pcm) {

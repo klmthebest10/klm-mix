@@ -229,6 +229,9 @@ struct Mixer {
   float out[NBUS + 1][BLK * 2]; // [NBUS] = monitor (Master, atau jumlah sumber solo)
   float nat[BLK * 2];             // jumlah sumber yang suaranya TIDAK ada di KLM (bukan mic mesin, bukan HP proses kamera "H…",
                                   // bukan sumber KLM "_…", bukan sumber ber-efek) ke Master — untuk mix-minus tamu KLM Call
+  // mix-minus per tamu (amm2): jumlah semua sumber ke Master dikurangi suara tamu itu sendiri — dihitung di mesin,
+  // dikirim langsung ke proses kamera (tamu KLM Call tidak mendengar dirinya sendiri, tanpa lewat tampilan)
+  std::mutex mmMx; std::vector<std::string> mmIds; std::map<std::string, std::vector<float>> mmOut;
   fx::Rack mrack; // rak efek Master (sesudah fader Master, sebelum limiter — sama dengan KLM)
   TpLimiter mlim; Loud loud; Reverb rvb; float rvRet = 0.9f; int rvTail = 0;
   Mixer() { bus[0].lim = true; }
@@ -265,6 +268,8 @@ struct Mixer {
     std::vector<std::shared_ptr<Src>> list; { std::lock_guard<std::mutex> l(mx); for (auto& kv : srcs) list.push_back(kv.second); }
     bool solo = false; for (auto& s : list) { std::lock_guard<std::mutex> l(s->mx); solo = solo || s->solo; }
     float tmp[BLK * 2];
+    std::vector<std::string> mmWant; { std::lock_guard<std::mutex> l(mmMx); mmWant = mmIds; }
+    std::vector<float> mmAll(mmWant.empty() ? 0 : BLK * 2, 0.f); std::map<std::string, std::vector<float>> mmOwn;
     for (auto& s : list) {
       std::lock_guard<std::mutex> l(s->mx);
       const bool any = s->pull(tmp);
@@ -275,7 +280,13 @@ struct Mixer {
       if ((s->sends & 1u) && !s->id.empty() && s->id[0] != '_' && s->id[0] != 'H' && !s->local && !s->toKlm) for (int i = 0; i < BLK * 2; i++) nat[i] += tmp[i];
       if (s->rv > 0.0005f) { rvAny = true; for (int i = 0; i < BLK * 2; i++) rvIn[i] += tmp[i] * s->rv; }
       if (s->solo) for (int i = 0; i < BLK * 2; i++) solo2[i] += tmp[i]; // solo = hanya di monitor (seperti vMix), siaran tidak berubah
+      if (!mmWant.empty() && (s->sends & 1u)) { for (int i = 0; i < BLK * 2; i++) mmAll[i] += tmp[i]; if (std::find(mmWant.begin(), mmWant.end(), s->id) != mmWant.end()) mmOwn[s->id].assign(tmp, tmp + BLK * 2); }
     }
+    if (!mmWant.empty()) {
+      std::map<std::string, std::vector<float>> o2;
+      for (auto& id : mmWant) { std::vector<float> v = mmAll; auto it = mmOwn.find(id); if (it != mmOwn.end()) for (int i = 0; i < BLK * 2; i++) v[i] -= it->second[i]; o2[id] = std::move(v); }
+      std::lock_guard<std::mutex> l(mmMx); mmOut = std::move(o2);
+    } else { std::lock_guard<std::mutex> l(mmMx); mmOut.clear(); }
     rvb.run(rvIn, out[0], rvAny || rvTail > 0 ? rvRet : 0.f); rvTail = rvAny ? 400 : std::max(0, rvTail - 1); // ekor reverb ±4 dtk sesudah kiriman berhenti
     for (int b = 0; b < NBUS; b++) {
       Bus& B = bus[b]; float* o = out[b]; const float g = B.mute ? 0.f : B.gain; float m0 = 0, m1 = 0;
