@@ -143,6 +143,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.8 — Perbaikan input video beku
+Versi uji (beta, PC):
+- **Input video tidak beku lagi.** Di beta.6, video yang suaranya dikerjakan mesin native ikut "ditangkap" mixer audio tampilan KLM. Kalau mixer audio tampilan sedang tertahan (misalnya perangkat suara monitor bermasalah), video berhenti maju dan gambar beku. Sekarang video seperti ini tidak lagi bergantung pada mixer audio tampilan (tetap dibisukan, jadi suara juga tidak dobel). Strip audionya tetap tampil sejak awal.
+- **Pengaman tambahan:** kalau mixer audio tampilan tertahan, semua video tetap jalan (dibisukan sementara lalu didorong maju). Kalau perangkat suara monitor yang dipilih macet, KLM pindah ke perangkat bawaan Windows dan mencatatnya di Laporan Kesehatan.
+- Perbaikan kecil dari hasil pindai galat otomatis: galat saat menggambar input yang sedang dimuat ulang, prosesor audio (PCM HP/mesin, efek audio) yang bisa mati saat keluarannya terlepas, dan galat "Shared texture … not found" di konsol.
+
 ### Baru di v1.22.0-beta.6 — Perbaikan suara dobel
 Versi uji (beta, PC):
 - **Suara input video tidak lagi dobel.** Suara video sekarang dikerjakan mesin native, tapi elemen video di tampilan KLM kadang ikut berbunyi langsung ke speaker. Ini terjadi kalau suara dari mesin tiba lebih dulu sebelum video selesai dimuat. Sekarang elemen video/audio selalu ditangkap mixer KLM, dan dibisukan saat suaranya diambil dari mesin. Perbaikan yang sama berlaku untuk input Audio file, Playlist, dan aliran/URL video.
