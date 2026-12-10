@@ -143,6 +143,11 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.6 — Perbaikan suara dobel
+Versi uji (beta, PC):
+- **Suara input video tidak lagi dobel.** Suara video sekarang dikerjakan mesin native, tapi elemen video di tampilan KLM kadang ikut berbunyi langsung ke speaker. Ini terjadi kalau suara dari mesin tiba lebih dulu sebelum video selesai dimuat. Sekarang elemen video/audio selalu ditangkap mixer KLM, dan dibisukan saat suaranya diambil dari mesin. Perbaikan yang sama berlaku untuk input Audio file, Playlist, dan aliran/URL video.
+- Uji otomatis baru: nada 1 kHz −20 dBFS di file video harus tetap −20 dBFS di Master KLM, di mixer mesin, dan di rekaman (dobel = sekitar −14).
+
 ### Baru di v1.22.0-beta.5 — Lanjut otomatis lebih cepat
 Versi uji (beta, PC):
 - Saat live dilanjutkan otomatis, sambungan lama ke YouTube/Facebook langsung ditutup supaya sambungan baru tidak ditolak (satu stream key hanya menerima satu sambungan). Tujuan yang terputus juga dicoba ulang lebih cepat (1 detik). Di uji otomatis, jeda dari siaran terputus sampai live lagi sekitar 8 detik.

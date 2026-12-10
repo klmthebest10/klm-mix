@@ -114,6 +114,10 @@
     let st = A.strips.get(inp.id);
     if (st && !force) return st;
     if (st && force) unhook(st);
+    // Elemen <video>/<audio> input SELALU ditangkap grafik audio KLM sejak awal. Tanpa ini, elemen yang suaranya diambil mesin
+    // native (PCM) — strip dibuat dari PCM sebelum elemen sempat ditangkap — tetap berbunyi LANGSUNG ke speaker di samping
+    // suara strip → terdengar dobel / bergema.
+    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) { try { elSrc(el); } catch (e) { console.warn('audio elemen', e); } }
     let src = null;
     try {
       if (inp.rt.nAudio && inp.rt.pcmNode) src = inp.rt.pcmNode; // suara didekode / ditangkap mesin video native
@@ -131,6 +135,8 @@
       else if (inp.rt.toneSrc) src = inp.rt.toneSrc;
     } catch (e) { console.warn('audio attach', e); }
     if (!src) return null;
+    // suara diambil dari mesin (PCM) → elemen dibisukan juga (pengaman ganda: walau elemen gagal ditangkap, tidak ada suara kedua)
+    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) el.muted = src === inp.rt.pcmNode;
     if (st && force) { st.src = src; src.connect(st.trim); return st; }
 
     const trim = ctx.createGain();
