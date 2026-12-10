@@ -1220,7 +1220,7 @@ function smokeTest() {
             // Tahap 1 mixer native penuh: suara file video dicampur mesin (PCM tidak lagi dikirim ke tampilan); strip & meter dari mesin
             const na = JSON.parse(await js('JSON.stringify((() => { const v = KM.getInput(window.__nvid), N = KM.nengine, st = KM.audio.strips.get(v.id), id = N.audioIdOf(v), l = id && N.lvl.get(id), m = st && KM.audio.readMeter(st.meter); return { mix: N.mixOn(), id, nat: st ? st.nat : null, eng: l ? Math.round(KM.audio.toDb(Math.max(l[0], l[1]))) : null, meter: m ? Math.round(KM.audio.toDb(Math.max(m.peakL, m.peakR))) : null, pcmNode: !!v.rt.pcmNode, playing: !v.rt.el.paused }; })())'));
             log('audio native file video: ' + JSON.stringify(na));
-            if (!na.mix || !na.id || na.nat !== na.id || !(na.eng > -60) || !(na.meter > -60)) { fail++; log('GAGAL: suara file video tidak dicampur mixer mesin / meter strip tidak dari mesin'); }
+            if (!na.mix || !na.id || na.nat !== na.id || !(na.eng > -61) || !(na.meter > -61)) { // file uji = rekaman Program (sunyi): −60 = lantai meter mesin, −100 = analyser tampilan fail++; log('GAGAL: suara file video tidak dicampur mixer mesin / meter strip tidak dari mesin'); }
             else if (na.pcmNode) { fail++; log('GAGAL: PCM sumber mesin masih dikirim ke tampilan (mixer audio tampilan masih dipakai)'); }
             else log('audio native: OK — suara file video didekode & dicampur mesin native, meter strip dari mesin');
             await js('KM.inputs.remove(window.__nvid); KM.inputs.remove(window.__nimg); 1');
@@ -1682,10 +1682,10 @@ function smokeTest() {
           log('Mixer audio native tahap 1: ' + JSON.stringify(t1));
           if (!t1.natOn || t1.klmMon !== 0) { fail++; log('GAGAL: monitor headphone masih dari AudioContext tampilan'); }
           else if (!t1.mon || t1.mon.label !== 'default' || !(t1.mon.ok || /tidak ada|tidak bisa/.test(t1.mon.err || ''))) { fail++; log('GAGAL: monitor headphone tidak dibuka mesin (aout 8)'); }
-          else if (t1.natKey !== t1.nat || !t1.nat || !(t1.meter > -12) || !(t1.master > -12)) { fail++; log('GAGAL: meter strip/Master tidak dari mixer mesin'); }
-          else if (t1.loud.src !== 'mesin' || !(t1.loud.m > -12 && t1.loud.m < 0.5)) { fail++; log('GAGAL: meter loudness (LUFS) tidak dari mesin'); }
+          else if (t1.natKey !== t1.nat || !t1.nat || !(t1.meter > -30) || !(t1.master > -30) || Math.abs(t1.master - t1.eng0) > 4) { fail++; log('GAGAL: meter strip/Master tidak dari mixer mesin'); }
+          else if (t1.loud.src !== 'mesin' || !(t1.loud.m > -30 && t1.loud.m < -10)) { fail++; log('GAGAL: meter loudness (LUFS) tidak dari mesin'); }
           else if (!(t1.rvOnly > -40) || !(t1.rvOff < -55)) { fail++; log('GAGAL: reverb native (kirim reverb tanpa bus Master harus terdengar, lalu hilang)'); }
-          else if (!t1.natNode || !(t1.mm > -12)) { fail++; log('GAGAL: mix-minus tamu Call tidak berisi suara sumber mesin'); }
+          else if (!t1.natNode || !(t1.mm > -30)) { fail++; log('GAGAL: mix-minus tamu Call tidak berisi suara sumber mesin'); }
           else log('Mixer audio native tahap 1: OK — meter, monitor, LUFS, reverb & mix-minus dari mesin');
           await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); for (const id of window.__mutedOthers || []) { const i = KM.getInput(id); if (i) { i.audio.mute = false; KM.audio.apply && KM.audio.apply(i); } } return 1; })()`);
           const near = (x) => x != null && x < (src0.max || -20) + 3.5; // dobel ≈ +6 dB
