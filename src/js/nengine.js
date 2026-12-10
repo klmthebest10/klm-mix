@@ -811,6 +811,7 @@
     if (inp.rt.pcmNode) { try { inp.rt.pcmNode.port.close(); inp.rt.pcmNode.disconnect(); } catch (e) {} inp.rt.pcmNode = null; inp.rt.pcmWait = false; }
     if (KM.audio) KM.audio.attach(inp, true); // kembali ke suara elemen / stream biasa
   }
+  N.mediaIds = () => [...media].map(([id, m]) => id + ':' + m.owner + ':' + (m.aud ? 'aud' : '-')); // diagnosa
   N.pcmIn = function (d) {
     if (!d || !d.pcm) return;
     for (const uid of pcmOwner(d.id)) {

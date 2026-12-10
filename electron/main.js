@@ -1639,6 +1639,12 @@ function smokeTest() {
           const recF = await js(`(async () => { await KM.rec.startRecording(); await new Promise((x) => setTimeout(x, 5000)); KM.rec.stopRecording(); return await KM.rec.recDone; })()`);
           await wait(800);
           const rv = recF ? await vd(recF) : { max: null };
+          // diagnosa: amplop per 20 ms (puncak & RMS) dari rekaman vs sumber, sumber-sumber mixer mesin, dan rantai strip
+          const env = (file, ss) => { try { const r = spawnSync(ffp, ['-hide_banner', '-loglevel', 'error', '-ss', String(ss), '-t', '0.6', '-i', file, '-vn', '-ac', '1', '-ar', '48000', '-f', 's16le', '-'], { windowsHide: true, maxBuffer: 1 << 24 }); const b = r.stdout; const o = [];
+            for (let k = 0; k + 1920 <= b.length / 2; k += 960) { let pk = 0, ss2 = 0; for (let i = 0; i < 960; i++) { const v = b.readInt16LE((k + i) * 2) / 32768; pk = Math.max(pk, Math.abs(v)); ss2 += v * v; } o.push(Math.round(20 * Math.log10(pk || 1e-6)) + '/' + Math.round(10 * Math.log10(ss2 / 960 || 1e-12))); } return o.join(' '); } catch (e) { return e.message; } };
+          log('diag amplop sumber: ' + env(tf, 2)); if (recF) log('diag amplop rekaman: ' + env(recF, 2));
+          log('diag mixer: ' + await js(`(() => { const A = KM.audio, v = KM.getInput(window.__nada), st = A.strips.get(v.id); const L = []; for (const [k, x] of KM.nengine.lvl) L.push(k + '=' + Math.round(A.toDb(Math.max(x[0], x[1])))); const sm = st ? A.readMeter(st.meter) : null;
+            return JSON.stringify({ lvl: L.join(' '), strip: sm ? Math.round(A.toDb(Math.max(sm.peakL, sm.peakR)) * 10) / 10 : null, kM: st ? st.kM.gain.value : null, toM: st ? st.toM.gain.value : null, strips: A.strips.size, nAudioId: v.rt.nAudioId, rate: v.rt.nAudioRate, media: [...KM.nengine.mediaIds ? KM.nengine.mediaIds() : []] }); })()`));
           const jsMax = Math.max(...pk.filter((x, i) => i % 2 === 0)), engMax = Math.max(...pk.filter((x, i) => i % 2 === 1 && x != null));
           log('Suara tidak dobel: sumber ' + JSON.stringify(src0) + ' • strip ' + JSON.stringify(l1) + ' • puncak Master KLM ' + jsMax + ' dB, mesin ' + engMax + ' dB • rekaman ' + JSON.stringify(rv) + ' ' + recF);
           await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); return 1; })()`);
