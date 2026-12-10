@@ -135,6 +135,8 @@
       else if (inp.rt.toneSrc) src = inp.rt.toneSrc;
     } catch (e) { console.warn('audio attach', e); }
     if (!src) return null;
+    // suara diambil dari mesin (PCM) → elemen dibisukan juga (pengaman ganda: walau elemen gagal ditangkap, tidak ada suara kedua)
+    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) el.muted = src === inp.rt.pcmNode;
     if (st && force) { st.src = src; src.connect(st.trim); return st; }
 
     const trim = ctx.createGain();
