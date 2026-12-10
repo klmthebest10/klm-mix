@@ -1621,6 +1621,32 @@ function smokeTest() {
           if (!m4.mv.ok || m4.mv.n !== 1 || !m4.mv.ext || !m4.mv.closed || !m4.nat || dur < 2.5) { fail++; log('GAGAL: M4 monitor/MultiView mesin atau MultiCorder native'); }
           else log('M4: OK — MultiView tampil di jendela mesin, MultiCorder merekam input lewat mesin native');
         } catch (e) { fail++; log('GAGAL M4: ' + e.message); }
+        // Suara input video TIDAK BOLEH dobel: nada 1 kHz −20 dBFS di file video → Master KLM, mixer mesin & rekaman native harus
+        // tetap ±−20 dBFS (dobel = ±−14), dan elemen <video> harus tertangkap grafik audio (tidak berbunyi langsung ke speaker)
+        try {
+          const { spawn, spawnSync } = require('child_process'), ffp = server.hub.ffmpegPath(), tf = path.join(out, 'nada-1k.mp4');
+          spawnSync(ffp, ['-hide_banner', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000', '-t', '40', '-af', 'volume=0.8,aformat=channel_layouts=stereo', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', tf], { windowsHide: true, timeout: 60000 });
+          const vd = (file) => new Promise((res) => { let o = ''; const q = spawn(ffp, ['-hide_banner', '-i', file, '-ss', '1', '-af', 'volumedetect', '-vn', '-f', 'null', '-'], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', () => { const m = /max_volume: (-?[\d.]+) dB/.exec(o), a = /mean_volume: (-?[\d.]+) dB/.exec(o); res({ max: m ? +m[1] : null, mean: a ? +a[1] : null }); }); });
+          const src0 = await vd(tf);
+          await js(`(() => { const v = KM.inputs.create('video', { title: 'Nada 1k', opts: { url: KM.fileUrl(${JSON.stringify(tf)}) } }); v.loop = true; window.__nada = v.id; KM.engine.cut(v.id); return 1; })()`);
+          await wait(1500);
+          await js(`(() => { const v = KM.getInput(window.__nada); KM.inputs.play && KM.inputs.play(v); if (v.rt.el) { v.rt.el.loop = true; v.rt.el.play().catch(() => {}); } return 1; })()`);
+          await wait(5000);
+          const lv = async () => JSON.parse(await js(`(() => { const A = KM.audio, v = KM.getInput(window.__nada), st = A.strips.get(v.id), m = A.readMeter(A.master.meter), e = KM.nengine.lvl.get('#0');
+            return JSON.stringify({ el: !!(v.rt.el && v.rt.el._klmSrc), paused: v.rt.el ? v.rt.el.paused : null, src: st ? (st.src === v.rt.pcmNode ? 'pcm' : st.src && st.src.mediaElement ? 'elemen' : 'lain') : 'tanpa strip', nat: st ? st.nat : '', mix: KM.nengine.mixOn(),
+              js: Math.round(A.toDb(Math.max(m.peakL, m.peakR)) * 10) / 10, eng: e ? Math.round(A.toDb(Math.max(e[0], e[1])) * 10) / 10 : null }); })()`));
+          let l1 = null; const pk = []; for (let i = 0; i < 6; i++) { l1 = await lv(); pk.push(l1.js, l1.eng); await wait(300); }
+          const recF = await js(`(async () => { await KM.rec.startRecording(); await new Promise((x) => setTimeout(x, 5000)); KM.rec.stopRecording(); return await KM.rec.recDone; })()`);
+          await wait(800);
+          const rv = recF ? await vd(recF) : { max: null };
+          const jsMax = Math.max(...pk.filter((x, i) => i % 2 === 0)), engMax = Math.max(...pk.filter((x, i) => i % 2 === 1 && x != null));
+          log('Suara tidak dobel: sumber ' + JSON.stringify(src0) + ' • strip ' + JSON.stringify(l1) + ' • puncak Master KLM ' + jsMax + ' dB, mesin ' + engMax + ' dB • rekaman ' + JSON.stringify(rv) + ' ' + recF);
+          await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); return 1; })()`);
+          const near = (x) => x != null && x < (src0.max || -20) + 3.5; // dobel ≈ +6 dB
+          if (!l1.el) { fail++; log('GAGAL: elemen video tidak ditangkap grafik audio (berbunyi langsung ke speaker → dobel)'); }
+          else if (!near(jsMax) || (l1.mix && !near(engMax)) || !near(rv.max)) { fail++; log('GAGAL: suara input video dobel (lebih keras ±6 dB dari sumber)'); }
+          else log('Suara tidak dobel: OK — elemen tertangkap, Master KLM / mesin / rekaman setara sumber');
+        } catch (e) { fail++; log('GAGAL uji suara dobel: ' + e.message); }
         // KLM Native selalu aktif: (1) input yang belum siap (KLMCAM tanpa HP) tidak lagi membuat live/rekam jatuh ke jalur tampilan;
         // (2) mesin native berhenti di tengah live & rekam → mesin dinyalakan lagi, live dilanjutkan ke tujuan yang sama, rekaman ke file baru
         try {
