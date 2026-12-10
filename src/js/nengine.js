@@ -897,7 +897,8 @@
     const A = KM.audio; if (!A || !A.ctx || !A.kx) return;
     const t = kx = { node: null };
     try {
-      await A.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([KXW], { type: 'text/javascript' })));
+      // modul dimuat SEKALI per AudioContext (memuat ulang = registerProcessor ganda → galat "Uncaught" di konsol)
+      if (A.ctx._klmKx !== true) { if (!A.ctx._klmKxP) A.ctx._klmKxP = A.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([KXW], { type: 'text/javascript' }))); await A.ctx._klmKxP; A.ctx._klmKx = true; }
       if (kx !== t) return;
       t.node = new AudioWorkletNode(A.ctx, 'klm-kx', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit' });
       ['M', 'A', 'B'].forEach((b, k) => A.kx[b].g.connect(t.node, 0, k));
