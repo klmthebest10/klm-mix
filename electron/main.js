@@ -1220,7 +1220,8 @@ function smokeTest() {
             // Tahap 1 mixer native penuh: suara file video dicampur mesin (PCM tidak lagi dikirim ke tampilan); strip & meter dari mesin
             const na = JSON.parse(await js('JSON.stringify((() => { const v = KM.getInput(window.__nvid), N = KM.nengine, st = KM.audio.strips.get(v.id), id = N.audioIdOf(v), l = id && N.lvl.get(id), m = st && KM.audio.readMeter(st.meter); return { mix: N.mixOn(), id, nat: st ? st.nat : null, eng: l ? Math.round(KM.audio.toDb(Math.max(l[0], l[1]))) : null, meter: m ? Math.round(KM.audio.toDb(Math.max(m.peakL, m.peakR))) : null, pcmNode: !!v.rt.pcmNode, playing: !v.rt.el.paused }; })())'));
             log('audio native file video: ' + JSON.stringify(na));
-            if (!na.mix || !na.id || na.nat !== na.id || !(na.eng > -61) || !(na.meter > -61)) { // file uji = rekaman Program (sunyi): −60 = lantai meter mesin, −100 = analyser tampilan fail++; log('GAGAL: suara file video tidak dicampur mixer mesin / meter strip tidak dari mesin'); }
+            // file uji = rekaman Program (sunyi): −60 = lantai meter mesin, −100 = analyser tampilan
+            if (!na.mix || !na.id || na.nat !== na.id || !(na.eng > -61) || !(na.meter > -61)) { fail++; log('GAGAL: suara file video tidak dicampur mixer mesin / meter strip tidak dari mesin'); }
             else if (na.pcmNode) { fail++; log('GAGAL: PCM sumber mesin masih dikirim ke tampilan (mixer audio tampilan masih dipakai)'); }
             else log('audio native: OK — suara file video didekode & dicampur mesin native, meter strip dari mesin');
             await js('KM.inputs.remove(window.__nvid); KM.inputs.remove(window.__nimg); 1');
