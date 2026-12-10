@@ -22,7 +22,7 @@
       { name: 'attack', defaultValue: 2 }, { name: 'hold', defaultValue: 80 }, { name: 'release', defaultValue: 150 }]; }
     constructor() { super(); this.env = 0; this.gain = 1; this.holdN = 0; }
     process(ins, outs, p) {
-      const i = ins[0], o = outs[0]; if (!i || !i.length) return true;
+      const i = ins[0], o = outs[0]; if (!i || !i.length || !o || !o.length) return true;
       const n = i[0].length, sr = sampleRate;
       const thr = p.thr[0], range = p.range[0], ratio = Math.max(1, p.ratio[0]);
       const aC = Math.exp(-1 / (Math.max(0.1, p.attack[0]) * sr / 1000)), rC = Math.exp(-1 / (Math.max(1, p.release[0]) * sr / 1000));
@@ -46,7 +46,7 @@
     static get parameterDescriptors() { return [{ name: 'freq', defaultValue: 6500 }, { name: 'thr', defaultValue: -30 }, { name: 'amount', defaultValue: -10 }]; }
     constructor() { super(); this.lp = [0, 0]; this.env = 0; this.gr = 1; }
     process(ins, outs, p) {
-      const i = ins[0], o = outs[0]; if (!i || !i.length) return true;
+      const i = ins[0], o = outs[0]; if (!i || !i.length || !o || !o.length) return true;
       const n = i[0].length, a = Math.exp(-2 * Math.PI * p.freq[0] / sampleRate), thr = p.thr[0], maxCut = g(p.amount[0]);
       const envC = Math.exp(-1 / (0.003 * sampleRate)), relC = Math.exp(-1 / (0.06 * sampleRate));
       for (let s = 0; s < n; s++) {
@@ -66,7 +66,7 @@
     static get parameterDescriptors() { return [{ name: 'target', defaultValue: -18 }, { name: 'maxGain', defaultValue: 18 }, { name: 'speed', defaultValue: 1 }, { name: 'gateDb', defaultValue: -55 }]; }
     constructor() { super(); this.rms = 1e-4; this.gain = 1; }
     process(ins, outs, p) {
-      const i = ins[0], o = outs[0]; if (!i || !i.length) return true;
+      const i = ins[0], o = outs[0]; if (!i || !i.length || !o || !o.length) return true;
       const n = i[0].length, sr = sampleRate, sp = Math.max(0.1, p.speed[0]);
       const rC = Math.exp(-1 / (0.3 * sr)), up = Math.exp(-1 / (2.5 / sp * sr)), down = Math.exp(-1 / (0.4 / sp * sr));
       const tgt = p.target[0], maxG = g(p.maxGain[0]), gate = p.gateDb[0];
@@ -87,7 +87,7 @@
     static get parameterDescriptors() { return [{ name: 'semi', defaultValue: 0 }]; }
     constructor() { super(); this.N = 4096; this.buf = [new Float32Array(this.N), new Float32Array(this.N)]; this.w = 0; this.ph = 0; this.win = 2048; }
     process(ins, outs, p) {
-      const i = ins[0], o = outs[0]; if (!i || !i.length) return true;
+      const i = ins[0], o = outs[0]; if (!i || !i.length || !o || !o.length) return true;
       const n = i[0].length, N = this.N, W = this.win, ratio = Math.pow(2, p.semi[0] / 12);
       for (let s = 0; s < n; s++) {
         for (let c = 0; c < 2; c++) this.buf[c][this.w] = (i[c] || i[0])[s];
@@ -154,7 +154,7 @@
       for (let i = 0; i < N; i++) ob[i] += re[i] / N * w[i] * this.norm;
     }
     process(ins, outs, p) {
-      const i = ins[0], o = outs[0]; if (!i || !i.length) return true;
+      const i = ins[0], o = outs[0]; if (!i || !i.length || !o || !o.length) return true;
       const n = i[0].length, H = this.H, N = this.N, on = p.on[0] > 0.5, floor = Math.pow(10, Math.min(0, p.amount[0]) / 20), sens = Math.max(0.5, p.sens[0]);
       for (let c = 0; c < o.length; c++) {
         const x = i[Math.min(c, i.length - 1)], y = o[c], C = this.ch[c]; if (!C) continue;

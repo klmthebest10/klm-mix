@@ -64,8 +64,9 @@
     A.soloBus.connect(A.monitor);
     A.setMonitor(KM.settings.monitorAudio);
     if (KM.settings.audioOutDevice && ctx.setSinkId) ctx.setSinkId(KM.settings.audioOutDevice).catch(() => {});
-    const resume = () => { if (ctx.state !== 'running') ctx.resume(); };
+    const resume = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
     ['click', 'keydown', 'pointerdown'].forEach((e) => window.addEventListener(e, resume, { capture: true }));
+    setInterval(ctxWatch, 500);
     A.ready = true;
     if (KM.loud) KM.loud.attach(A); // meter LUFS + limiter true-peak
     setInterval(A.updateAuto, 40);
@@ -114,13 +115,15 @@
     let st = A.strips.get(inp.id);
     if (st && !force) return st;
     if (st && force) unhook(st);
-    // Elemen <video>/<audio> input SELALU ditangkap grafik audio KLM sejak awal. Tanpa ini, elemen yang suaranya diambil mesin
-    // native (PCM) — strip dibuat dari PCM sebelum elemen sempat ditangkap — tetap berbunyi LANGSUNG ke speaker di samping
-    // suara strip → terdengar dobel / bergema.
-    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) { try { elSrc(el); } catch (e) { console.warn('audio elemen', e); } }
+    // Suara video dikerjakan mesin native (PCM) → elemen <video>/<audio> TIDAK ditangkap AudioContext (elemen yang ditangkap
+    // berhenti maju = gambar beku bila AudioContext tertahan) dan selalu dibisukan (elMute) supaya tidak berbunyi langsung ke
+    // speaker (suara dobel). Jalur KLM biasa (tanpa mesin): elemen ditangkap seperti biasa.
+    const engAud = !!(KM.nengine && KM.nengine.mediaAudOn && KM.nengine.mediaAudOn(inp));
+    elMute(inp);
     let src = null;
     try {
       if (inp.rt.nAudio && inp.rt.pcmNode) src = inp.rt.pcmNode; // suara didekode / ditangkap mesin video native
+      else if (engAud && (inp.rt.el || inp.rt.v) && (inp.type === 'video' || inp.type === 'audiofile' || inp.type === 'urlvideo' || inp.type === 'stream' || inp.type === 'list')) { src = ctx.createGain(); src._klmWait = true; } // menunggu PCM dari mesin: strip sudah tampil (fader bisa diatur), sumber diganti saat PCM tiba
       else if (inp.type === 'video' || inp.type === 'audiofile' || inp.type === 'urlvideo' || inp.type === 'stream') {
         src = elSrc(inp.rt.el);
       } else if (inp.type === 'list') {
@@ -135,8 +138,7 @@
       else if (inp.rt.toneSrc) src = inp.rt.toneSrc;
     } catch (e) { console.warn('audio attach', e); }
     if (!src) return null;
-    // suara diambil dari mesin (PCM) → elemen dibisukan juga (pengaman ganda: walau elemen gagal ditangkap, tidak ada suara kedua)
-    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) el.muted = src === inp.rt.pcmNode;
+    elMute(inp);
     if (st && force) { st.src = src; src.connect(st.trim); return st; }
 
     const trim = ctx.createGain();
@@ -223,6 +225,52 @@
   };
 
   /** Audio-follow-video (Auto) + noise gate, dijalankan berkala */
+  // ---------- VIDEO TIDAK BOLEH BEKU KARENA AUDIO ----------
+  // Elemen <video> yang suaranya ditangkap grafik audio KLM (MediaElementSource) BERHENTI MAJU bila AudioContext tidak berjalan
+  // (tertahan / perangkat suara keluaran hilang / macet) — gambar beku. Jadi:
+  //  • suara video dikerjakan mesin native (PCM) → elemen selalu dibisukan (tidak bergantung pada AudioContext sama sekali);
+  //  • AudioContext tidak berjalan → semua elemen yang tertangkap dibisukan sementara (gambar tetap jalan), dinyalakan lagi saat pulih;
+  //  • AudioContext macet karena perangkat keluaran → coba lanjutkan, lalu kembali ke perangkat bawaan Windows.
+  const CW = A.ctxWatch = { ok: true, lastT: -1, stuckAt: 0, healed: false };
+  function ctxOk() { return CW.ok; }
+  function ctxWatch() {
+    const c = A.ctx; if (!c) return;
+    const t = c.currentTime, now = performance.now();
+    let ok = c.state === 'running';
+    if (ok && t === CW.lastT) { if (!CW.stuckAt) CW.stuckAt = now; if (now - CW.stuckAt > 1500) ok = false; } else CW.stuckAt = 0;
+    CW.lastT = t;
+    if (!ok) {
+      if (c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {});
+      if (!CW.healed && CW.badSince && now - CW.badSince > 4000 && c.setSinkId && c.sinkId) { CW.healed = true; c.setSinkId('').catch(() => {}); try { KM.health && KM.health.note && KM.health.note('Audio monitor macet di perangkat terpilih — dipindah ke perangkat bawaan'); } catch (e) {} }
+      if (!CW.badSince) CW.badSince = now;
+    } else CW.badSince = 0;
+    if (ok !== CW.ok) { try { KM.health && KM.health.note && KM.health.note(ok ? 'Audio KLM berjalan lagi' : 'Audio KLM tidak berjalan (' + c.state + ') — video dibisukan sementara agar gambar tidak beku'); } catch (e) {} CW.ok = ok; if (!ok) console.warn('[KLM] AudioContext tidak berjalan (' + c.state + ') — elemen video dibisukan sementara agar gambar tidak beku'); }
+    for (const inp of KM.state.inputs) if (inp.rt.el || inp.rt.v) {
+      elMute(inp); // juga mengikuti perubahan suara mesin (naud)
+      // suara mesin tidak ada (file tanpa audio / galat / mesin mati) → strip dari elemen seperti biasa
+      const st0 = A.strips.get(inp.id);
+      if ((!st0 || (st0.src && st0.src._klmWait)) && (inp.type === 'video' || inp.type === 'audiofile' || inp.type === 'urlvideo' || inp.type === 'list' || inp.type === 'stream') && !(KM.nengine && KM.nengine.mediaAudOn && KM.nengine.mediaAudOn(inp))) {
+        const el = inp.rt.el || inp.rt.v; if (el && el.readyState >= 1) { try { A.attach(inp, !!st0); } catch (e) {} }
+      }
+    }
+  }
+  /** elemen media input dibisukan bila suaranya dari mesin native atau AudioContext sedang tidak berjalan */
+  function elMute(inp) {
+    const N = KM.nengine, eng = !!(N && N.mediaAudOn && N.mediaAudOn(inp));
+    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) {
+      const st = A.strips.get(inp.id), m = eng || !ctxOk() || !!(inp.rt.pcmNode && st && st.src === inp.rt.pcmNode);
+      if (el.muted !== m) el.muted = m;
+      // elemen yang sudah tertangkap & macet karena AudioContext tertahan: bisukan lalu "tendang" (lompat ke posisinya sendiri)
+      if (el._klmSrc && !ctxOk() && !el.paused && el.readyState >= 2) {
+        const t = el.currentTime;
+        if (el._klmLastT === t) { if ((el._klmStuck = (el._klmStuck || 0) + 1) === 2) { try { el.currentTime = t + 0.001; } catch (e) {} } else if (el._klmStuck === 4) { try { el.pause(); el.play().catch(() => {}); } catch (e) {} } }
+        else el._klmStuck = 0;
+        el._klmLastT = t;
+      } else el._klmStuck = 0;
+    }
+
+  }
+  A.elMute = elMute;
   A.updateAuto = function () {
     if (!ctx) return;
     const t = ctx.currentTime;

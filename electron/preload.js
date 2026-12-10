@@ -20,6 +20,11 @@ ipcRenderer.on('vst:port', (e, d) => { window.postMessage({ klmVstPort: d && d.i
 
 // jalur langsung frame KLMCAM: halaman mengirim MessagePort lewat window.postMessage → diteruskan ke proses utama
 window.addEventListener('message', (e) => { if (e.source === window && e.data === 'klm-kport' && e.ports && e.ports[0]) ipcRenderer.postMessage('nengine:kport', null, [e.ports[0]]); });
+// tekstur bersama: release() Electron mengembalikan promise yang bisa ditolak ("Shared texture ... not found" saat sudah dilepas)
+// → dibungkus supaya tidak jadi galat "Uncaught (in promise)" di konsol
+// Electron sendiri kadang melepas tekstur yang sudah dilepas ("Shared texture ... not found") — tidak berbahaya, jangan jadi galat
+try { window.addEventListener('unhandledrejection', (e) => { if (/IMPORT_SHARED_TEXTURE_RELEASE|Shared texture with id/.test(String(e && e.reason && (e.reason.message || e.reason)))) e.preventDefault(); }); } catch (e) {}
+const safeImp = (imp) => (!imp ? null : { getVideoFrame: () => imp.getVideoFrame(), release: () => { try { const p = imp.release(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) {} } });
 contextBridge.exposeInMainWorld('klm', {
   isElectron: true,
   invoke: (ch, ...a) => (INVOKE.includes(ch) ? ipcRenderer.invoke(ch, ...a) : Promise.reject(new Error('channel ' + ch))),
@@ -35,7 +40,7 @@ contextBridge.exposeInMainWorld('klm', {
     if (!st || typeof st.setSharedTextureReceiver !== 'function' || typeof cb !== 'function') return false;
     try {
       st.setSharedTextureReceiver(async (data, id, meta) => {
-        const imp = data && data.importedSharedTexture;
+        const imp = safeImp(data && data.importedSharedTexture);
         if (!imp) return;
         try { await cb(imp, id, meta); } catch (e) { try { imp.release(); } catch (x) {} }
       });

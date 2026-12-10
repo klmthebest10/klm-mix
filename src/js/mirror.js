@@ -50,7 +50,7 @@
         for (let i = 0; i < k; i++) { this.L[this.w] = d[2 * i] / 32768; this.R[this.w] = d[2 * i + 1] / 32768; this.w = (this.w + 1) % this.cap; }
         this.n = Math.min(this.cap, this.n + k);
         if (this.n > this.max) { const drop = this.n - this.target; this.r = (this.r + drop) % this.cap; this.n -= drop; this.pos = 0; } }; }
-    process(_, outs) { const o = outs[0], L = o[0], R = o[1] || o[0], m = L.length, step = this.inRate / sampleRate;
+    process(_, outs) { const o = outs[0]; if (!o || !o[0]) return true; /* keluaran belum/tidak tersambung: jangan galat (prosesor mati selamanya) */ const L = o[0], R = o[1] || o[0], m = L.length, step = this.inRate / sampleRate;
       if (this.wait) { if (this.n < this.target) { L.fill(0); R.fill(0); return true; } this.wait = false; }
       for (let i = 0; i < m; i++) {
         if (this.n < 2) { L.fill(0, i); R.fill(0, i); this.wait = true; this.under++; break; }

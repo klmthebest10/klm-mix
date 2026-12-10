@@ -686,7 +686,7 @@
       if (now >= nextAt - Math.min(vs * 0.5, interval * 0.5)) {
         E.late = E.lastRender ? now - E.lastRender > interval * 1.6 : false; // frame sebelumnya terlambat (halaman sibuk)
         const r0 = performance.now();
-        try { E.render(); } catch (e) { console.error('render', e); }
+        try { E.render(); } catch (e) { console.error('render', (e && e.stack) || e); }
         // render time: lama satu frame digambar (rata-rata & terlama tiap ±1 detik) → indikator "ms" di bilah atas
         const rd = performance.now() - r0; rT += rd; rN++; if (rd > rMx) rMx = rd;
         if (now - rAt >= 1000) { E.renderMs = rN ? rT / rN : 0; E.renderMax = rMx; rT = 0; rN = 0; rMx = 0; rAt = now; }

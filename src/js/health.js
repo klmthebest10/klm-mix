@@ -94,6 +94,7 @@
   }
 
   function addLog(lvl, msg) { H.log.push({ t: Date.now(), lvl, msg }); if (H.log.length > 200) H.log.splice(0, H.log.length - 200); }
+  H.note = (msg, lvl) => addLog(lvl || 'warn', msg);
   const push = (arr, v) => { arr.push(v); if (arr.length > HIST) arr.shift(); };
 
   async function tick() {

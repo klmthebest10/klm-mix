@@ -811,6 +811,8 @@
     if (inp.rt.pcmNode) { try { inp.rt.pcmNode.port.close(); inp.rt.pcmNode.disconnect(); } catch (e) {} inp.rt.pcmNode = null; inp.rt.pcmWait = false; }
     if (KM.audio) KM.audio.attach(inp, true); // kembali ke suara elemen / stream biasa
   }
+  // suara input media sedang / akan dikerjakan mesin native (dipakai audio.js: elemen video dibisukan, tidak ditangkap AudioContext)
+  N.mediaAudOn = (inp) => { if (!el() || !running || !ready || !audioWanted()) return false; const id = curId.get(inp.id), m = id && media.get(id); return !!(m && m.aud && !m.noAudio); };
   N.mediaIds = () => [...media].map(([id, m]) => id + ':' + m.owner + ':' + (m.aud ? 'aud' : '-')); // diagnosa
   N.pcmIn = function (d) {
     if (!d || !d.pcm) return;
@@ -895,7 +897,8 @@
     const A = KM.audio; if (!A || !A.ctx || !A.kx) return;
     const t = kx = { node: null };
     try {
-      await A.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([KXW], { type: 'text/javascript' })));
+      // modul dimuat SEKALI per AudioContext (memuat ulang = registerProcessor ganda → galat "Uncaught" di konsol)
+      if (A.ctx._klmKx !== true) { if (!A.ctx._klmKxP) A.ctx._klmKxP = A.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([KXW], { type: 'text/javascript' }))); await A.ctx._klmKxP; A.ctx._klmKx = true; }
       if (kx !== t) return;
       t.node = new AudioWorkletNode(A.ctx, 'klm-kx', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit' });
       ['M', 'A', 'B'].forEach((b, k) => A.kx[b].g.connect(t.node, 0, k));

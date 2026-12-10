@@ -653,7 +653,7 @@
     },
     hasAudio(inp) { const t = T[inp.type]; return !!(t.hasAudio && t.hasAudio(inp)); },
     isPlayable(inp) { return !!T[inp.type].playable; },
-    media(inp) { return inp.type === 'list' ? inp.rt.v : inp.rt.el; },
+    media(inp) { const r = inp && inp.rt; if (!r) return null; return inp.type === 'list' ? r.v : r.el; }, // input yang sedang dimuat ulang (tanpa rt) → bukan galat render
     play(inp) {
       inp = KM.getInput(inp); if (!inp) return;
       if (inp.type === 'list') { inp.rt.playing = true; if (inp.rt.cur && inp.rt.cur.kind !== 'image') inp.rt.v.play().catch(() => {}); inp.rt.t0 = KM.now(); }
