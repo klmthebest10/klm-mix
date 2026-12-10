@@ -278,10 +278,12 @@
       if (!src) { window.klm.invoke('stinger:drop', i).catch(() => {}); continue; }
       st.wait = true;
       window.klm.invoke('stinger:prep', i, src, KM.settings.width, KM.settings.height, KM.settings.fps || 30)
-        .then((r) => { if (st.src === src) { st.ok = !!(r && r.ok); st.wait = false; if (!st.ok && r && r.err) console.warn('[nengine] stinger', i, r.err); } })
+        .then((r) => { if (st.src === src) { st.ok = !!(r && r.ok); st.dur = r && r.dur > 0 ? +r.dur : 0; st.wait = false; if (!st.ok && r && r.err) console.warn('[nengine] stinger', i, r.err); } })
         .catch(() => { if (st.src === src) { st.ok = false; st.wait = false; } });
     }
   }
+  /** durasi video stinger menurut halaman offscreen (detik) — cadangan bila pemutar input belum tahu durasinya */
+  N.stingerDur = (slot) => { const st = sting[slot]; return st && st.ok && st.dur > 0 ? st.dur : 0; };
   function stingerReady(tr) {
     const i = stSlot(tr); if (i < 0 || !tr.stingerId) return false;
     const st = sting[i]; return st.ok && st.src && st.src === stingerSrc(i) && uready.has('k' + i);

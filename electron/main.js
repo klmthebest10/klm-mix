@@ -1391,9 +1391,11 @@ function smokeTest() {
               else {
                 await js(`(() => { const v = KM.inputs.create('video', { title: 'Stinger uji', opts: { url: KM.fileUrl(${JSON.stringify(stFile)}) } }); window.__stv = v.id; window.__sg0 = Object.assign({}, KM.settings.stingers[0]); KM.settings.stingers[0] = { inputId: v.id, cut: 300 }; KM.engine.cut(window.__f8a); KM.engine.setPreview(window.__f8b); return 1; })()`);
                 await wait(6000);
-                await js('KM.engine.transition("stinger1", 0); 1'); await wait(700);
+                const sd = await js('(() => { const m = KM.inputs.media(KM.getInput(window.__stv)); const d0 = { mode: m && m._mode, d: m && m.duration, rs: m && m.readyState, ended: m && m.ended, paused: m && m.paused, t: m && m.currentTime, fail: m && m._fail }; KM.engine.transition("stinger1", 0); const tr = KM.state.trans; window.__std = setInterval(() => { if (!KM.state.trans && !window.__stEnd) window.__stEnd = { at: Math.round(KM.now() - tr.t0), ended: m.ended, t: m.currentTime, d: m.duration }; }, 10); return JSON.stringify({ d0, dur: tr && tr.dur }); })()');
+                log('Fase 9 stinger: media sebelum transisi ' + sd);
+                await wait(700);
                 const s9 = JSON.parse(await js(`KM.nengine.probe('pgm', 0.5, 0.5).then((p) => JSON.stringify({ p, pgm: KM.nengine.pgm, why: KM.nengine.why.pgm, tr: KM.state.trans && KM.state.trans.type }))`));
-                log('Fase 9 stinger native (sedang berjalan): ' + JSON.stringify(s9));
+                log('Fase 9 stinger native (sedang berjalan): ' + JSON.stringify(s9) + ' • selesai JS: ' + await js('(() => { clearInterval(window.__std); return JSON.stringify(window.__stEnd || null); })()'));
                 if (!s9.pgm || s9.tr !== 'stinger1' || near(s9.p, [255, 0, 0], 20) || near(s9.p, [0, 255, 0], 20)) { fail++; log('GAGAL: transisi stinger tidak native / video stinger tidak tampil'); } else log('Stinger native: OK');
                 await wait(4000);
                 await js('KM.settings.stingers[0] = window.__sg0; KM.inputs.remove(window.__stv); 1');

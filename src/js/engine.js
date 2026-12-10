@@ -248,7 +248,8 @@
       else {
         tr.stingerId = st.id; tr.cut = sg.cut || 500;
         const m = KM.inputs.media(st);
-        tr.dur = m && m.duration && isFinite(m.duration) ? m.duration * 1000 : Math.max(tr.cut * 2, 1000);
+        const sd = KM.nengine && KM.nengine.stingerDur ? KM.nengine.stingerDur(type === 'stinger1' ? 0 : 1) : 0;
+        tr.dur = m && m.duration && isFinite(m.duration) ? m.duration * 1000 : sd > 0 ? sd * 1000 : Math.max(tr.cut * 2, 1000);
         KM.inputs.restart(st); KM.inputs.play(st);
       }
     }
