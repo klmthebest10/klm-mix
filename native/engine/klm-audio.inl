@@ -26,7 +26,7 @@
 #include <functiondiscoverykeys_devpkey.h>
 #include "klm-amix-core.h"
 
-static amix::Mixer g_amix;
+static amix::Mixer& g_amix = *new amix::Mixer; // sengaja tidak pernah dihapus: utas mixer bisa masih berjalan saat proses keluar (destruktor statis → crash)
 static std::atomic<bool> g_amixOn{ false }, g_amixRun{ false };
 static std::atomic<unsigned long long> g_amixBlocks{ 0 };
 static std::atomic<int> g_amixBus{ 0 }; // bus yang dikirim ke output native (0 = Master, 1..7 = A..G)
