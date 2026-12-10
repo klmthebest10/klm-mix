@@ -602,6 +602,8 @@
     else if (t === 'srcerr') { const id = rest.split(' ')[0]; const m = media.get(id); if (m) { m.ok = false; m.err = rest.slice(id.length + 1); } else { srcErr.add(id); srcSent.delete(id); } KM.log && KM.log('mesin native: ' + rest); }
     else if (t === 'alvl') mixLvl(rest);
     else if (t === 'aloud') loudEv(rest);
+    else if (t === 'afxgr') { N.fxGr.clear(); if (rest !== '-') for (const part of rest.split(';')) { const i = part.indexOf(':'); if (i < 0) continue; const tg = part.slice(0, i) === '#0' ? '_master' : part.slice(0, i); for (const kv of part.slice(i + 1).split(',')) { const [k, v] = kv.split('='); if (k) N.fxGr.set(tg + ':' + k, (+v || 0) / 10); } } }
+    else if (t === 'airok' || t === 'airerr') { if (t === 'airerr') console.warn('[nengine] IR', rest); }
     else if (t === 'aok' || t === 'aerr') { const a = rest.split(' '); if (t === 'aerr') { console.warn('[nengine] audio', rest); mixErr.set(a[0], rest.slice(a[0].length + 1)); if (/^out\d/.test(a[0])) aoutErr(+a[0].slice(3), rest.slice(a[0].length + 1)); } else { mixErr.delete(a[0]); if (/^out\d/.test(a[0])) aoutOk(+a[0].slice(3)); } KM.changed('audio'); }
     else if (t === 'stats') { const m = /fps=(\d+) ms=([\d.]+) mem=(\d+)/.exec(rest); if (m) { N.fps = +m[1]; N.ms = +m[2]; N.mem = +m[3]; } const u = /utex=(\d+)/.exec(rest); if (u) N.utex = +u[1]; const cm = /cams=(\S+)/.exec(rest); N.camStat = cm ? cm[1] : '-';
       // dekoder KLMCAM masih menghasilkan frame? (jumlah frame per id dari statistik mesin)
@@ -873,7 +875,9 @@
   let mixSent = false, mixAt = 0, mixBus = 0;
   const aSent = new Map(); // id → string aset terakhir
   // rak efek Master (EQ/kompresor/VST di KLM) aktif → Master tetap dicampur KLM seperti dulu (mesin menerima hasil akhirnya)
-  N.mixOn = () => el() && running && ready && KM.settings.nativeMix !== false && KM.settings.nativeAudio !== false && !(KM.settings.masterFx || []).some((x) => x.on !== false);
+  // rak efek Master berisi efek bawaan → dijalankan mesin; hanya plugin .js / VST di Master yang membuat campuran kembali ke tampilan
+  N.masterFxNative = () => !(KM.settings.masterFx || []).some((x) => x.on !== false) || !!(KM.afx && KM.afx.nativeOk && KM.afx.nativeOk(KM.settings.masterFx));
+  N.mixOn = () => el() && running && ready && KM.settings.nativeMix !== false && KM.settings.nativeAudio !== false && N.masterFxNative();
   function mixLvl(rest) {
     mixAt = performance.now();
     const [srcs, buses] = rest.split('|');
@@ -891,6 +895,10 @@
     if ((inp.type === 'klmcam' || inp.type === 'call') && inp.rt.host && inp.rt.nAudio && KM.link) return KM.link.hostAudId(inp); // N6: suara HP sudah dikirim proses kamera ke mesin
     return '';
   };
+  /** rak efek di mesin: id sumber atau '_master' */
+  N.afx = function (id, spec) { const k = 'fx:' + id; if (!N.mixOn() || aSent.get(k) === spec) return; aSent.set(k, spec); cmd('afx ' + id + ' ' + (spec === '-' ? '-' : KM.afx.hex(spec))); };
+  N.cmdRaw = (l) => { if (running && ready) cmd(l); };
+  N.fxGr = new Map();
   N.aset = function (id, kv) { if (!N.mixOn() || aSent.get(id) === kv) return; aSent.set(id, kv); cmd('aset ' + id + ' ' + kv); };
   N.abus = function (n, kv) { const k = '#' + n; if (!N.mixOn() || aSent.get(k) === kv) return; aSent.set(k, kv); cmd('abus ' + n + ' ' + kv); };
   N.aout = function (n, label) { const k = 'o' + n, v = label ? hexStr(label) : '-'; if (!N.mixOn() || aSent.get(k) === v) return; aSent.set(k, v); aoutSt.set(n, { label: label || '', ok: false, err: '' }); cmd('aout ' + n + ' ' + v); };
@@ -992,7 +1000,7 @@
     }
     for (const [id, x] of ains) if (!seen.has(x.owner)) { ains.delete(id); cmd('ain ' + id + ' -'); }
   }
-  N.mixReset = () => { mixSent = false; ammSent = false; aSent.clear(); aoutSt.clear(); for (const x of ains.values()) x.label = ''; };
+  N.mixReset = () => { mixSent = false; ammSent = false; aSent.clear(); if (KM.afx && KM.afx.irReset) KM.afx.irReset(); aoutSt.clear(); for (const x of ains.values()) x.label = ''; };
 
   // ---------- output native (Fase 4b): rekam & streaming dikodekan mesin native dari Program native ----------
   const outs = new Map(); // oid → { kind, enc, hw, wait, stopWait, err, frames }

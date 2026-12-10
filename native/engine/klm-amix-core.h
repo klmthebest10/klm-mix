@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include <cstdlib>
+#include "klm-amix-fx.h"
 
 namespace amix {
 
@@ -45,6 +46,7 @@ struct Src {
   bool local = false;  // mic yang ditangkap mesin (ain): PCM tidak dikirim ke KLM (KLM membuka mic sendiri)
   bool remote = false; // diproses KLM (efek/VST): PCM diteruskan ke KLM, tidak dicampur di sini
   bool toKlm = false;  // PCM tetap diteruskan ke KLM walau dicampur di sini (k=1)
+  std::shared_ptr<fx::Rack> rack; // rak efek input (afx) — dijalankan pertama, sama dengan urutan strip KLM
   float rv = 0;        // kirim ke reverb bersama (0..1, sesudah fader — seperti panel audio KLM)
   float hp = 0; Biquad hpf; float hpSet = -1; // high-pass (Hz, 0 = mati)
   float gain = 1, pan = 0; bool mute = false, solo = false; unsigned sends = 0; // belum diatur KLM = tidak dikirim ke bus mana pun
@@ -88,6 +90,7 @@ struct Src {
     return true;
   }
   void process(float* b) {
+    if (rack) rack->run(b, BLK); // rak efek (sebelum trim, seperti strip KLM)
     // delay (sinkron bibir)
     const size_t dn = (size_t)std::max(0.f, std::min(2000.f, delayMs)) * RATE / 1000 * 2;
     if (dn) {
@@ -226,6 +229,7 @@ struct Mixer {
   float out[NBUS + 1][BLK * 2]; // [NBUS] = monitor (Master, atau jumlah sumber solo)
   float nat[BLK * 2];             // jumlah sumber yang suaranya TIDAK ada di KLM (bukan mic mesin, bukan HP proses kamera "H…",
                                   // bukan sumber KLM "_…", bukan sumber ber-efek) ke Master — untuk mix-minus tamu KLM Call
+  fx::Rack mrack; // rak efek Master (sesudah fader Master, sebelum limiter — sama dengan KLM)
   TpLimiter mlim; Loud loud; Reverb rvb; float rvRet = 0.9f; int rvTail = 0;
   Mixer() { bus[0].lim = true; }
   std::shared_ptr<Src> get(const std::string& id, bool make) {
@@ -235,6 +239,24 @@ struct Mixer {
     auto s = std::make_shared<Src>(); s->id = id; srcs[id] = s; return s;
   }
   void del(const std::string& id) { std::lock_guard<std::mutex> l(mx); srcs.erase(id); }
+  /** rak efek input (id sumber) atau Master ("#0") */
+  void setFx(const std::string& id, const std::string& spec) {
+    if (id == "#0" || id == "_master") { mrack.setSpec(spec); return; }
+    auto s = get(id, true); std::shared_ptr<fx::Rack> r;
+    { std::lock_guard<std::mutex> l(s->mx); if (!s->rack) s->rack = std::make_shared<fx::Rack>(); r = s->rack; }
+    r->setSpec(spec);
+  }
+  void fxReprepare() {
+    mrack.reprepare(); std::vector<std::shared_ptr<Src>> list; { std::lock_guard<std::mutex> l(mx); for (auto& kv : srcs) list.push_back(kv.second); }
+    for (auto& s : list) { std::shared_ptr<fx::Rack> r; { std::lock_guard<std::mutex> l(s->mx); r = s->rack; } if (r) r->reprepare(); }
+  }
+  /** pengurangan gain kompresor/limiter rak: "#0:id=-35,id=..;sumber:id=.." */
+  std::string fxMeters() {
+    std::string o; const std::string m0 = mrack.meters(); if (!m0.empty()) o += "#0:" + m0;
+    std::vector<std::shared_ptr<Src>> list; { std::lock_guard<std::mutex> l(mx); for (auto& kv : srcs) list.push_back(kv.second); }
+    for (auto& s : list) { std::shared_ptr<fx::Rack> r; { std::lock_guard<std::mutex> l(s->mx); r = s->rack; } if (!r) continue; const std::string m = r->meters(); if (!m.empty()) o += (o.empty() ? "" : ";") + s->id + ":" + m; }
+    return o;
+  }
   // satu blok 10 ms ke out[bus]
   void block() {
     for (auto& b : out) std::fill(b, b + BLK * 2, 0.f);
@@ -259,6 +281,7 @@ struct Mixer {
       Bus& B = bus[b]; float* o = out[b]; const float g = B.mute ? 0.f : B.gain; float m0 = 0, m1 = 0;
       if (b == 0) { // Master: gain → limiter true-peak → mute (urutan sama dengan KLM) → meter & loudness
         const float gg = B.gain; for (int i = 0; i < BLK * 2; i++) o[i] *= gg;
+        mrack.run(o, BLK);
         mlim.on = B.lim; mlim.run(o);
         if (B.mute) std::fill(o, o + BLK * 2, 0.f);
         for (int i = 0; i < BLK; i++) { m0 = std::max(m0, std::fabs(o[i * 2])); m1 = std::max(m1, std::fabs(o[i * 2 + 1])); }

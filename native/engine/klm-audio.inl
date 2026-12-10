@@ -11,12 +11,16 @@
 //   abus <0..7> <k=v,...>            parameter bus (0 = Master, 1..7 = A..G): g m lim; Master juga lc (plafon dBTP) lr (release ms)
 //   amm <0|1>                        kirim jumlah sumber mesin ke KLM (sumber "_nat" lewat fd 4) untuk mix-minus tamu KLM Call
 //   aloudreset                       ulang meter loudness Integrated / True Peak maks.
+//   afx <id|#0> <specHex>            rak efek input (id sumber) atau Master (#0); spec (hex UTF-8, "-" = kosong): slot
+//                                    "id|tipe|on|mix|k=v,…" dipisah ';'
+//   airload <namaHex> <pathHex>      muat file impulse response (wav/flac/mp3) untuk reverb "ir:<namaHex>"
 //   aout <0..8> <namaHex|->          putar bus ke perangkat keluaran (8 = monitor: Master / sumber solo; nama perangkat / "default"; - = berhenti)
 //   ain <id> <labelHex|->            tangkap perangkat audio (mic / line in) sebagai sumber mixer
 //   apcm <id> <rate> <ch> <n>        + n byte PCM s16le (sumber dari KLM)
 //   adel <id>                        hapus sumber
 // Keluaran: alvl <id>=<pkL>,<pkR> ... |0=..|1=..   (puncak dB×10, 20×/dtk)  •  aerr <id> <pesan>  •  aok <id> <info>
 //           aloud <M> <S> <I> <TP> <TPmaks> <durasi dtk×10> <GR limiter>   (dB×10, −999 = sunyi; 10×/dtk, Master)
+//           afxgr <id>:<slot>=<dB×10>,…;…   pengurangan gain kompresor/limiter di rak efek (10×/dtk)  •  airok / airerr <namaHex>
 // Tahap 1 (mixer native penuh): selama amix 1, PCM sumber mesin TIDAK lagi dikirim ke tampilan KLM — meter, monitor, loudness,
 // reverb & solo dikerjakan di sini. Hanya sumber ber-efek/VST (r=1) atau yang diminta (k=1) yang tetap diteruskan.
 #include <mmdeviceapi.h>
@@ -98,6 +102,33 @@ static void aoutSet(int bus, const std::wstring& name) {
 }
 
 // ---- utas mixer: blok 10 ms mengikuti jam dinding
+// file impulse response → PCM float (Media Foundation) → inti mixer (resample ke 48 kHz di amix::fx::irPut)
+static void irLoadThread(std::string nameHex, std::wstring path) {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  bool ok = false; std::string err = "tidak bisa dibuka";
+  ComPtr<IMFSourceReader> rd;
+  if (SUCCEEDED(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &rd))) {
+    const DWORD AS = (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM;
+    rd->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE); rd->SetStreamSelection(AS, TRUE);
+    ComPtr<IMFMediaType> out; MFCreateMediaType(&out); out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio); out->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
+    if (SUCCEEDED(rd->SetCurrentMediaType(AS, nullptr, out.Get()))) {
+      ComPtr<IMFMediaType> cur; rd->GetCurrentMediaType(AS, &cur); UINT32 rate = 48000, ch = 2; cur->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate); cur->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &ch);
+      std::vector<float> pcm;
+      for (;;) {
+        DWORD si = 0, fl = 0; LONGLONG ts = 0; ComPtr<IMFSample> smp;
+        if (FAILED(rd->ReadSample(AS, 0, &si, &fl, &ts, &smp)) || (fl & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM))) break;
+        if (!smp) continue; ComPtr<IMFMediaBuffer> mb; if (FAILED(smp->ConvertToContiguousBuffer(&mb))) continue;
+        BYTE* p = nullptr; DWORD len = 0; if (FAILED(mb->Lock(&p, nullptr, &len))) continue;
+        pcm.insert(pcm.end(), (float*)p, (float*)p + len / 4); mb->Unlock();
+        if (pcm.size() > (size_t)rate * ch * 12) break; // IR maks. 12 dtk
+      }
+      if (ch >= 1 && pcm.size() >= ch) { amix::fx::irPut(nameHex, (int)rate, (int)ch, pcm.data(), pcm.size() / ch); ok = true; }
+      else err = "isi kosong";
+    } else err = "format tidak didukung";
+  }
+  if (ok) { g_amix.fxReprepare(); emit("airok %s", nameHex.c_str()); } else emit("airerr %s %s", nameHex.c_str(), err.c_str());
+  CoUninitialize();
+}
 static void amixThread() {
   timeBeginPeriod(1);
   double t0 = nowMs(), lvlAt = t0; unsigned long long done = 0;
@@ -135,6 +166,7 @@ static void amixThread() {
       }
     }
     if (nowMs() - lvlAt >= 50) {
+      static int fxN = 0; if (++fxN % 2 == 0) { const std::string m = g_amix.fxMeters(); static std::string lastM; if (!m.empty() || !lastM.empty()) emit("afxgr %s", m.empty() ? "-" : m.c_str()); lastM = m; }
       lvlAt = nowMs(); std::string ln = "alvl";
       auto db = [](float v) { return (int)std::lround(std::max(-600.f, amix::linDb(v) * 10.f)); };
       { std::lock_guard<std::mutex> l(g_amix.mx);
@@ -168,6 +200,8 @@ static bool amixCommand(const std::string& c, std::istringstream& is, const std:
   if (c == "abus") { int b = -1; std::string kv; is >> b >> kv; if (b == 0) g_amix.setMaster(kv); else if (b > 0 && b < amix::NBUS) amix::Mixer::setBus(g_amix.bus[b], kv); return true; }
   if (c == "amm") { int on = 0; is >> on; g_amm = on != 0; if (on) amixStart(); return true; }
   if (c == "aloudreset") { g_loudReset = true; return true; }
+  if (c == "afx") { std::string id, hx; is >> id >> hx; const std::string spec = unhex(hx); if (!id.empty()) { amixStart(); g_amix.setFx(id, spec.empty() ? "-" : spec); } return true; }
+  if (c == "airload") { std::string nh, ph; is >> nh >> ph; if (!nh.empty() && !ph.empty()) std::thread(irLoadThread, nh, widen(unhex(ph))).detach(); return true; }
   if (c == "aout") { int b = -1; std::string h; is >> b >> h; if (b >= 0 && b <= amix::NBUS) { amixStart(); aoutSet(b, widen(unhex(h))); } return true; }
   if (c == "ain") { std::string id, h; is >> id >> h; if (!id.empty() && id.size() <= 64) ainSet(id, unhex(h)); return true; }
   if (c == "adel") { std::string id; is >> id; g_amix.del(id); return true; }

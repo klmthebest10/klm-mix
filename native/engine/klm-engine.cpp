@@ -3482,6 +3482,16 @@ static int selftest(bool warp) {
           while (nowMs() < end) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
           const float rvp = g_amix.bus[0].pk[0]; command("aset tA rv=0");
           emit("  %s reverb native: Master %.3f dari kirim reverb saja", rvp > 0.02f ? "OK " : "GAGAL", rvp); if (!(rvp > 0.02f)) ok = 0;
+          // rak efek native: Gain −12 dB di input & Limiter di Master (dulu dua-duanya hanya bisa di tampilan)
+          command("aset tA s=1,g=0"); end = nowMs() + 400; while (nowMs() < end) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
+          const float p0 = g_amix.bus[0].pk[0];
+          command("afx tA 73317c6761696e7c317c317c64623d2d31322c696e763d30"); end = nowMs() + 500; while (nowMs() < end) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
+          const float p1 = g_amix.bus[0].pk[0];
+          command("afx #0 6d317c6c696d697465727c317c317c64726976653d31322c6365696c3d2d32302c72656c656173653d3830"); end = nowMs() + 500; while (nowMs() < end) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
+          const float p2 = g_amix.bus[0].pk[0]; command("afx tA -"); command("afx #0 -"); // "-" = rak kosong
+          const float d1 = amix::linDb(p1) - amix::linDb(p0), d2 = amix::linDb(p2);
+          const bool tf = std::fabs(d1 + 12) < 1.5f && d2 < -5.f && d2 > -10.f; // limiter rak = DynamicsCompressor Web Audio (makeup otomatis): +6 dBFS masuk → ±−7 dBFS
+          emit("  %s rak efek native: gain input %.1f dB (harap −12), limiter Master %.1f dBFS (harap ±−7)", tf ? "OK " : "GAGAL", d1, d2); if (!tf) ok = 0;
         }
         command("amix 0"); command("adel tA"); command("adel tB");
       }

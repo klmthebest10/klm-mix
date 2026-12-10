@@ -378,6 +378,33 @@
     return { id: 'fx' + Math.random().toString(36).slice(2, 9), type, on: true, mix: mix != null ? mix : (d.mix != null ? d.mix : 1), params: Object.assign(p, params || {}) };
   };
 
+  // ---------------- rak di mesin native (Tahap 1) ----------------
+  /** efek ini bisa dijalankan mesin? (efek bawaan — plugin .js eksternal & VST tetap di tampilan) */
+  const NATIVE = new Set(['eq5', 'filter', 'hum', 'comp', 'limiter', 'gate', 'denoise', 'nsup', 'deesser', 'agc', 'reverb', 'delay', 'chorus', 'flanger', 'tremolo', 'saturate', 'pitch', 'width', 'gain']);
+  FX.nativeType = (t) => NATIVE.has(t);
+  FX.nativeOk = (list) => (list || []).every((x) => !x || x.on === false || NATIVE.has(x.type));
+  const hexs = (t) => Array.from(new TextEncoder().encode(String(t)), (b) => b.toString(16).padStart(2, '0')).join('');
+  /** rantai efek → spec mesin: "id|tipe|on|mix|k=v,…" dipisah ';' (nama IR di-hex supaya aman) */
+  FX.spec = function (list) {
+    const parts = [];
+    for (const x of list || []) {
+      if (!x || !NATIVE.has(x.type)) continue;
+      const d = FX.defs[x.type], p = Object.assign({}, ...(d ? d.params.map((q) => ({ [q.k]: q.def })) : []), x.params || {});
+      const kv = Object.keys(p).map((k) => { let v = p[k]; if (k === 'ir' && String(v).startsWith('ir:')) { const n = String(v).slice(3); FX.irNative(n); v = 'ir:' + hexs(n); } return k + '=' + String(v).replace(/[|;,=\s]/g, ''); }).join(',');
+      parts.push([String(x.id).replace(/[|;,=\s]/g, ''), x.type, x.on === false ? 0 : 1, Math.round(KM.clamp(+x.mix, 0, 1) * 1000) / 1000, kv].join('|'));
+    }
+    return parts.length ? parts.join(';') : '-';
+  };
+  FX.hex = hexs;
+  // file impulse response dimuat mesin dari folder plugin (sekali per nama)
+  FX.irPaths = {}; const irSent = new Set();
+  FX.irNative = function (name) {
+    const N = KM.nengine; if (!N || !N.cmdRaw || irSent.has(name)) return;
+    const pth = FX.irPaths[name]; if (!pth) return;
+    irSent.add(name); N.cmdRaw('airload ' + hexs(name) + ' ' + hexs(pth));
+  };
+  FX.irReset = () => irSent.clear(); // mesin dijalankan ulang → IR dimuat lagi
+
   // ---------------- rak efek (dipasang di strip / master) ----------------
   FX.rack = function (ctx) {
     const input = ctx.createGain(), output = ctx.createGain();
@@ -404,6 +431,8 @@
     }
     /** samakan rak dengan daftar item (hanya yang berubah yang dibuat ulang) */
     R.sync = async function (list) {
+      R.lastList = list;
+      if (R.nativeHold) list = []; // rak ini sedang dijalankan mesin native → grafik audio tampilan tidak ikut memproses
       list = (list || []).filter((x) => x && FX.defs[x.type]);
       if (list.some((x) => FX.defs[x.type].worklet || FX.defs[x.type].external)) { try { await FX.addWorklet(ctx); } catch (e) { console.warn('worklet', e); } }
       for (const x of list) { const d = FX.defs[x.type]; if (d.ensure) { try { await d.ensure(ctx); } catch (e) { console.warn('fx ensure', e); } } }
@@ -419,7 +448,12 @@
     };
     R.set = (item, k, v) => { const w = R.inst.get(item.id); item.params[k] = v; if (w) { try { w.core.set(k, v); } catch (e) {} } };
     R.mix = (item) => { const w = R.inst.get(item.id); if (w) { w.item = item; w.mix(); } };
-    R.meter = (item) => { const w = R.inst.get(item.id); return w && w.core.meter ? w.core.meter() : null; };
+    R.meter = (item) => {
+      if (R.nativeHold && R.natKey) { const N = KM.nengine, v = N && N.fxGr && N.fxGr.get(R.natKey + ':' + item.id); return v == null ? (FX.defs[item.type] && /comp|limiter/.test(item.type) ? 0 : null) : v; }
+      const w = R.inst.get(item.id); return w && w.core.meter ? w.core.meter() : null;
+    };
+    /** pindahkan rak ke mesin native (on) / kembali ke tampilan (off) */
+    R.setNative = (on, key) => { on = !!on; R.natKey = key || ''; if (on === !!R.nativeHold) return; R.nativeHold = on; R.sync(R.lastList || []); };
     return R;
   };
 
@@ -458,7 +492,7 @@
     try { files = await window.klm.invoke('fx:list'); } catch (e) { return FX.external; }
     for (const f of files) {
       try {
-        if (f.kind === 'ir') { const buf = await window.klm.invoke('fx:read', f.path, 'bin'); await decodeIR(f.name.replace(/\.[^.]+$/, ''), buf); FX.external.push({ name: f.name, kind: 'ir', ok: true }); }
+        if (f.kind === 'ir') { const nm = f.name.replace(/\.[^.]+$/, ''); const buf = await window.klm.invoke('fx:read', f.path, 'bin'); await decodeIR(nm, buf); FX.irPaths[nm] = f.path; irSent.delete(nm); FX.external.push({ name: f.name, kind: 'ir', ok: true }); }
         else if (f.kind === 'js') { const code = await window.klm.invoke('fx:read', f.path, 'text'); const d = await loadJsPlugin(f.name, code); FX.external.push({ name: f.name, kind: 'js', ok: true, title: d.name }); }
       } catch (e) { FX.external.push({ name: f.name, kind: f.kind, ok: false, err: e.message }); console.warn('plugin', f.name, e); }
     }
@@ -495,6 +529,7 @@
         out.push('✓ ' + file.name);
       } catch (e) { out.push(file.name + ': ' + e.message); }
     }
+    if (files.some((f) => /\.(wav|flac|mp3|ogg|aiff?)$/i.test(f.name)) && KM.isElectron) FX.loadAll().catch(() => {}); // path IR baru → bisa dimuat mesin
     KM.changed('fx');
     return out;
   };

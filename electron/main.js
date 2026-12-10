@@ -1693,7 +1693,12 @@ function smokeTest() {
             const r = { natOn: !!A.natOn, klmMon: A.monitor.gain.value, mon: N.aoutSt.get(8) ? Object.assign({}, N.aoutSt.get(8), { retry: undefined }) : null, natKey: st.meter.natKey, nat: st.nat, meter: mt(A.readMeter(st.meter)), master: mt(A.readMeter(A.master.meter)), eng0: db(N.lvl.get('#0')), loud: { src: KM.loud.src, m: KM.loud.m, s: KM.loud.s } };
             v.audio.M = false; v.audio.rv = 0.6; A.apply(v); await w(1500); r.rvOnly = db(N.lvl.get('#0')); v.audio.rv = 0; await w(5500); r.rvOff = db(N.lvl.get('#0')); v.audio.M = true; A.apply(v);
             const an = A.ctx.createAnalyser(); an.fftSize = 2048; A.mixMinus(v); A.mmBus.connect(an); await w(2500); const buf = new Float32Array(2048); an.getFloatTimeDomainData(buf); let pk = 0; for (const x of buf) pk = Math.max(pk, Math.abs(x)); r.mm = Math.round(A.toDb(pk) * 10) / 10; r.natNode = !!A.natNode; A.mmBus.disconnect(an);
-            try { v.rt.mm.dest.disconnect(); } catch (e) {} delete v.rt.mm; return JSON.stringify(r); })()`));
+            try { v.rt.mm.dest.disconnect(); } catch (e) {} delete v.rt.mm;
+            // rak efek bawaan dijalankan mesin: Master tetap dicampur mesin, strip ber-efek tetap native, GR kompresor dari mesin
+            const m0 = db(N.lvl.get('#0')); KM.settings.masterFx = [KM.afx.newItem('gain', { db: -6 })]; await w(1200); r.mfxMix = N.mixOn(); r.mfxDb = Math.round((db(N.lvl.get('#0')) - m0) * 10) / 10;
+            const ci = KM.afx.newItem('comp', { thr: -45, ratio: 10 }); v.audio.fx = [ci]; await w(1200); r.fxNat = st.nat === N.audioIdOf(v) && !!st.nat; r.fxGr = N.fxGr.get(st.nat + ':' + ci.id); r.rackHold = !!st.rack.nativeHold;
+            KM.settings.masterFx = []; v.audio.fx = []; await w(400);
+            return JSON.stringify(r); })()`));
           log('Mixer audio native tahap 1: ' + JSON.stringify(t1));
           if (!t1.natOn || t1.klmMon !== 0) { fail++; log('GAGAL: monitor headphone masih dari AudioContext tampilan'); }
           else if (!t1.mon || t1.mon.label !== 'default' || !(t1.mon.ok || /tidak ada|tidak bisa/.test(t1.mon.err || ''))) { fail++; log('GAGAL: monitor headphone tidak dibuka mesin (aout 8)'); }
@@ -1701,7 +1706,9 @@ function smokeTest() {
           else if (t1.loud.src !== 'mesin' || !(t1.loud.m > -30 && t1.loud.m < -10)) { fail++; log('GAGAL: meter loudness (LUFS) tidak dari mesin'); }
           else if (!(t1.rvOnly > -40) || !(t1.rvOff < -55)) { fail++; log('GAGAL: reverb native (kirim reverb tanpa bus Master harus terdengar, lalu hilang)'); }
           else if (!t1.natNode || !(t1.mm > -30)) { fail++; log('GAGAL: mix-minus tamu Call tidak berisi suara sumber mesin'); }
-          else log('Mixer audio native tahap 1: OK — meter, monitor, LUFS, reverb & mix-minus dari mesin');
+          else if (!t1.mfxMix || !(t1.mfxDb < -4.5 && t1.mfxDb > -7.5)) { fail++; log('GAGAL: rak efek Master tidak dijalankan mesin (campuran kembali ke tampilan / gain tidak berpengaruh)'); }
+          else if (!t1.fxNat || !t1.rackHold || !(t1.fxGr < -1)) { fail++; log('GAGAL: rak efek input (kompresor) tidak dijalankan mesin'); }
+          else log('Mixer audio native tahap 1: OK — meter, monitor, LUFS, reverb, mix-minus & rak efek (input + Master) dari mesin');
           await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); for (const id of window.__mutedOthers || []) { const i = KM.getInput(id); if (i) { i.audio.mute = false; KM.audio.apply && KM.audio.apply(i); } } return 1; })()`);
           const near = (x) => x != null && x < (src0.max || -20) + 3.5; // dobel ≈ +6 dB
           if (!l1.el) { fail++; log('GAGAL: elemen video tidak ditangkap grafik audio (berbunyi langsung ke speaker → dobel)'); }
