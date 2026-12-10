@@ -143,6 +143,14 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.9 — Tahap 1: mixer audio native penuh
+Versi uji (beta, PC):
+- **Suara dicampur sepenuhnya di mesin native.** Suara file video, aliran, capture card, dan mic tidak lagi lewat mixer audio tampilan KLM. Tampilan hanya mengirim pengaturan (fader, mute, EQ, kompresor, gate, pan, delay, kirim bus) dan menampilkan meter.
+- **Monitor headphone dan output Bus A/B ke perangkat sekarang diputar mesin** (WASAPI), tidak lagi dari tampilan. Kalau perangkatnya dicabut atau belum ada, mesin mencoba lagi otomatis tiap 5 detik.
+- **Meter strip, meter Master/Bus, meter LUFS (Momentary, Short-term, Integrated, True Peak), dan limiter Master true-peak** dikerjakan mesin. Plafon dan release limiter dari Pengaturan tetap berlaku, dan limiter bisa dimatikan seperti biasa.
+- **Reverb bersama, solo ke monitor, dan mix-minus tamu KLM Call** juga dari mesin.
+- Masih diproses tampilan: input yang memakai rak efek/VST, KLMCAM/Call yang dipegang tampilan, Web Browser, dan rak efek Master (kalau rak efek Master aktif, seluruh campuran kembali ke tampilan seperti dulu).
+
 ### Baru di v1.22.0-beta.8 — Perbaikan input video beku
 Versi uji (beta, PC):
 - **Input video tidak beku lagi.** Di beta.6, video yang suaranya dikerjakan mesin native ikut "ditangkap" mixer audio tampilan KLM. Kalau mixer audio tampilan sedang tertahan (misalnya perangkat suara monitor bermasalah), video berhenti maju dan gambar beku. Sekarang video seperti ini tidak lagi bergantung pada mixer audio tampilan (tetap dibisukan, jadi suara juga tidak dobel). Strip audionya tetap tampil sejak awal.

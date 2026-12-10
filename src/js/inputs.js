@@ -257,7 +257,7 @@
     },
     destroy(inp) { inp.rt.gone = true; clearTimeout(inp.rt.retryT); if (inp.rt.ncam && KM.nengine) KM.nengine.camClose(inp); },
     source: (inp) => (inp.rt.ncam && KM.nengine ? KM.nengine.camSrc(inp.rt.ncam) || placeholder(inp, inp.title, KM.nengine.camErr(inp.rt.ncam) || 'Membuka kamera (mesin native)…') : vSrc(inp) || placeholder(inp, inp.title, inp.rt.err || 'Membuka kamera…')),
-    hasAudio: (inp) => !!(inp.rt.nAudio || (inp.rt.stream && inp.rt.stream.getAudioTracks().length))
+    hasAudio: (inp) => !!(inp.rt.nAudio || (inp.rt.stream && inp.rt.stream.getAudioTracks().length) || (inp.rt.ncam && KM.nengine && KM.nengine.audioIdOf && KM.nengine.audioIdOf(inp))) // suara capture card dicampur mesin (PCM tidak lagi ke tampilan)
   };
 
   T.audio = {
