@@ -706,6 +706,9 @@ function smokeTest() {
   });
   const js = (code) => mainWin.webContents.executeJavaScript(code, true);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // pindai galat: semua galat & peringatan JavaScript dari tampilan KLM selama uji dikumpulkan dan dilaporkan di akhir
+  const jsErrs = new Map();
+  try { mainWin.webContents.on('console-message', (e, level, msg, line, src) => { if (level < 3 && !/Uncaught|TypeError|ReferenceError|RangeError|SyntaxError/.test(String(msg))) return; const k = String(msg).slice(0, 220) + ' @' + String(src || '').split('/').pop() + ':' + line; jsErrs.set(k, (jsErrs.get(k) || 0) + 1); }); } catch (e) {}
   (async () => {
     let fail = 0;
     try {
@@ -1655,6 +1658,16 @@ function smokeTest() {
             return JSON.stringify({ lvl: L.join(' '), strip: sm ? Math.round(A.toDb(Math.max(sm.peakL, sm.peakR)) * 10) / 10 : null, kM: st ? st.kM.gain.value : null, toM: st ? st.toM.gain.value : null, strips: [...A.strips].map(([k, x]) => { const i = KM.getInput(k), m = A.readMeter(x.meter); return k + ':' + (i ? i.type + ':' + i.title : (x.inp ? 'HILANG:' + x.inp.type + ':' + x.inp.title : '?')) + ':src=' + (x.src && x.src.mediaElement ? 'el' : x.src === (x.inp && x.inp.rt.pcmNode) ? 'pcm' : x.src ? x.src.constructor.name : '-') + ':kM=' + x.kM.gain.value + ':nat=' + x.nat + ':' + Math.round(A.toDb(Math.max(m.peakL, m.peakR))); }), nAudioId: v.rt.nAudioId, rate: v.rt.nAudioRate, media: [...KM.nengine.mediaIds ? KM.nengine.mediaIds() : []] }); })()`));
           const jsMax = Math.max(...pk.filter((x, i) => i % 2 === 0)), engMax = Math.max(...pk.filter((x, i) => i % 2 === 1 && x != null));
           log('Suara tidak dobel: sumber ' + JSON.stringify(src0) + ' • strip ' + JSON.stringify(l1) + ' • puncak Master KLM ' + jsMax + ' dB, mesin ' + engMax + ' dB • rekaman ' + JSON.stringify(rv) + ' ' + recF);
+          // video TIDAK BOLEH beku karena audio: AudioContext KLM tertahan (tidak bisa dilanjutkan) → video & gambar mesin tetap jalan
+          const fz = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms)); const v = KM.getInput(window.__nada), el = v.rt.el, c = KM.audio.ctx, res0 = c.resume.bind(c);
+            const r = { engMuted: el.muted, eng: KM.nengine.mediaAudOn(v) };
+            c.resume = () => Promise.resolve(); await c.suspend(); await w(1200);
+            const t0 = el.currentTime; await w(2500); r.adv = +(el.currentTime - t0).toFixed(2); r.mutedWhileStuck = el.muted; r.state = c.state; r.ok = KM.audio.ctxWatch.ok;
+            c.resume = res0; await c.resume(); await w(1200); r.after = c.state; return JSON.stringify(r); })()`));
+          log('Video tidak beku karena audio: ' + JSON.stringify(fz));
+          if (!(fz.adv > 1.5)) { fail++; log('GAGAL: video beku saat AudioContext KLM tertahan'); }
+          else if (fz.eng && !fz.engMuted) { fail++; log('GAGAL: elemen video tidak dibisukan padahal suaranya dari mesin native'); }
+          else log('Video tidak beku karena audio: OK');
           await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); for (const id of window.__mutedOthers || []) { const i = KM.getInput(id); if (i) { i.audio.mute = false; KM.audio.apply && KM.audio.apply(i); } } return 1; })()`);
           const near = (x) => x != null && x < (src0.max || -20) + 3.5; // dobel ≈ +6 dB
           if (!l1.el) { fail++; log('GAGAL: elemen video tidak ditangkap grafik audio (berbunyi langsung ke speaker → dobel)'); }
@@ -1791,6 +1804,8 @@ function smokeTest() {
       if (c.r !== 'quit' || c.rec || size < 20000) { fail++; log('GAGAL: urutan penutupan / rekaman tidak tuntas'); }
       if (T.revealBy !== 'ready') { fail++; log('GAGAL: jendela utama tidak muncul lewat sinyal siap (' + T.revealBy + ')'); }
     } catch (e) { fail++; log('GAGAL penutupan: ' + e.message); }
+    log('Pindai galat JavaScript tampilan: ' + (jsErrs.size ? jsErrs.size + ' jenis' : 'bersih'));
+    for (const [k, n] of [...jsErrs].sort((x, y) => y[1] - x[1]).slice(0, 40)) log('  galat JS ×' + n + ': ' + k);
     log(fail ? 'HASIL: GAGAL (' + fail + ')' : 'HASIL: OK');
     app.on('will-quit', () => log('will-quit')); app.on('quit', () => log('quit'));
     process.on('exit', (c) => log('process exit ' + c));

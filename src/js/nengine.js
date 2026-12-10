@@ -811,6 +811,8 @@
     if (inp.rt.pcmNode) { try { inp.rt.pcmNode.port.close(); inp.rt.pcmNode.disconnect(); } catch (e) {} inp.rt.pcmNode = null; inp.rt.pcmWait = false; }
     if (KM.audio) KM.audio.attach(inp, true); // kembali ke suara elemen / stream biasa
   }
+  // suara input media sedang / akan dikerjakan mesin native (dipakai audio.js: elemen video dibisukan, tidak ditangkap AudioContext)
+  N.mediaAudOn = (inp) => { if (!el() || !running || !ready || !audioWanted()) return false; const id = curId.get(inp.id), m = id && media.get(id); return !!(m && m.aud && !m.noAudio); };
   N.mediaIds = () => [...media].map(([id, m]) => id + ':' + m.owner + ':' + (m.aud ? 'aud' : '-')); // diagnosa
   N.pcmIn = function (d) {
     if (!d || !d.pcm) return;

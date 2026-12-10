@@ -64,8 +64,9 @@
     A.soloBus.connect(A.monitor);
     A.setMonitor(KM.settings.monitorAudio);
     if (KM.settings.audioOutDevice && ctx.setSinkId) ctx.setSinkId(KM.settings.audioOutDevice).catch(() => {});
-    const resume = () => { if (ctx.state !== 'running') ctx.resume(); };
+    const resume = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
     ['click', 'keydown', 'pointerdown'].forEach((e) => window.addEventListener(e, resume, { capture: true }));
+    setInterval(ctxWatch, 500);
     A.ready = true;
     if (KM.loud) KM.loud.attach(A); // meter LUFS + limiter true-peak
     setInterval(A.updateAuto, 40);
@@ -135,8 +136,7 @@
       else if (inp.rt.toneSrc) src = inp.rt.toneSrc;
     } catch (e) { console.warn('audio attach', e); }
     if (!src) return null;
-    // suara diambil dari mesin (PCM) → elemen dibisukan juga (pengaman ganda: walau elemen gagal ditangkap, tidak ada suara kedua)
-    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) el.muted = src === inp.rt.pcmNode;
+    elMute(inp);
     if (st && force) { st.src = src; src.connect(st.trim); return st; }
 
     const trim = ctx.createGain();
@@ -223,6 +223,37 @@
   };
 
   /** Audio-follow-video (Auto) + noise gate, dijalankan berkala */
+  // ---------- VIDEO TIDAK BOLEH BEKU KARENA AUDIO ----------
+  // Elemen <video> yang suaranya ditangkap grafik audio KLM (MediaElementSource) BERHENTI MAJU bila AudioContext tidak berjalan
+  // (tertahan / perangkat suara keluaran hilang / macet) — gambar beku. Jadi:
+  //  • suara video dikerjakan mesin native (PCM) → elemen selalu dibisukan (tidak bergantung pada AudioContext sama sekali);
+  //  • AudioContext tidak berjalan → semua elemen yang tertangkap dibisukan sementara (gambar tetap jalan), dinyalakan lagi saat pulih;
+  //  • AudioContext macet karena perangkat keluaran → coba lanjutkan, lalu kembali ke perangkat bawaan Windows.
+  const CW = A.ctxWatch = { ok: true, lastT: -1, stuckAt: 0, healed: false };
+  function ctxOk() { return CW.ok; }
+  function ctxWatch() {
+    const c = A.ctx; if (!c) return;
+    const t = c.currentTime, now = performance.now();
+    let ok = c.state === 'running';
+    if (ok && t === CW.lastT) { if (!CW.stuckAt) CW.stuckAt = now; if (now - CW.stuckAt > 1500) ok = false; } else CW.stuckAt = 0;
+    CW.lastT = t;
+    if (!ok) {
+      if (c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {});
+      if (!CW.healed && CW.badSince && now - CW.badSince > 4000 && c.setSinkId && c.sinkId) { CW.healed = true; c.setSinkId('').catch(() => {}); try { KM.health && KM.health.note && KM.health.note('Audio monitor macet di perangkat terpilih — dipindah ke perangkat bawaan'); } catch (e) {} }
+      if (!CW.badSince) CW.badSince = now;
+    } else CW.badSince = 0;
+    if (ok !== CW.ok) { try { KM.health && KM.health.note && KM.health.note(ok ? 'Audio KLM berjalan lagi' : 'Audio KLM tidak berjalan (' + c.state + ') — video dibisukan sementara agar gambar tidak beku'); } catch (e) {} CW.ok = ok; if (!ok) console.warn('[KLM] AudioContext tidak berjalan (' + c.state + ') — elemen video dibisukan sementara agar gambar tidak beku'); }
+    for (const inp of KM.state.inputs) if (inp.rt.el || inp.rt.v) elMute(inp); // juga mengikuti perubahan suara mesin (naud)
+  }
+  /** elemen media input dibisukan bila suaranya dari mesin native atau AudioContext sedang tidak berjalan */
+  function elMute(inp) {
+    const N = KM.nengine, eng = !!(N && N.mediaAudOn && N.mediaAudOn(inp));
+    for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) {
+      const st = A.strips.get(inp.id), m = eng || !ctxOk() || !!(inp.rt.pcmNode && st && st.src === inp.rt.pcmNode);
+      if (el.muted !== m) el.muted = m;
+    }
+  }
+  A.elMute = elMute;
   A.updateAuto = function () {
     if (!ctx) return;
     const t = ctx.currentTime;
