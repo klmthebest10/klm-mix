@@ -12,9 +12,9 @@
   const EV = ['loadedmetadata', 'loadeddata', 'canplay', 'play', 'playing', 'pause', 'ended', 'error', 'timeupdate', 'seeking', 'seeked', 'ratechange', 'durationchange'];
 
   class NMedia extends EventTarget {
-    constructor() {
+    constructor(kind) {
       super();
-      this.isNMedia = true; this.tagName = 'VIDEO'; this.nodeName = 'VIDEO';
+      this.isNMedia = true; this.tagName = this.nodeName = kind === 'audio' ? 'AUDIO' : 'VIDEO'; this._kind = kind === 'audio' ? 'audio' : 'video';
       this._el = null; this._src = ''; this._loop = false; this._rate = 1; this._muted = false; this._vol = 1;
       this._paused = true; this._t0 = 0; this._w0 = now(); this._dur = NaN; this._ended = false; this._rs = 0; this._vw = 0; this._vh = 0;
       this._mode = ''; this._fail = ''; this._tuAt = 0; this.autoplay = false; this.preload = 'auto'; this.crossOrigin = 'anonymous';
@@ -45,7 +45,7 @@
     }
     _real() {
       if (this._el) return this._el;
-      const e = this._el = document.createElement('video');
+      const e = this._el = document.createElement(this._kind);
       e.playsInline = true; e.preload = 'auto'; e.crossOrigin = 'anonymous'; e.disablePictureInPicture = true; e.style.cssText = 'width:2px;height:2px';
       try { (KM.mediaPool ? KM.mediaPool() : document.body).appendChild(e); } catch (x) {}
       e.addEventListener('loadedmetadata', () => { if (e._nmT > 0.05) { try { e.currentTime = e._nmT; } catch (x) {} } if (e._nmPlay) e.play().catch(() => {}); e._nmT = 0; e._nmPlay = false; });

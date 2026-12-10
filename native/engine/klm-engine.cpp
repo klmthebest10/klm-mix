@@ -731,6 +731,28 @@ static void vOpen(const std::string& id, const std::string& path, bool live = fa
   g_vplay[id] = v; g_cams[id] = v->cam;
   std::thread(vThread, v, widen(path)).detach();
 }
+// Tahap 2: file audio (MP3/WAV/…) dibuka mesin tanpa gambar — jam putar & dekode suara sama dengan file video (vAudThread)
+static void aOpenThread(std::shared_ptr<VPlay> v) {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  ComPtr<IMFSourceReader> rd; double dur = 0;
+  if (FAILED(MFCreateSourceReaderFromURL(v->path.c_str(), nullptr, &rd))) { emit("srcerr %s file audio tidak bisa dibuka", v->id.c_str()); CoUninitialize(); return; }
+  rd->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE);
+  if (FAILED(rd->SetStreamSelection((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE))) { emit("srcerr %s file tanpa audio", v->id.c_str()); CoUninitialize(); return; }
+  PROPVARIANT pv; PropVariantInit(&pv);
+  if (SUCCEEDED(rd->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &pv))) dur = pv.uhVal.QuadPart / 1e7;
+  PropVariantClear(&pv);
+  { std::lock_guard<std::mutex> l(v->mx); v->odur = dur; v->okd = true; }
+  emit("vok %s 0 0 %.3f", v->id.c_str(), dur);
+  CoUninitialize();
+}
+static void aOpen(const std::string& id, const std::string& path) {
+  { auto it = g_vplay.find(id); if (it != g_vplay.end()) { VPlay& o = *it->second; if (!o.stop && o.okd && o.path == widen(path)) { emit("vok %s 0 0 %.3f %.3f", id.c_str(), o.odur, vClock(o)); return; } } }
+  vClose(id);
+  if (!initMF()) { emit("srcerr %s Media Foundation tidak tersedia", id.c_str()); return; }
+  auto v = std::make_shared<VPlay>(); v->id = id; v->path = widen(path); v->aWall = nowMs();
+  g_vplay[id] = v;
+  std::thread(aOpenThread, v).detach();
+}
 static void vAudio(const std::string& id, bool on) {
   auto it = g_vplay.find(id); if (it == g_vplay.end()) return;
   auto v = it->second; v->audOn = on; v->cv.notify_all();
@@ -2841,6 +2863,8 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
       if (!openWin(*s, id, (HWND)(uintptr_t)hv)) return;
     } else if (kind == "video" || kind == "live") {
       std::string ph; is >> ph; vOpen(id, unhex(ph), kind == "live"); return; // ditampilkan lewat jalur kamera (tekstur dekoder)
+    } else if (kind == "audio") {
+      std::string ph; is >> ph; aOpen(id, unhex(ph)); return;
     } else if (kind == "delay") { std::string src; double ms = 2000; is >> src >> ms; if (src.empty() || src == id) return; delaySet(id, src, ms); return;
     } else { emit("srcerr %s jenis tidak didukung", id.c_str()); return; }
     g_src[id] = std::move(s);

@@ -283,7 +283,7 @@ process.on('unhandledRejection', (e) => { console.warn('[KLM] unhandledRejection
 // ---------------- IPC ----------------
 const vstMgr = require('./vst').setup({ win: () => mainWin });
 const airplay = require('./airplay').setup({ win: () => mainWin, server, configDir: server.configDir });
-const procAudio = require('./procaudio').setup({ win: () => mainWin, server });
+const procAudio = require('./procaudio').setup({ win: () => mainWin, server, nEngine: { apcm: (id, b) => nEngine.apcm(id, b) } }); // nEngine dibuat di baris berikut
 const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } } }); // mesin video native (eksperimen)
 try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); server.hub.setNativePipe(nEngine.pipeTap); } catch (e) {}
 // output yang sedang berjalan (streaming / rekam native): tampilan tidak dimuat ulang otomatis selama ada siaran
@@ -1238,6 +1238,18 @@ function smokeTest() {
             else if (!(t2.rs >= 4) || !(t2.dur > 0) || !(t2.adv > 0.5) || !t2.pauseOk || t2.seek !== 0.5) { fail++; log('GAGAL: jam putar pemutar maya (durasi / maju / jeda / lompat) tidak benar'); }
             else if (!/VideoFrame/.test(t2.frame || '')) { fail++; log('GAGAL: frame file video dari mesin tidak sampai ke tampilan (tekstur bersama)'); }
             else log('Tahap 2 file video native: OK — hanya mesin yang mendekode, jam & frame tampilan dari mesin');
+            // Tahap 2: tangkap layar penuh hanya oleh mesin (DXGI) — peramban tidak membuka getUserMedia
+            try {
+              const scs = await require('electron').desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } });
+              if (scs[0]) {
+                const sc = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms)); const i = KM.inputs.create('screen', { title: 'uji layar', opts: { sourceId: ${JSON.stringify(scs[0].id)} } });
+                  let sp = null; for (let k = 0; k < 40 && !sp; k++) { await w(150); sp = KM.nengine.specOf(i); }
+                  const r = { engCap: !!i.rt.engCap, stream: !!i.rt.stream, ready: !!i.rt.ready, spec: sp }; KM.inputs.remove(i); return JSON.stringify(r); })()`));
+                log('Tahap 2 tangkap layar native: ' + JSON.stringify(sc));
+                if (!sc.engCap || sc.stream || !/^screen /.test(sc.spec || '')) { fail++; log('GAGAL: tangkap layar masih dibuka peramban / tidak ditangkap mesin'); }
+                else log('Tahap 2 tangkap layar native: OK — hanya mesin yang menangkap layar');
+              }
+            } catch (e) { fail++; log('GAGAL uji tangkap layar: ' + e.message); }
             await js('KM.inputs.remove(window.__nvid); KM.inputs.remove(window.__nimg); 1');
             const svg = path.join(out, 'native.svg');
             fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#14a050"/></svg>');
@@ -1698,6 +1710,11 @@ function smokeTest() {
             const m0 = db(N.lvl.get('#0')); KM.settings.masterFx = [KM.afx.newItem('gain', { db: -6 })]; await w(1200); r.mfxMix = N.mixOn(); r.mfxDb = Math.round((db(N.lvl.get('#0')) - m0) * 10) / 10;
             const ci = KM.afx.newItem('comp', { thr: -45, ratio: 10 }); v.audio.fx = [ci]; await w(1200); r.fxNat = st.nat === N.audioIdOf(v) && !!st.nat; r.fxGr = N.fxGr.get(st.nat + ':' + ci.id); r.rackHold = !!st.rack.nativeHold;
             KM.settings.masterFx = []; v.audio.fx = []; await w(400);
+            // Tahap 2: File Audio didekode mesin (pemutar maya, elemen <audio> tidak memuat file)
+            const af = KM.inputs.create('audiofile', { title: 'nada file audio', opts: { url: v.opts.url } }); await w(2500); KM.inputs.play(af); await w(2000);
+            const afId = N.audioIdOf(af), afEl = af.rt.el; const t0a = afEl.currentTime; await w(800);
+            r.af = { isN: !!afEl.isNMedia, eng: !!afEl.engine, loaded: !!(afEl._el && afEl._el.getAttribute('src')), id: afId, lvl: afId ? db(N.lvl.get(afId)) : null, adv: Math.round((afEl.currentTime - t0a) * 10) / 10, dur: afEl.duration };
+            KM.inputs.remove(af); await w(300);
             // plugin VST di rak input yang dicampur mesin → helper dijalankan mesin (bukan tampilan)
             const vp = ${JSON.stringify(process.env.KLM_VSTTEST || '')};
             if (vp && (await KM.vst.ready())) {
@@ -1718,6 +1735,7 @@ function smokeTest() {
           else if (!t1.natNode || !(t1.mm > -30)) { fail++; log('GAGAL: mix-minus tamu Call tidak berisi suara sumber mesin'); }
           else if (!t1.mfxMix || !(t1.mfxDb < -4.5 && t1.mfxDb > -7.5)) { fail++; log('GAGAL: rak efek Master tidak dijalankan mesin (campuran kembali ke tampilan / gain tidak berpengaruh)'); }
           else if (!t1.fxNat || !t1.rackHold || !(t1.fxGr < -1)) { fail++; log('GAGAL: rak efek input (kompresor) tidak dijalankan mesin'); }
+          else if (!t1.af || !t1.af.isN || !t1.af.eng || t1.af.loaded || !t1.af.id || !(t1.af.lvl > -40) || !(t1.af.adv > 0.4)) { fail++; log('GAGAL: File Audio tidak didekode mesin (Tahap 2)'); }
           else if (t1.vst && (t1.vst.status !== 'ok' || !t1.vst.nat || t1.vst.inKlm || Math.abs(t1.vst.gain - 6) > 1.5 || !t1.vst.params || !t1.vst.gone)) { fail++; log('GAGAL: plugin VST di rak yang dicampur mesin tidak dijalankan mesin dengan benar'); }
           else log('Mixer audio native tahap 1: OK — meter, monitor, LUFS, reverb, mix-minus, rak efek (input + Master)' + (t1.vst ? ' & plugin VST' : '') + ' dari mesin');
           await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); for (const id of window.__mutedOthers || []) { const i = KM.getInput(id); if (i) { i.audio.mute = false; KM.audio.apply && KM.audio.apply(i); } } return 1; })()`);
