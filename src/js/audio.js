@@ -96,10 +96,20 @@
     if (!deviceId) { if (el) { el.pause(); el.srcObject = null; } return; }
     if (!el) { el = A.busOutEls[b] = new Audio(); }
     el.srcObject = A.busOf(b).dest.stream;
-    if (A.natOn) { el.pause(); return; } // mixer native: bus dikirim mesin langsung ke perangkat (natSync)
+    if (A.natOn || !A.busOn(b)) { el.pause(); return; } // mixer native: bus dikirim mesin langsung ke perangkat (natSync); bus nonaktif: tidak dikirim
     try { if (el.setSinkId) await el.setSinkId(deviceId); await el.play(); } catch (e) { KM.toast('Gagal output bus ' + b + ': ' + e.message, 'warn'); }
   };
   A.busOf = (n) => (n === 'A' ? A.busA : n === 'B' ? A.busB : A.master);
+  /** Bus A / B aktif? (Pengaturan → Audio). Belum pernah diatur: aktif bila sudah dipakai (perangkat output / input mengirim ke bus itu) */
+  A.busOn = (b) => {
+    const o = KM.settings.busOn; if (o && b in o) return !!o[b];
+    return !!((KM.settings.busDevice || {})[b] || KM.state.inputs.some((i) => i.audio && i.audio[b]));
+  };
+  A.setBusOn = (b, on) => {
+    KM.settings.busOn = Object.assign({ A: A.busOn('A'), B: A.busOn('B') }, KM.settings.busOn, { [b]: !!on });
+    const d = (KM.settings.busDevice || {})[b]; if (d) A.setBusDevice(b, d);
+    KM.saveSettings(); KM.changed('audio');
+  };
   A.setOutDelay = (ms) => { if (!ctx) return; for (const b of [A.master, A.busA, A.busB]) if (b && b.odly) b.odly.delayTime.setTargetAtTime(KM.clamp((ms || 0) / 1000, 0, 2), ctx.currentTime, 0.02); };
   A.setBusVol = (n, v) => { const b = A.busOf(n); b.vol = KM.clamp(v, 0, 100); b.gain.gain.setTargetAtTime(A.volToGain(b.vol), ctx.currentTime, 0.02); KM.changed('audio-vol'); }; // 'audio-vol': panel tidak disusun ulang saat fader Master/Bus digeser
   A.setBusMute = (n, m) => { const b = A.busOf(n); b.muted = m == null ? !b.muted : !!m; b.mute.gain.setTargetAtTime(b.muted ? 0 : 1, ctx.currentTime, 0.01); KM.changed('audio'); };
@@ -113,6 +123,7 @@
   // waktu elemen) ikut membeku. Kini setiap sumber elemen juga tersambung permanen ke penarik bisu (gain 0 → keluaran).
   function nullSink() { if (!A.nullSink) { A.nullSink = ctx.createGain(); A.nullSink.gain.value = 0; A.nullSink.connect(ctx.destination); } return A.nullSink; }
   function elSrc(el) {
+    if (el && el.isNMedia) el = el.realEl(); // pemutar maya (Tahap 2): yang ditangkap elemen aslinya (hanya terpakai bila mesin tidak membawa suaranya)
     if (!el._klmSrc) { el._klmSrc = ctx.createMediaElementSource(el); try { el._klmSrc.connect(nullSink()); } catch (e) {} }
     return el._klmSrc;
   }
@@ -279,7 +290,9 @@
       const st = A.strips.get(inp.id), m = eng || !ctxOk() || !!(inp.rt.pcmNode && st && st.src === inp.rt.pcmNode);
       if (el.muted !== m) el.muted = m;
       // elemen yang sudah tertangkap & macet karena AudioContext tertahan: bisukan lalu "tendang" (lompat ke posisinya sendiri)
-      if (el._klmSrc && !ctxOk() && !el.paused && el.readyState >= 2) {
+      const r = el.isNMedia ? el._el : el; // pemutar maya: yang bisa macet hanya elemen aslinya (mode cadangan)
+      if (r && r._klmSrc && !ctxOk() && !r.paused && r.readyState >= 2) {
+        const el = r;
         const t = el.currentTime;
         if (el._klmLastT === t) { if ((el._klmStuck = (el._klmStuck || 0) + 1) === 2) { try { el.currentTime = t + 0.001; } catch (e) {} } else if (el._klmStuck === 4) { try { el.pause(); el.play().catch(() => {}); } catch (e) {} } }
         else el._klmStuck = 0;
@@ -368,7 +381,7 @@
     const mon = KM.settings.monitorAudio ? outLabel(KM.settings.audioOutDevice) : null;
     if (mon !== '') N.aout(8, mon || '');
     const bd = KM.settings.busDevice || {};
-    ['A', 'B'].forEach((b, k) => { const l = bd[b] ? outLabel(bd[b]) : null; if (l !== '') N.aout(k + 1, l || ''); });
+    ['A', 'B'].forEach((b, k) => { const l = bd[b] && A.busOn(b) ? outLabel(bd[b]) : null; if (l !== '') N.aout(k + 1, l || ''); });
     N.amm(KM.state.inputs.some((i) => i.rt.mm)); // mix-minus tamu Call butuh jumlah sumber mesin
   }
   // mix-minus: jumlah sumber mesin (tanpa salinan di KLM) → bus mix-minus KLM

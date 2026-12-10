@@ -63,7 +63,8 @@
         gear: b === 'M' ? h('button.cb.fx' + ((KM.settings.masterFx || []).some((x) => x.on !== false) ? '.on' : ''), { style: { width: '100%' }, title: 'Rak efek Master (EQ, kompresor, limiter siaran…)', onclick: () => KM.afx.open('master') }, 'FX Master' + ((KM.settings.masterFx || []).length ? ' ' + KM.settings.masterFx.length : '')) : null
       });
     };
-    mx.append(busStrip('M', 'MASTER'), loudStrip(), busStrip('A', 'Bus A'), busStrip('B', 'Bus B'));
+    // Bus A / B hanya tampil bila diaktifkan (Pengaturan → Audio); loudness (LUFS) ada di Pengaturan → Audio
+    mx.append(busStrip('M', 'MASTER'), ...['A', 'B'].filter((b) => A.busOn(b)).map((b) => busStrip(b, 'Bus ' + b)));
     S.inputs.forEach((inp) => {
       const st = A.strips.get(inp.id); if (!st) return;
       const a = inp.audio;
@@ -73,7 +74,7 @@
         buttons: [cb('🔇', a.mute, 'mute', 'Mute', () => { KM.audio.set(inp, 'mute', null); renderAudio(); }),
           cb('S', a.solo, 'solo', 'Solo (dengar di headphone saja)', () => { KM.audio.set(inp, 'solo', !a.solo); renderAudio(); }),
           cb('A', a.auto, 'auto', 'Auto: audio ikut video (hanya bunyi saat di Program)', () => { KM.audio.set(inp, 'auto', !a.auto); renderAudio(); })],
-        buses: [tog('M', 'Kirim ke Master'), tog('A', 'Kirim ke Bus A'), tog('B', 'Kirim ke Bus B')],
+        buses: [tog('M', 'Kirim ke Master')].concat(['A', 'B'].filter((b) => A.busOn(b)).map((b) => tog(b, 'Kirim ke Bus ' + b))),
         gear: h('div.sb2', h('button.cb.fx' + ((a.fx || []).some((x) => x.on !== false) ? '.on' : ''), { title: 'Rak efek & plugin: ' + ((a.fx || []).map((x) => (KM.afx.defs[x.type] || {}).name).filter(Boolean).join(' → ') || 'kosong'), onclick: () => KM.afx.open(inp) }, 'FX' + ((a.fx || []).length ? ' ' + a.fx.length : '')),
           h('button.cb', { title: 'Pengaturan audio input (EQ dasar, gate, delay, routing)', onclick: () => KM.dialogs.inputSettings(inp, 'audio') }, KI.el('settings')))
       }));
@@ -86,8 +87,13 @@
     if (!A.strips.size) mx.append(h('div.muted', { style: { alignSelf: 'center', padding: '10px' } }, 'Tambahkan input video/kamera/mic/KLMCAM untuk memunculkan channel audio.'));
     box.replaceChildren(mx);
   }
-  // ---- strip LOUDNESS (LUFS) di samping MASTER ----
+  // ---- panel LOUDNESS (LUFS) — tampil di Pengaturan → Audio ----
   let loudEl = null;
+  DK.loudPanel = function () {
+    const el = loudStrip();
+    const t = setInterval(() => { if (!el.isConnected) { if (el._seen) clearInterval(t); return; } el._seen = true; if (!document.hidden) drawLoud(); }, 100);
+    return el;
+  };
   function loudStrip() {
     const LD = KM.loud, T = LD.TARGETS;
     const bar = h('canvas.lbar', { width: 34, height: 150 });
@@ -98,7 +104,7 @@
       h('div.sn', 'LOUDNESS'),
       h('div.lz', bar, h('div.lvals', v('m', 'M', 'Momentary (0,4 detik)'), v('s', 'S', 'Short-term (3 detik)'), v('i', 'I', 'Integrated (sejak awal/reset) — angka yang dinilai YouTube/Facebook'), v('tp', 'TP', 'True peak tertinggi (dBTP) — sebaiknya di bawah -1'), v('gr', 'GR', 'Pengurangan oleh limiter Master (dB)'))),
       tgt,
-      h('div.sb2', h('button.cb' + (KM.settings.masterLimiter !== false ? '.lim.on' : '.lim'), { title: 'Limiter true-peak Master (ceiling ' + LD.ceiling() + ' dBTP) — klik untuk ' + (KM.settings.masterLimiter !== false ? 'matikan' : 'nyalakan'), onclick: () => { KM.audio.setLimiter(KM.settings.masterLimiter === false); KM.saveSettings(); renderAudio(); } }, 'LIMIT'),
+      h('div.sb2', h('button.cb' + (KM.settings.masterLimiter !== false ? '.lim.on' : '.lim'), { title: 'Limiter true-peak Master (ceiling ' + LD.ceiling() + ' dBTP) — klik untuk ' + (KM.settings.masterLimiter !== false ? 'matikan' : 'nyalakan'), onclick: (e) => { KM.audio.setLimiter(KM.settings.masterLimiter === false); KM.saveSettings(); e.currentTarget.classList.toggle('on', KM.settings.masterLimiter !== false); KM.changed('settings'); } }, 'LIMIT'),
         h('button.cb', { title: 'Reset Integrated & True peak (mulai ukur ulang, mis. di awal acara)', onclick: () => { LD.reset(); drawLoud(); } }, KI.el('rotate-ccw'))));
     if (!LD.ok) el.classList.add('wait');
     loudEl = el;
@@ -145,7 +151,6 @@
       // volume yang diubah dari luar (HP Remote, API, skrip) langsung terlihat tanpa menyusun ulang panel
       if (v.get && !pdown) { const g = Math.round(v.get()); if (isFinite(g) && +v.fader.value !== g) { v.fader.value = g; v.val.textContent = String(g); } }
     });
-    drawLoud();
   }, 40);
 
   // =================== TITLE UTC KLM ACARA ===================

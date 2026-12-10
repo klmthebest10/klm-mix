@@ -1224,6 +1224,20 @@ function smokeTest() {
             if (!na.mix || !na.id || na.nat !== na.id || !(na.eng > -61) || !(na.meter > -61)) { fail++; log('GAGAL: suara file video tidak dicampur mixer mesin / meter strip tidak dari mesin'); }
             else if (na.pcmNode) { fail++; log('GAGAL: PCM sumber mesin masih dikirim ke tampilan (mixer audio tampilan masih dipakai)'); }
             else log('audio native: OK — suara file video didekode & dicampur mesin native, meter strip dari mesin');
+            // Tahap 2 semua input native: file video hanya didekode mesin — elemen <video> tampilan tidak memuat file; jam putar
+            // dipegang pemutar maya (nmedia.js); gambar untuk tampilan (bila perlu) = tekstur bersama dari mesin
+            const t2 = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms)); const v = KM.getInput(window.__nvid), el = v.rt.el;
+              const r = { isN: !!el.isNMedia, eng: !!el.engine, elLoaded: !!(el._el && el._el.getAttribute('src')), rs: el.readyState, dur: el.duration, paused: el.paused };
+              if (el.paused) el.play(); const a = el.currentTime; await w(1000); r.adv = +(el.currentTime - a).toFixed(2);
+              let f = null; for (let i = 0; i < 40 && !(f && f.src && f.src.constructor.name === 'VideoFrame'); i++) { f = KM.inputs.source(v); await w(100); }
+              r.frame = f && f.src ? f.src.constructor.name + ' ' + f.w + 'x' + f.h : null;
+              el.pause(); const p0 = el.currentTime; await w(400); r.pauseOk = el.currentTime === p0; el.currentTime = 0.5; r.seek = el.currentTime; el.play();
+              return JSON.stringify(r); })()`));
+            log('Tahap 2 file video native: ' + JSON.stringify(t2));
+            if (!t2.isN || !t2.eng || t2.elLoaded) { fail++; log('GAGAL: file video masih didekode peramban (elemen <video> memuat file)'); }
+            else if (!(t2.rs >= 4) || !(t2.dur > 0) || !(t2.adv > 0.5) || !t2.pauseOk || t2.seek !== 0.5) { fail++; log('GAGAL: jam putar pemutar maya (durasi / maju / jeda / lompat) tidak benar'); }
+            else if (!/VideoFrame/.test(t2.frame || '')) { fail++; log('GAGAL: frame file video dari mesin tidak sampai ke tampilan (tekstur bersama)'); }
+            else log('Tahap 2 file video native: OK — hanya mesin yang mendekode, jam & frame tampilan dari mesin');
             await js('KM.inputs.remove(window.__nvid); KM.inputs.remove(window.__nimg); 1');
             const svg = path.join(out, 'native.svg');
             fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#14a050"/></svg>');

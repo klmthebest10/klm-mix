@@ -143,6 +143,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.10 — Tahap 2 (bagian 1): file video & stream masuk hanya didekode mesin
+Versi uji (beta, PC):
+- **File video, Video dari URL, Daftar Putar, dan Stream Masuk (RTMP/SRT/RTSP/NDI) sekarang hanya didekode mesin native.** Dulu file yang sama didekode dua kali: oleh mesin dan oleh tampilan KLM. Sekarang tampilan hanya memegang jam putar (play, jeda, lompat, loop, kecepatan, mark in/out). Beban CPU/GPU berkurang, terutama dengan banyak video.
+- Kalau mesin mati lebih dari ±25 detik, atau Windows tidak bisa mendekode codec file tersebut, tampilan otomatis memutar file itu sendiri seperti dulu, mulai dari posisi yang sama.
+- **Loudness (LUFS) dipindah ke Pengaturan → Audio.** Mixer jadi lebih ringkas.
+- **Bus A dan Bus B hanya tampil kalau diaktifkan** (Pengaturan → Audio → "Aktifkan Bus A/B"). Bus yang sudah dipakai sebelumnya tetap aktif.
+
 ### Baru di v1.22.0-beta.9 — Tahap 1: mixer audio native penuh
 Versi uji (beta, PC):
 - **Suara dicampur sepenuhnya di mesin native.** Suara file video, aliran, capture card, dan mic tidak lagi lewat mixer audio tampilan KLM. Tampilan hanya mengirim pengaturan (fader, mute, EQ, kompresor, gate, pan, delay, kirim bus) dan menampilkan meter.

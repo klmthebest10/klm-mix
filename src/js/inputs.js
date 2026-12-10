@@ -59,10 +59,13 @@
     v.play().catch(() => {});
     return v;
   }
+  /** pemutar file video: maya (Tahap 2 — gambar & suara didekode mesin native) bila tersedia, elemen <video> biasa bila tidak */
+  function mediaEl() { return KM.NMedia ? new KM.NMedia() : videoEl(); }
   function vSrc(inp) {
-    const v = inp.rt.el;
+    const v = inp.type === 'list' ? inp.rt.v : inp.rt.el;
+    if (v && (v.isNMedia || inp.type === 'stream') && KM.nengine && KM.nengine.mediaFrame && (v.isNMedia ? v.engine : !(v.readyState >= 2))) return KM.nengine.mediaFrame(inp); // frame dari mesin (tekstur bersama)
     if (!v || v.readyState < 2 || !v.videoWidth) return null;
-    return { src: v, w: v.videoWidth, h: v.videoHeight };
+    return { src: v.isNMedia ? v.realEl() : v, w: v.videoWidth, h: v.videoHeight };
   }
 
   // ---------- registri jenis input ----------
@@ -122,7 +125,7 @@
     label: 'Video', icon: '🎦', playable: true,
     create(inp) {
       inp.audio.auto = inp.audio.auto !== false;
-      const v = videoEl(); v.src = inp.opts.url; v.loop = !!inp.loop;
+      const v = mediaEl(); v.src = inp.opts.url; v.loop = !!inp.loop;
       v.playbackRate = inp.opts.speed || 1;
       v.addEventListener('loadeddata', () => { inp.rt.ready = true; KM.audio && KM.audio.attach(inp); if (inp.opts.markIn) v.currentTime = inp.opts.markIn; KM.changed('input'); });
       v.addEventListener('error', () => { inp.rt.err = 'Gagal memuat video'; KM.changed('input'); });
@@ -155,7 +158,7 @@
     create(inp) {
       inp.opts = Object.assign({ items: [], imgDur: 5, loopList: true, shuffle: false }, inp.opts);
       inp.audio.auto = inp.audio.auto !== false;
-      const v = videoEl(); const img = new Image(); img.crossOrigin = 'anonymous';
+      const v = mediaEl(); const img = new Image(); img.crossOrigin = 'anonymous';
       inp.rt.v = v; inp.rt.img = img; inp.rt.idx = -1; inp.rt.playing = false;
       v.addEventListener('ended', () => T.list.next(inp));
       v.addEventListener('loadeddata', () => { KM.audio && KM.audio.attach(inp); if (inp.rt.playing) v.play().catch(() => {}); });
@@ -452,6 +455,9 @@
           const s = st[inp.id]; if (!s) continue;
           if (inp.rt.status !== s.status) { inp.rt.status = s.status; KM.changed('input'); }
           inp.rt.log = s.log;
+          // mesin tidak lagi bisa (mati lama / galat) → aliran dibuka peramban lagi (MSE); mesin siap lagi → MSE dilepas
+          const eng = !!(KM.nengine && KM.nengine.engStream && KM.nengine.engStream(inp));
+          if (inp.rt.gen > 0 && ((inp.rt.mse === false && !eng) || (inp.rt.mse === true && eng))) { if (eng) { try { inp.rt.el.removeAttribute('src'); inp.rt.el.load(); } catch (e) {} } inp.rt.gen = 0; }
           if (s.codec && s.gen !== inp.rt.gen) T.stream.attach(inp, s.codec, s.gen);
         }
       }, 700);
@@ -459,6 +465,9 @@
     attach(inp, codec, gen) {
       const rt = inp.rt, v = rt.el;
       rt.gen = gen;
+      // Tahap 2: aliran masuk didekode mesin native saja (dulu juga dibuka peramban lewat MSE = dekode ganda)
+      if (KM.nengine && KM.nengine.engStream && KM.nengine.engStream(inp)) { if (rt.abort) rt.abort.abort(); rt.abort = null; rt.mse = false; return; }
+      rt.mse = true;
       if (rt.abort) rt.abort.abort();
       const mime = 'video/mp4; codecs="' + codec + '"';
       if (!window.MediaSource || !MediaSource.isTypeSupported(mime)) { rt.err = 'Codec ' + codec + ' tidak didukung — pilih mode "Transcode"'; KM.changed('input'); return; }
