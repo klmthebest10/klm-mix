@@ -272,7 +272,7 @@
     }
     { // video / daftar putar: posisi elemen, status, sumber suara (elemen / mesin native) + status mesin audio
       const md = S.inputs.filter((i) => KM.inputs.isPlayable && KM.inputs.isPlayable(i) && i.type !== 'replay').map((i) => [i, KM.inputs.media(i)]).filter(([, m]) => m && 'currentTime' in m);
-      if (md.length) { const A = KM.audio; L.push('Media: ' + md.map(([i, m]) => KM.inputNum(i) + '. ' + (m.currentTime || 0).toFixed(1) + '/' + (isFinite(m.duration) ? m.duration.toFixed(0) : '?') + ' dtk ' + (m.paused ? 'jeda' : 'jalan') + ' rs' + m.readyState + (m.error ? ' GALAT ' + m.error.code : '') + (KM.inputs.isPlaying(i) ? '' : ' (KLM: berhenti)') + ', suara ' + (i.rt.nAudio ? 'mesin native' : 'elemen')).join('; ') + (A && A.ctx ? ' • mesin audio ' + A.ctx.state + ' ' + A.ctx.sampleRate + ' Hz' : '')); }
+      if (md.length) { const A = KM.audio; L.push('Media: ' + md.map(([i, m]) => KM.inputNum(i) + '. ' + (m.currentTime || 0).toFixed(1) + '/' + (isFinite(m.duration) ? m.duration.toFixed(0) : '?') + ' dtk ' + (m.paused ? 'jeda' : 'jalan') + ' rs' + m.readyState + (m.error ? ' GALAT ' + m.error.code : '') + (KM.inputs.isPlaying(i) ? '' : ' (KLM: berhenti)') + ', suara ' + (i.rt.nAudio || (KM.nengine && KM.nengine.audioIdOf && KM.nengine.audioIdOf(i)) ? 'mesin native' : 'elemen')).join('; ') + (A && A.ctx ? ' • mesin audio ' + A.ctx.state + ' ' + A.ctx.sampleRate + ' Hz' : '')); }
     }
     { // kamera HP: exposure (kecerahan) — mode, shutter/ISO, berapa kali ISO diubah per menit, listrik 50/60 Hz, fps kamera
       const ph = S.inputs.filter((i) => i.type === 'klmcam' && i.rt.camId).map((i) => [i, KM.link.peers.get(i.rt.camId)]).filter(([, p]) => p && p.info);
