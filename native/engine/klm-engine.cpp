@@ -2432,6 +2432,7 @@ static void ringSave(std::shared_ptr<RBuf> rb, const std::string& path, double s
 static void rbSave(const std::string& path) { ringSave(g_rb, path, g_rb ? g_rb->secs : 0, "rb", ""); }
 #include "klm-audio.inl"
 #include "klm-ndi.inl"
+#include "klm-vst.inl"
 
 static void camCommand(const std::string& c, std::istringstream& is) {
   if (c == "camlist") {
@@ -2741,6 +2742,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   if (c == "kdecoff") { std::string id; is >> id; kOff(id); return; }
   if (c == "aud") { if (!g_amixOn) oAudio(data); return; } // mixer native aktif: audio KLM datang lewat apcm
   if (amixCommand(c, is, data)) return;
+  if (vstCommand(c, is)) return;
   if (c == "ostart") {
     std::string id, kind, ph, src; UINT w = 0, h = 0, f = 0, vk = 0, ak = 0; int cbr = 0;
     is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph >> src; if (src == "-") src.clear();
@@ -3714,6 +3716,7 @@ static int selftest(bool warp) {
 int wmain(int argc, wchar_t** argv) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); // Media Foundation (kamera)
+  vstInit(); // efek "vst" di rak mesin (klm-vst.inl)
   _set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {}); // fd 3 tidak ada → jangan berhenti
   { intptr_t h3 = _get_osfhandle(3); if (h3 != -1 && h3 != -2) g_fd3 = (HANDLE)h3; } // pipa keluaran MPEG-TS dari KLM (libuv)
   { intptr_t h4 = _get_osfhandle(4); if (h4 != -1 && h4 != -2) g_fd4 = (HANDLE)h4; } // pipa PCM sumber native → KLM

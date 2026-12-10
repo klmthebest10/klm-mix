@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cmath>
 #include <complex>
+#include <functional>
 #include <cstdint>
 #include <cstdlib>
 #include <map>
@@ -472,6 +473,8 @@ inline bool known(const std::string& t) {
   for (auto k : K) if (t == k) return true; return false;
 }
 inline bool parallel(const std::string& t) { return t == "reverb" || t == "delay" || t == "chorus" || t == "flanger"; }
+/** efek dari luar inti (mis. plugin VST yang dijalankan mesin — klm-vst.inl, khusus Windows) */
+inline std::function<std::unique_ptr<Fx>(const std::string&)>& extFactory() { static std::function<std::unique_ptr<Fx>(const std::string&)> f; return f; }
 inline std::unique_ptr<Fx> make(const std::string& t) {
   if (t == "eq5") return std::make_unique<Eq5>(); if (t == "filter") return std::make_unique<Filter>(); if (t == "hum") return std::make_unique<Hum>();
   if (t == "comp") return std::make_unique<CompFx>(); if (t == "limiter") return std::make_unique<LimitFx>(); if (t == "gate") return std::make_unique<GateFx>();
@@ -480,6 +483,7 @@ inline std::unique_ptr<Fx> make(const std::string& t) {
   if (t == "chorus") return std::make_unique<ModDelayFx>(false); if (t == "flanger") return std::make_unique<ModDelayFx>(true);
   if (t == "tremolo") return std::make_unique<TremoloFx>(); if (t == "saturate") return std::make_unique<SaturateFx>(); if (t == "pitch") return std::make_unique<PitchFx>();
   if (t == "width") return std::make_unique<WidthFx>(); if (t == "gain") return std::make_unique<GainFx>();
+  if (extFactory()) return extFactory()(t);
   return nullptr;
 }
 
@@ -526,7 +530,8 @@ struct Rack {
     for (auto& sp : cur) {
       Slot& s = *sp; const bool par = parallel(s.type), on = s.on; const float mix = s.mix;
       if (s.hasPend) { std::map<std::string, std::string> p; { std::lock_guard<std::mutex> l(s.pm); p.swap(s.pend); s.hasPend = false; } s.fx->set(p); }
-      const float wT = on ? mix : 0.f, dT = on ? (par ? 1.f : 1 - mix) : 1.f;
+      const bool self = s.type == "vst"; // plugin VST mencampur sendiri (suara kering ikut ditunda latensi plugin)
+      const float wT = on ? (self ? 1.f : mix) : 0.f, dT = on ? (self ? 0.f : par ? 1.f : 1 - mix) : 1.f;
       if (s.wet < 0) { s.wet = wT; s.dry = dT; }
       const float w0 = s.wet, d0 = s.dry; s.wet += (wT - s.wet) * 0.5f; s.dry += (dT - s.dry) * 0.5f;
       if (std::fabs(s.wet - wT) < 1e-4f) s.wet = wT; if (std::fabs(s.dry - dT) < 1e-4f) s.dry = dT;

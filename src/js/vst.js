@@ -80,7 +80,7 @@
   async function pullState(inst) {
     if (!inst || inst.status !== 'ok') return;
     clearTimeout(inst.dirtyT); inst.dirtyT = 0;
-    try { const b64 = await inv('vst:get-state', inst.id); if (typeof b64 === 'string' && b64.length) { inst.item.state = b64; saveOwner(inst.item); } } catch (e) {}
+    try { const b64 = inst.native ? await natAsk('vstget ' + inst.id) : await inv('vst:get-state', inst.id); if (typeof b64 === 'string' && b64.length) { inst.item.state = b64; saveOwner(inst.item); } } catch (e) {}
   }
   V.flush = async () => { await Promise.all([...V.insts.values()].filter((i) => i.dirtyT).map(pullState)); };
 
@@ -107,10 +107,68 @@
     clearTimeout(inst.dirtyT);
     if (V.ok) try { inv('vst:destroy', inst.id).catch(() => {}); } catch (e) {}
   }
-  V.reload = (inst) => { if (!inst || !V.ok) return; kill(inst); spawn(inst); notify(); };
-  V.editor = (inst, mode) => { if (!inst) return; if (inst.status === 'loading') { inst.openEditorWhenReady = true; return; } if (inst.status === 'ok') inv('vst:editor', inst.id, mode == null ? 2 : mode); };
-  V.params = (inst) => (inst && inst.status === 'ok' ? inv('vst:params', inst.id) : Promise.resolve([]));
-  V.setParam = (inst, pid, v) => { if (inst && inst.status === 'ok') { inv('vst:set-param', inst.id, pid, v); clearTimeout(inst.dirtyT); inst.dirtyT = setTimeout(() => pullState(inst), 700); } };
+  V.reload = (inst) => { if (!inst || !V.ok) return; if (inst.native) { natKill(inst); natSpawn(inst); notify(); return; } kill(inst); spawn(inst); notify(); };
+  V.editor = (inst, mode) => { if (!inst) return; if (inst.status === 'loading') { inst.openEditorWhenReady = true; return; } if (inst.status === 'ok') { if (inst.native) ncmd('vsted ' + inst.id + ' ' + (mode == null ? 2 : mode | 0)); else inv('vst:editor', inst.id, mode == null ? 2 : mode); } };
+  V.params = (inst) => (inst && inst.status === 'ok' ? (inst.native ? natAsk('vstplist ' + inst.id).then((h) => { try { return JSON.parse(unhex(h)); } catch (e) { return []; } }) : inv('vst:params', inst.id)) : Promise.resolve([]));
+  V.setParam = (inst, pid, v) => { if (inst && inst.status === 'ok') { if (inst.native) ncmd('vstpar ' + inst.id + ' ' + (pid >>> 0) + ' ' + (+v || 0)); else inv('vst:set-param', inst.id, pid, v); clearTimeout(inst.dirtyT); inst.dirtyT = setTimeout(() => pullState(inst), 700); } };
+
+  // ---------------- plugin dijalankan mesin native (Tahap 1) ----------------
+  // Rak efek yang dicampur mesin memakai helper klm-vsthost yang dijalankan mesin sendiri (audio tidak lewat tampilan).
+  const nat = V.nat = new Map(); // item.id → instance
+  const ncmd = (l) => { const N = KM.nengine; if (N && N.cmdRaw) N.cmdRaw(l); };
+  const hex = (t) => (KM.afx && KM.afx.hex ? KM.afx.hex(t) : '');
+  const unhex = (h) => { const b = new Uint8Array((h || '').length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16); return new TextDecoder().decode(b); };
+  const asks = new Map(); let askN = 1;
+  function natAsk(line) { return new Promise((res, rej) => { const rid = 'r' + (askN++); const t = setTimeout(() => { asks.delete(rid); rej(new Error('mesin tidak menjawab')); }, 8000); asks.set(rid, { res, rej, t, buf: '' }); ncmd(line + ' ' + rid); }); }
+  V.nativeOn = () => !!(V.ok && V.path && KM.isElectron && KM.nengine && KM.nengine.mixOn && KM.nengine.mixOn());
+  function natSpawn(inst) {
+    const it = inst.item; inst.id = it.id + '-' + KM.uid(); inst.status = 'loading'; inst.error = ''; inst.editor = false; inst.info = null;
+    V.insts.set(inst.id, inst);
+    ncmd('vstnew ' + inst.id + ' ' + hex(V.path) + ' ' + hex(it.params.path || '') + ' ' + (it.params.format || '-') + ' ' + hex(label(it) + ' — KLM'));
+  }
+  function natKill(inst) { V.insts.delete(inst.id); clearTimeout(inst.dirtyT); ncmd('vstdel ' + inst.id); }
+  /** id instance mesin untuk item VST ini (dibuat bila belum ada) — dipanggil saat rak dikirim ke mesin */
+  V.nativeEnsure = function (item) {
+    let inst = nat.get(item.id);
+    if (inst && inst.item.params.path !== item.params.path) { natKill(inst); nat.delete(item.id); inst = null; }
+    if (!inst) { inst = { item, native: true, stat: null }; nat.set(item.id, inst); natSpawn(inst); if (V.openWhenReady.delete(item.id)) inst.openEditorWhenReady = true; notify(); }
+    inst.item = item; inst.seen = performance.now();
+    return inst.id;
+  };
+  V.openWhenReady = new Set();
+  V.nativeReset = () => { for (const inst of nat.values()) V.insts.delete(inst.id); nat.clear(); notify(); }; // mesin dijalankan ulang → helper ikut berhenti
+  setInterval(() => { const t = performance.now(); for (const [k, inst] of nat) if (t - (inst.seen || 0) > 3000) { natKill(inst); nat.delete(k); notify(); } }, 1500);
+  /** instance (tampilan atau mesin) untuk item VST di rak ini */
+  V.instFor = (rack, item) => { const w = rack && rack.inst && rack.inst.get(item.id); return (w && w.core && w.core.vst) || nat.get(item.id) || null; };
+  async function natLoadState(inst) {
+    const it = inst.item; if (!it.state) return true;
+    const bin = atob(it.state); let h = ''; for (let i = 0; i < bin.length; i++) h += bin.charCodeAt(i).toString(16).padStart(2, '0');
+    for (let i = 0; i < h.length; i += 3600) ncmd('vstld ' + inst.id + ' ' + h.slice(i, i + 3600));
+    try { return (await natAsk('vstldend ' + inst.id)) === '1'; } catch (e) { return false; }
+  }
+  /** event plugin dari mesin */
+  V.engEv = function (t, rest) {
+    const sp = rest.indexOf(' '), a = sp < 0 ? rest : rest.slice(0, sp), b = sp < 0 ? '' : rest.slice(sp + 1);
+    if (t === 'vststate' || t === 'vstplc') { const q = asks.get(a); if (q) q.buf += b; return; }
+    if (t === 'vststend' || t === 'vstplist' || t === 'vstok' || t === 'vstfail') {
+      const q = asks.get(a); if (!q) return; asks.delete(a); clearTimeout(q.t);
+      if (t === 'vstfail') q.rej(new Error('plugin tidak aktif')); else q.res(t === 'vstok' ? b : q.buf); return;
+    }
+    const inst = V.insts.get(a); if (!inst || !inst.native) return;
+    if (t === 'vstinfo') {
+      let info; try { info = JSON.parse(unhex(b)); } catch (e) { info = { ok: false, error: 'info rusak' }; }
+      inst.info = info;
+      if (!info.ok) { inst.status = 'error'; inst.error = info.error || 'gagal'; KM.toast('Plugin "' + label(inst.item) + '" gagal dimuat: ' + inst.error, 'warn', 6000); notify(); return; }
+      const id = inst.id;
+      natLoadState(inst).then(() => { if (inst.id !== id) return; if (!inst.item.params.vendor && info.vendor) inst.item.params.vendor = info.vendor; inst.status = 'ok'; notify(); if (inst.openEditorWhenReady) { inst.openEditorWhenReady = false; V.editor(inst, 1); } });
+    } else if (t === 'vstdirty') { clearTimeout(inst.dirtyT); inst.dirtyT = setTimeout(() => pullState(inst), 700); }
+    else if (t === 'vsteditor') { inst.editor = b === '1'; if (!inst.editor) pullState(inst); notify(); }
+    else if (t === 'vstexit') {
+      V.insts.delete(inst.id);
+      if (inst.status === 'ok' || inst.status === 'loading') { inst.status = 'crash'; inst.error = 'plugin berhenti (kode ' + b + ')'; KM.toast('Plugin "' + label(inst.item) + '" berhenti — suara asli diteruskan. Buka Efek audio → Muat ulang.', 'warn', 7000); }
+      notify();
+    }
+  };
   V.find = (item) => [...V.insts.values()].find((i) => i.item === item || i.item.id === item.id) || null;
 
   if (window.klm && window.klm.on) {
@@ -157,5 +215,5 @@
     try { const r = await inv('vst:available'); V.ok = !!r.ok; V.path = r.path || ''; } catch (e) { V.ok = false; }
     return V.ok;
   })());
-  V.stats = () => [...V.insts.values()].map((i) => ({ name: label(i.item), status: i.status, editor: i.editor, under: i.stat && i.stat.under, got: i.stat && i.stat.got }));
+  V.stats = () => [...V.insts.values()].map((i) => ({ name: label(i.item), status: i.status, editor: i.editor, under: i.stat && i.stat.under, got: i.stat && i.stat.got, mesin: !!i.native }));
 })(window.KM);

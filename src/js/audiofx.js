@@ -381,13 +381,19 @@
   // ---------------- rak di mesin native (Tahap 1) ----------------
   /** efek ini bisa dijalankan mesin? (efek bawaan — plugin .js eksternal & VST tetap di tampilan) */
   const NATIVE = new Set(['eq5', 'filter', 'hum', 'comp', 'limiter', 'gate', 'denoise', 'nsup', 'deesser', 'agc', 'reverb', 'delay', 'chorus', 'flanger', 'tremolo', 'saturate', 'pitch', 'width', 'gain']);
-  FX.nativeType = (t) => NATIVE.has(t);
-  FX.nativeOk = (list) => (list || []).every((x) => !x || x.on === false || NATIVE.has(x.type));
+  const natVst = () => !!(KM.vst && KM.vst.nativeOn && KM.vst.nativeOn());
+  FX.nativeType = (t) => NATIVE.has(t) || (t === 'vst' && natVst());
+  FX.nativeOk = (list) => (list || []).every((x) => !x || x.on === false || FX.nativeType(x.type));
   const hexs = (t) => Array.from(new TextEncoder().encode(String(t)), (b) => b.toString(16).padStart(2, '0')).join('');
   /** rantai efek → spec mesin: "id|tipe|on|mix|k=v,…" dipisah ';' (nama IR di-hex supaya aman) */
   FX.spec = function (list) {
     const parts = [];
     for (const x of list || []) {
+      if (x && x.type === 'vst' && natVst()) { // plugin VST: helper dijalankan mesin, mencampur sendiri (latensi tetap)
+        const inst = KM.vst.nativeEnsure(x);
+        parts.push([String(x.id).replace(/[|;,=\s]/g, ''), 'vst', x.on === false ? 0 : 1, 1, 'inst=' + inst + ',m=' + (Math.round(KM.clamp(+x.mix, 0, 1) * 1000) / 1000) + ',L=' + KM.clamp((KM.settings.vstBlocks | 0) || 4, 2, 16)].join('|'));
+        continue;
+      }
       if (!x || !NATIVE.has(x.type)) continue;
       const d = FX.defs[x.type], p = Object.assign({}, ...(d ? d.params.map((q) => ({ [q.k]: q.def })) : []), x.params || {});
       const kv = Object.keys(p).map((k) => { let v = p[k]; if (k === 'ir' && String(v).startsWith('ir:')) { const n = String(v).slice(3); FX.irNative(n); v = 'ir:' + hexs(n); } return k + '=' + String(v).replace(/[|;,=\s]/g, ''); }).join(',');
@@ -597,7 +603,7 @@
         if (!d) return h('div.fxi.miss', h('div.fxh', h('b', '⚠ ' + item.type), h('span.muted', 'Plugin tidak terpasang'), h('span.grow'), h('button.cb.del', { onclick: () => { L.splice(i, 1); commit(); draw(); } }, KI.el('x'))));
         const expanded = open.has(item.id);
         const mixOut = h('output', Math.round(item.mix * 100) + '%');
-        const isV = item.type === 'vst', rw = isV && rack() && rack().inst.get(item.id), vi = rw && rw.core.vst;
+        const isV = item.type === 'vst', vi = isV && KM.vst ? KM.vst.instFor(rack(), item) : null;
         const vStat = isV ? (!vi ? ['', 'tidak aktif'] : vi.status === 'ok' ? ['.ok', 'aktif'] : vi.status === 'loading' ? ['', 'memuat…'] : ['.red', vi.status === 'crash' ? 'berhenti' : 'gagal']) : null;
         return h('div.fxi' + (item.on === false ? '.off' : ''),
           h('div.fxh',
@@ -653,7 +659,7 @@
           const can = KM.vst && KM.vst.supports(x);
           const inst = can ? h('button.btn.sm.pri', { title: 'Pasang plugin ' + x.format + ' asli ke rak ini (tampilan plugin langsung dibuka)', onclick: async () => {
             const it = KM.vst.newItem(x); L.push(it); open.add(it.id); await commit(); draw();
-            const w = rack() && rack().inst.get(it.id); if (w && w.core.vst) KM.vst.editor(w.core.vst, 1);
+            const vi = KM.vst.instFor(rack(), it); if (vi) KM.vst.editor(vi, 1); else KM.vst.openWhenReady.add(it.id); // rak di mesin: editor dibuka begitu plugin dimuat
             KM.toast('Plugin dipasang: ' + x.name, 'ok'); } }, KI.el('plus'), 'Pasang') : null;
           const why = !can && KM.vst && KM.vst.ok ? (x.format === 'CLAP' ? 'CLAP belum didukung' : x.x86 ? '32-bit (tidak didukung)' : x.cat === 'Instrumen' ? 'instrumen (butuh MIDI)' : '') : '';
           return h('div.pcr', h('span.pill.fmt', x.format), h('div.pcn', h('b', x.name), h('small', [x.vendor, x.version, x.cat, why].filter(Boolean).join(' • '))), inst,
