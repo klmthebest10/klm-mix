@@ -138,6 +138,7 @@
 #include <map>
 #include <functional>
 #include <set>
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -3210,7 +3211,7 @@ static int selftest(bool warp) {
     // ---- tampilan dalam halaman (cara KLM PRO): Preview / Program / kartu diekspor ke KLM sebagai tekstur bersama
     {
       command("src dt colour 200 40 40 200 40 40 0"); command("pgm dt"); command("pvw dt");
-      command("dexp pgm 480 270"); command("dexp pvw 480 270"); command("dcard qt dt 192 108 1"); run(3);
+      command("dexp pgm 480 270"); command("dexp pvw 480 270"); command("dcard qt dt 192 108 1"); run(8); // frame dikirim satu frame setelah GPU selesai → beri waktu
       auto st = [&](const char* n, unsigned long long& sq, int& busy) { auto it = g_dexp.find(n); sq = 0; busy = 0; if (it == g_dexp.end()) return false; for (auto& sl : it->second.ring) busy += sl.busy ? 1 : 0; sq = it->second.seq; return true; };
       unsigned long long q1 = 0, q2 = 0, q3 = 0; int b1 = 0, b2 = 0, b3 = 0;
       const bool h1 = st("@pgm", q1, b1), h2 = st("@pvw", q2, b2), h3 = st("@qt", q3, b3);
@@ -3224,7 +3225,7 @@ static int selftest(bool warp) {
       }
       const bool okP = std::abs(px[0] - 200) <= 3 && std::abs(px[1] - 40) <= 3 && std::abs(px[2] - 40) <= 3;
       emit("  %s isi ekspor Program: (%d,%d,%d) harap (200,40,40)", okP ? "OK " : "GAGAL", px[0], px[1], px[2]); if (!okP) ok = 0;
-      const int g1 = g_dexp["@pgm"].gen; char rl[64]; snprintf(rl, sizeof rl, "crel @pgm %d 1", g1); command(rl); run(1);
+      const int g1 = g_dexp["@pgm"].gen; char rl[64]; snprintf(rl, sizeof rl, "crel @pgm %d 1", g1); command(rl); run(4);
       unsigned long long q4 = 0; int b4 = 0; st("@pgm", q4, b4);
       emit("  %s slot dilepas KLM → frame baru dikirim (seq %llu → %llu)", q4 == q1 + 1 ? "OK " : "GAGAL", q1, q4); if (q4 != q1 + 1) ok = 0;
       command("dexp pgm 0 0"); command("dexp pvw 0 0"); command("dcardoff *"); command("del dt"); command("pgm a"); command("pvw a"); run(1);

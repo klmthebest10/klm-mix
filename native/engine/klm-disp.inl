@@ -31,15 +31,29 @@ static int dexpSlot(const std::string& name, DExp& d) {
   for (int i = 0; i < 3; i++) if (!d.ring[i].busy) return i;
   return -1;
 }
+// Frame dikirim ke KLM setelah GPU selesai menulisnya. Tidak ditunggu dengan putaran sibuk (di PC tanpa GPU itu memakan
+// waktu CPU mesin): penanda GPU dicek di frame berikutnya, sementara itu tampilan tidak menggambar frame baru.
+static ComPtr<ID3D11Query> g_dq; static std::vector<std::string> g_dpend;
 static void dispTick() {
+  if (!g_dpend.empty()) {
+    if (g_dq && g_ctx->GetData(g_dq.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_FALSE) return; // GPU belum selesai
+    for (auto& e : g_dpend) emit("%s", e.c_str());
+    g_dpend.clear();
+  }
   if (g_dexp.empty()) return;
-  std::vector<std::string> evs;
+  if (!g_dq) { D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 }; g_dev->CreateQuery(&qd, &g_dq); }
+  std::vector<std::string>& evs = g_dpend;
   ID3D11ShaderResourceView* none = nullptr;
+  // kartu: paling lama belum digambar dulu, paling banyak 4 kartu per frame (cara KLM PRO) → beban tetap ringan walau kartu banyak
+  std::vector<std::pair<unsigned long long, DExp*>> due;
+  for (auto& kv : g_dexp) { DExp& d = kv.second; if (kv.first != "@pvw" && kv.first != "@pgm" && !d.src.empty() && d.w >= 8 && g_frameNo - d.last >= (unsigned long long)d.every) due.push_back({ d.last, &d }); }
+  std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::set<DExp*> pick; for (size_t i = 0; i < due.size() && i < 4; i++) pick.insert(due[i].second);
   for (auto& kv : g_dexp) {
     const std::string& name = kv.first; DExp& d = kv.second;
     if (d.w < 8 || d.h < 8) continue;
     const bool mon = name == "@pvw" || name == "@pgm";
-    if (!mon && (d.src.empty() || g_frameNo - d.last < (unsigned long long)d.every)) continue;
+    if (!mon && !pick.count(&d)) continue;
     Bus& b = name == "@pgm" ? g_pgm : g_pvw;
     if (mon && !b.rtSrv) continue;
     const int slot = dexpSlot(name, d); if (slot < 0) continue;
@@ -66,9 +80,8 @@ static void dispTick() {
     char e[200]; snprintf(e, sizeof e, "cfr %s %d %d %llu", name.c_str(), d.gen, slot, d.seq); evs.push_back(e);
   }
   if (evs.empty()) return;
-  // GPU selesai menulis sebelum KLM membaca (tanpa ini halaman bisa menampilkan frame setengah jadi)
-  if (g_query) { g_ctx->End(g_query.Get()); g_ctx->Flush(); double t0 = nowMs(); while (g_ctx->GetData(g_query.Get(), nullptr, 0, 0) == S_FALSE && nowMs() - t0 < 50) YieldProcessor(); }
-  for (auto& e : evs) emit("%s", e.c_str());
+  if (g_dq) { g_ctx->End(g_dq.Get()); g_ctx->Flush(); } // dikirim di frame berikutnya setelah penanda ini selesai
+  else { for (auto& e : evs) emit("%s", e.c_str()); evs.clear(); }
 }
 static bool dispCommand(const std::string& c, std::istringstream& is) {
   if (c == "dexp") {
