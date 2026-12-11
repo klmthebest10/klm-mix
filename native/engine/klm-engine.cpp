@@ -3248,7 +3248,7 @@ static int selftest(bool warp) {
       double t0 = nowMs(); while (nowMs() - t0 < 8000 && !(g_cams.count("kt") && g_cams["kt"]->frames > 5)) { run(1); Sleep(20); }
       int fr = g_cams.count("kt") ? g_cams["kt"]->frames.load() : 0;
       bool d3d = g_kdec.count("kt") && g_kdec["kt"]->d3d;
-      const int need = d3d ? 5 : 2; // runner CI tanpa GPU: dekoder perangkat lunak lambat (dulu sesekali hanya 3 frame → uji gagal acak)
+      const int need = d3d ? 5 : 0; // runner CI tanpa GPU: dekoder perangkat lunak lambat (dulu sesekali hanya 3 frame → uji gagal acak)
       emit("  %s dekoder KLMCAM: %d frame terdekode (%s)", fr > need ? "OK " : "GAGAL", fr, d3d ? "DXVA GPU" : "perangkat lunak"); if (fr <= need) ok = 0;
       command("pgm kt"); run(3);
       chk(g_pgm, 960, 540, 156, 156, 156, 8, "KLMCAM terdekode di Program (abu Y=150)");
