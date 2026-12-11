@@ -407,7 +407,9 @@
     }
     return d;
   }
-  const dispFresh = (d) => !!(d && d.cv && d.cv.isConnected && performance.now() - d.at < 400);
+  // segar: frame terakhir < 0,4 dtk; yang sudah tampil baru dilepas ke JS setelah 1,5 dtk tanpa frame (mesin sesekali tersendat
+  // sebentar → tidak bolak-balik JS ↔ mesin, yang justru terlihat sebagai kedip)
+  const dispFresh = (d, was) => !!(d && d.cv && d.cv.isConnected && d.at && performance.now() - d.at < (was ? 1500 : 400));
   const dispShow = (d, on) => { if (d && d.cv && d.cv.classList.contains('on') !== !!on) d.cv.classList.toggle('on', !!on); };
   function dispOff(name) { const d = disp.get(name); if (d) { dispShow(d, false); d.sz = ''; d.at = 0; } }
   function dispResetAll() { for (const d of disp.values()) { d.sz = ''; d.at = 0; dispShow(d, false); } cardsWin = true; }
@@ -458,7 +460,7 @@
       if (line) {
         const d = dispOf(name, card._th, 'cdisp', inp.rt.thumb.nextSibling); d.sz = c.sz;
         if (line !== c.line) { c.line = line; cmd(line); }
-        const was = c.shown; c.want = true; c.shown = dispFresh(d);
+        const was = c.shown; c.want = true; c.shown = dispFresh(d, was);
         if (c.shown !== was) UI_cardLive(); // <video> live kartu dilepas / dipasang lagi
       } else if (c.line) { c.line = ''; c.want = c.shown = false; cmd('dcard ' + cid + ' - 0 0 1'); dispOff(name); if (inp.rt) inp.rt.thumbAt = 0; }
     }
@@ -658,9 +660,9 @@
         N.why[k] = why;
         if (!why) {
           if (geo || !d.sz) { const sz = dispSize(cv); if (sz !== d.sz) { d.sz = sz; cmd('dexp ' + k + ' ' + (sz || '0 0')); } }
-          N[k] = dispFresh(d);
+          N[k] = dispFresh(d, N[k]);
         } else { if (d.sz) cmd('dexp ' + k + ' 0 0'); dispOff('@' + k); N[k] = false; }
-        if (!N[k] && d.at && !dispFresh(d)) dispShow(d, false); // mesin tersendat > 0,4 dtk → JS menggambar lagi di bawahnya
+        if (!N[k] && d.at) dispShow(d, false); // mesin berhenti mengirim > 1,5 dtk → JS menggambar lagi
         continue;
       }
       { const d = disp.get('@' + k); if (d && d.sz) { cmd('dexp ' + k + ' 0 0'); dispOff('@' + k); } }
