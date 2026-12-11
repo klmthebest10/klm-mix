@@ -115,12 +115,16 @@ function setup({ win, log = () => {} }) {
         textureInfo: { pixelFormat: 'bgra', codedSize: { width: b.w, height: b.h }, visibleRect: { x: 0, y: 0, width: b.w, height: b.h }, timestamp: 0, handle: { ntHandle: b.buf } },
         allReferencesReleased: rel // mixer selesai memakai frame ini → slot cincin boleh dipakai lagi
       });
-    } catch (e) { rel(); camFail = camFail || ('impor tekstur: ' + e.message); toWin('camerr ' + a[1] + ' ' + camFail); return; }
+    } catch (e) { rel(); if (a[1][0] === '@') { toWin('camerr ' + a[1] + ' impor tekstur: ' + e.message); return; } camFail = camFail || ('impor tekstur: ' + e.message); toWin('camerr ' + a[1] + ' ' + camFail); return; }
     sharedTexture.sendSharedTexture({ frame: fr, importedSharedTexture: imp }, 'cam:' + a[1], { W: b.w, H: b.h, seq: +a[4] })
-      .catch((e) => { if (!camFail) { camFail = 'kirim tekstur: ' + (e && e.message); toWin('camerr ' + a[1] + ' ' + camFail); } })
+      .catch((e) => {
+        // tampilan dalam halaman: halaman sesekali sibuk > 1 dtk → frame itu saja yang dilewati (bukan kegagalan permanen)
+        if (a[1][0] === '@') { if (!dispWarned) { dispWarned = true; log('[nengine] frame tampilan dilewati: ' + (e && e.message)); } return; }
+        if (!camFail) { camFail = 'kirim tekstur: ' + (e && e.message); toWin('camerr ' + a[1] + ' ' + camFail); }
+      })
       .finally(() => { try { imp.release(); } catch (e) {} });
   }
-  let camFail = '';
+  let camFail = '', dispWarned = false;
   let P = null, buf = '', st = { state: 'off' }, restarts = 0, want = false;
   // ---- Fase 2: grafis UTC ----
   let hProc = 0, utcOn = false, utcErr = '', onUtcWant = null;
