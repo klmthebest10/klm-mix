@@ -143,6 +143,13 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.14 — Tampilan input mulus seperti KLM PRO
+- Preview, Program, dan thumbnail di daftar input kini disusun mesin native lalu digambar **di dalam halaman KLM** (cara yang sama dengan KLM PRO), bukan lagi jendela native yang melayang di atas KLM.
+- Hasilnya: tidak ada bayang-bayang yang tertinggal saat daftar input digulir atau jendela digeser, dan tidak ada kedip saat menu/dialog dibuka di atas monitor.
+- Thumbnail: input yang tayang/bergerak ±15 fps, input diam ±3 fps, paling banyak 2 kartu digambar per frame — ringan walau inputnya banyak.
+- Bila mesin sesaat tersendat, tampilan tidak bolak-balik (penyebab kedip). Telestrator tetap memakai cara lama.
+- Cara lama masih bisa dipakai lewat pengaturan `nativeInPage = false`.
+
 ### Baru di v1.22.0-beta.13 — Kembali stabil (dasar beta.8)
 - Seluruh perubahan "tahap native" (beta.9–beta.12) ditarik: aplikasi kembali memakai dasar beta.8 yang ringan dan semua fiturnya normal. Pekerjaan native disimpan di cabang `native-tahap` dan akan dibangun ulang terpisah, dirilis hanya setelah tiap bagian terbukti.
 - Tetap dipertahankan: Loudness (LUFS) di Pengaturan → Audio; Bus A / Bus B hanya tampil di mixer bila diaktifkan.

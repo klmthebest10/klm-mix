@@ -462,6 +462,7 @@
         if (line !== c.line) { c.line = line; cmd(line); }
         const was = c.shown; c.want = true; c.shown = dispFresh(d, was);
         if (c.shown !== was) UI_cardLive(); // <video> live kartu dilepas / dipasang lagi
+        if (!c.shown && d.at) dispShow(d, false);
       } else if (c.line) { c.line = ''; c.want = c.shown = false; cmd('dcard ' + cid + ' - 0 0 1'); dispOff(name); if (inp.rt) inp.rt.thumbAt = 0; }
     }
     for (const [cid, c] of cards) if (!seen.has(cid)) { if (c.line !== undefined) cmd('dcardoff ' + cid); const d = disp.get('@' + cid); if (d && d.cv) d.cv.remove(); disp.delete('@' + cid); cards.delete(cid); }
