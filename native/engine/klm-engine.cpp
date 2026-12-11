@@ -3211,7 +3211,7 @@ static int selftest(bool warp) {
     // ---- tampilan dalam halaman (cara KLM PRO): Preview / Program / kartu diekspor ke KLM sebagai tekstur bersama
     {
       command("src dt colour 200 40 40 200 40 40 0"); command("pgm dt"); command("pvw dt");
-      command("dexp pgm 480 270"); command("dexp pvw 480 270"); command("dcard qt dt 192 108 1"); run(8); // frame dikirim satu frame setelah GPU selesai → beri waktu
+      command("dexp pgm 480 270"); command("dexp pvw 480 270"); command("dcard qt dt 192 108 1"); run(12); // frame dikirim satu frame setelah GPU selesai → beri waktu
       auto st = [&](const char* n, unsigned long long& sq, int& busy) { auto it = g_dexp.find(n); sq = 0; busy = 0; if (it == g_dexp.end()) return false; for (auto& sl : it->second.ring) busy += sl.busy ? 1 : 0; sq = it->second.seq; return true; };
       unsigned long long q1 = 0, q2 = 0, q3 = 0; int b1 = 0, b2 = 0, b3 = 0;
       const bool h1 = st("@pgm", q1, b1), h2 = st("@pvw", q2, b2), h3 = st("@qt", q3, b3);

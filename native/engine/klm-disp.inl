@@ -44,16 +44,18 @@ static void dispTick() {
   if (!g_dq) { D3D11_QUERY_DESC qd{ D3D11_QUERY_EVENT, 0 }; g_dev->CreateQuery(&qd, &g_dq); }
   std::vector<std::string>& evs = g_dpend;
   ID3D11ShaderResourceView* none = nullptr;
-  // kartu: paling lama belum digambar dulu, paling banyak 4 kartu per frame (cara KLM PRO) → beban tetap ringan walau kartu banyak
+  // kartu: paling lama belum digambar dulu, paling banyak 2 kartu per frame (cara KLM PRO) → beban tetap ringan walau kartu banyak
   std::vector<std::pair<unsigned long long, DExp*>> due;
   for (auto& kv : g_dexp) { DExp& d = kv.second; if (kv.first != "@pvw" && kv.first != "@pgm" && !d.src.empty() && d.w >= 8 && g_frameNo - d.last >= (unsigned long long)d.every) due.push_back({ d.last, &d }); }
   std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-  std::set<DExp*> pick; for (size_t i = 0; i < due.size() && i < 4; i++) pick.insert(due[i].second);
+  std::set<DExp*> pick; for (size_t i = 0; i < due.size() && i < 2; i++) pick.insert(due[i].second);
+  const unsigned long long monEvery = g_fps > 30 ? (g_fps + 29) / 30 : 1; // monitor di halaman: ±30 fps cukup mulus, output 50/60 fps tidak menggandakan beban
   for (auto& kv : g_dexp) {
     const std::string& name = kv.first; DExp& d = kv.second;
     if (d.w < 8 || d.h < 8) continue;
     const bool mon = name == "@pvw" || name == "@pgm";
     if (!mon && !pick.count(&d)) continue;
+    if (mon && g_frameNo - d.last < monEvery) continue;
     Bus& b = name == "@pgm" ? g_pgm : g_pvw;
     if (mon && !b.rtSrv) continue;
     const int slot = dexpSlot(name, d); if (slot < 0) continue;

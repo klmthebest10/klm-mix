@@ -451,7 +451,8 @@
         if (c.vis && c.sz) {
           const md = KM.inputs.media(inp);
           const live = inp.id === S.previewId || inp.id === S.programId || LIVE_CARD.has(inp.type) || !!(md && !md.paused) || (KM.engine.live && KM.engine.live.has(inp.id));
-          line = 'dcard ' + cid + ' ' + eidOf(inp) + ' ' + c.sz + ' ' + (live ? 1 : 10); // tayang / bergerak: tiap frame; diam: ±3 fps
+          const f = +KM.settings.fps || 30; // jarak antar gambar dalam frame mesin: bergerak ±15 fps, diam ±3 fps (cara KLM PRO)
+          line = 'dcard ' + cid + ' ' + eidOf(inp) + ' ' + c.sz + ' ' + (live ? Math.max(1, Math.round(f / 15)) : Math.max(1, Math.round(f / 3)));
         }
       }
       if (line) {
