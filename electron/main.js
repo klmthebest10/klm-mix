@@ -1309,6 +1309,14 @@ function smokeTest() {
               const r1 = await pr([[0.5, 0.12], [0.3, 0.5]]);
               log('Fase 8 rotasi input 90° native: ' + JSON.stringify(r1));
               if (!r1.pgm || !near(r1.p[0], [255, 0, 0], 6) || !near(r1.p[1], [0, 0, 0], 6)) { fail++; log('GAGAL: input berotasi tidak tampil native'); } else log('Rotasi input native: OK');
+              { // tampilan dalam halaman (cara KLM PRO): frame Program dari mesin digambar di kanvas DOM di dalam halaman
+                const ip = JSON.parse(await js(`JSON.stringify((() => { const N = KM.nengine, c = document.getElementById('pgm').parentElement.querySelector('canvas.mondisp');
+                  if (!c) return { inPage: N.inPage(), err: N.dispErr(), none: 1 };
+                  const g = c.getContext('2d'), px = (x, y) => Array.from(g.getImageData(Math.floor(c.width * x), Math.floor(c.height * y), 1, 1).data).slice(0, 3);
+                  return { inPage: N.inPage(), err: N.dispErr(), on: c.classList.contains('on'), w: c.width, h: c.height, p: [px(0.5, 0.12), px(0.3, 0.5)] }; })())`));
+                log('Tampilan dalam halaman (Program): ' + JSON.stringify(ip));
+                if (!ip.inPage || !ip.on || !near(ip.p && ip.p[0], [255, 0, 0], 10) || !near(ip.p && ip.p[1], [0, 0, 0], 10)) { fail++; log('GAGAL: tampilan dalam halaman tidak menerima frame mesin'); } else log('Tampilan dalam halaman: OK');
+              }
               await js(`(() => { const a = KM.getInput(window.__f8a); Object.assign(a.pos, { fit: 'fit', zoom: 1, rot: 0 }); window.__f8t = KM.settings.transitions[0].type; KM.settings.transitions[0].type = 'wipe'; KM.engine.setTbar(0.5); return 1; })()`);
               await wait(1500);
               const r2 = await pr([[0.2, 0.5], [0.8, 0.5]]);
@@ -1334,9 +1342,9 @@ function smokeTest() {
               await js('(() => { const a = KM.getInput(window.__f8a); if (a && a.rt.card) a.rt.card.scrollIntoView({ block: "nearest" }); return 1; })()');
               await wait(1500);
               const c10 = JSON.parse(await js(`JSON.stringify((() => { const N = KM.nengine, a = KM.getInput(window.__f8a), id = 'q' + String(a.id).replace(/[^\\w]/g, '').slice(0, 30), c = N.cards.get(id) || {};
-                return { on: N.cardOn(a), shown: [...N.cards.values()].filter((x) => x.shown).length, total: KM.state.inputs.length, line: c.line || '', cov: !!c.cov, live: !!(a.rt.card && a.rt.card._live) }; })())`));
+                return { on: N.cardOn(a), shown: [...N.cards.values()].filter((x) => x.shown).length, total: KM.state.inputs.length, line: c.line || '', cov: !!c.cov, live: !!(a.rt.card && a.rt.card._live), disp: !!(a.rt.card && a.rt.card._th.querySelector('canvas.cdisp.on')) }; })())`));
               log('Fase 10 kartu input native: ' + JSON.stringify(c10));
-              if (!c10.on || !c10.line) { fail++; log('GAGAL: kartu input tidak digambar mesin native'); } else log('Kartu input native: OK');
+              if (!c10.on || !c10.line || !c10.disp) { fail++; log('GAGAL: kartu input tidak digambar mesin native'); } else log('Kartu input native: OK');
               // --- Fase 9: grid Preview native (kotak + label + tally di ukuran panel Preview)
               await js('KM.getInput(window.__f8a).cc = null; window.__pg = KM.settings.pvGrid; KM.settings.pvGrid = { on: true, ids: [window.__f8a, window.__f8b] }; KM.engine.setPreview(window.__f8b); KM.changed("settings"); 1');
               await wait(2500);

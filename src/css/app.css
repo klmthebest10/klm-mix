@@ -130,6 +130,10 @@ code { font: 12px var(--mono); color: #9cc3ff; }
 .cwrap canvas { display: block; width: 100%; height: auto; aspect-ratio: var(--ar, 1.77778); background: #000; } /* bingkai = rasio output: kanvas mengisi penuh, tanpa ruang hitam */
 .cwrap video.monlive { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; pointer-events: none; visibility: hidden; z-index: 1; }
 .cwrap video.monlive.on { visibility: visible; }
+.cwrap canvas.mondisp { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; z-index: 2; pointer-events: none; visibility: hidden; } /* Preview/Program dari mesin native, di dalam halaman */
+.cwrap canvas.mondisp.on { visibility: visible; }
+.card .thumb canvas.cdisp { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+.card .thumb canvas.cdisp.on { visibility: visible; }
 .screen.pvw { border-color: rgba(30, 194, 107, .35); } .screen.pgm { border-color: rgba(242, 69, 61, .45); }
 .screen.pvw .screen-head { background: linear-gradient(90deg, var(--pvw-a), transparent 55%); }
 .screen.pgm .screen-head { background: linear-gradient(90deg, var(--pgm-a), transparent 55%); }

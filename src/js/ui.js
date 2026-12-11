@@ -510,8 +510,9 @@
   function syncMonitors() {
     const E = KM.engine; if (!E || !E.prog) return;
     const busy = !!(S.trans || (S.ftb && S.ftb.v > 0));
-    monLive('#pvw', KM.getInput(S.previewId), !E.gridActive() && !(S.previewId && S.previewId === S.programId && busy));
-    monLive('#pgm', KM.getInput(S.programId), !busy && E.progClean());
+    const N = KM.nengine, ip = N && N.inPage && N.inPage(); // tampilan dalam halaman dari mesin native → <video> langsung tidak dipakai
+    monLive('#pvw', KM.getInput(S.previewId), !(ip && N.pvw) && !E.gridActive() && !(S.previewId && S.previewId === S.programId && busy));
+    monLive('#pgm', KM.getInput(S.programId), !(ip && N.pgm) && !busy && E.progClean());
   }
   UI.syncMonitors = syncMonitors;
   UI.monLiveInfo = () => ({ softGpu, off: monOff });

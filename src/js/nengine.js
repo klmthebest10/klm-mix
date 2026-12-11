@@ -387,6 +387,83 @@
     return x + ' ' + y + ' ' + w + ' ' + h;
   }
 
+  // ---------- tampilan dalam halaman (cara KLM PRO) ----------
+  // Mesin menyusun Preview / Program / kartu input, hasilnya (tekstur bersama) digambar di kanvas DOM DI DALAM halaman.
+  // Pengganti jendela native yang melayang di atas KLM: gambar ikut tergulir & tergeser bersama halaman (tanpa bayangan
+  // yang tertinggal), menu / dialog tetap di atasnya tanpa perlu menyembunyikan apa pun (tanpa kedip).
+  // Pengaturan nativeInPage = false → cara lama (jendela native).
+  const disp = new Map(); // '@pvw' | '@pgm' | '@<id kartu>' → { cv, g, at, sz }
+  let dispErr = '', cardsWin = true;
+  const inPage = () => KM.settings.nativeInPage !== false && !dispErr;
+  N.inPage = inPage;
+  N.dispErr = () => dispErr;
+  function dispOf(name, host, cls, before) {
+    let d = disp.get(name);
+    if (!d) { d = { cv: null, g: null, at: 0, sz: '' }; disp.set(name, d); }
+    if (!d.cv || d.cv.parentElement !== host) {
+      if (d.cv) d.cv.remove();
+      const cv = document.createElement('canvas'); cv.className = cls; cv.width = 16; cv.height = 9;
+      host.insertBefore(cv, before || null); d.cv = cv; d.g = cv.getContext('2d', { alpha: false }); d.at = 0;
+    }
+    return d;
+  }
+  const dispFresh = (d) => !!(d && d.cv && d.cv.isConnected && performance.now() - d.at < 400);
+  const dispShow = (d, on) => { if (d && d.cv && d.cv.classList.contains('on') !== !!on) d.cv.classList.toggle('on', !!on); };
+  function dispOff(name) { const d = disp.get(name); if (d) { dispShow(d, false); d.sz = ''; d.at = 0; } }
+  function dispResetAll() { for (const d of disp.values()) { d.sz = ''; d.at = 0; dispShow(d, false); } cardsWin = true; }
+  // frame dari mesin → kanvas (ukuran kanvas hanya diubah saat ukuran frame berubah, langsung digambar → tidak ada frame kosong)
+  N.dispFrame = function (name, imp) {
+    const d = disp.get(name); let vf = null;
+    try {
+      if (d && d.sz && d.cv && d.cv.isConnected) {
+        vf = imp.getVideoFrame();
+        const w = vf.displayWidth, h = vf.displayHeight;
+        if (d.cv.width !== w || d.cv.height !== h) { d.cv.width = w; d.cv.height = h; }
+        d.g.drawImage(vf, 0, 0, w, h); d.at = performance.now(); dispShow(d, true);
+      }
+    } catch (e) {
+      if (!dispErr) { dispErr = 'gambar tekstur: ' + (e && e.message); console.warn('[nengine] tampilan dalam halaman dimatikan:', dispErr); dispResetAll(); KM.changed('nengine'); }
+    } finally { if (vf) { try { vf.close(); } catch (e) {} } try { imp.release(); } catch (e) {} }
+  };
+  // ukuran tampil kanvas (piksel layar, genap), paling besar = resolusi output
+  function dispSize(el) {
+    const r = el.getBoundingClientRect(), dp = window.devicePixelRatio || 1;
+    let w = Math.round(r.width * dp), h = Math.round(r.height * dp);
+    const sc = Math.min(1, (KM.settings.width || 1920) / Math.max(1, w), (KM.settings.height || 1080) / Math.max(1, h));
+    w = Math.round(w * sc) & ~1; h = Math.round(h * sc) & ~1;
+    return w >= 8 && h >= 8 ? w + ' ' + h : '';
+  }
+  const LIVE_CARD = new Set(['camera', 'klmcam', 'screen', 'stream', 'ndi', 'mirror', 'browser', 'call', 'mix', 'delay', 'replay']);
+  function cardSyncPage(geo) {
+    if (cardsWin) { cardsWin = false; cmd('cardoff *'); for (const c of cards.values()) { c.want = c.shown = false; c.line = ''; } }
+    const S = KM.state, on = KM.settings.nativeCards !== false && !document.hidden, seen = new Set();
+    for (const inp of S.inputs) {
+      const card = inp.rt.card, cid = cidOf(inp), name = '@' + cid; seen.add(cid);
+      let c = cards.get(cid); if (!c) { c = { id: cid, want: false, shown: false, line: '', vis: false, sz: '' }; cards.set(cid, c); }
+      let line = '';
+      if (on && card && card.isConnected && card._th && inp.rt.thumb && spec(inp)) {
+        if (geo || !c.line) {
+          const r = card._th.getBoundingClientRect();
+          const sb = card._sbox || (card._sbox = scrollBox(card)), br = sb ? sb.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+          c.vis = r.width >= 8 && r.height >= 8 && Math.min(r.right, br.right, innerWidth) - Math.max(r.left, br.left, 0) >= 4 && Math.min(r.bottom, br.bottom, innerHeight) - Math.max(r.top, br.top, 0) >= 4;
+          if (c.vis) c.sz = dispSize(card._th);
+        }
+        if (c.vis && c.sz) {
+          const md = KM.inputs.media(inp);
+          const live = inp.id === S.previewId || inp.id === S.programId || LIVE_CARD.has(inp.type) || !!(md && !md.paused) || (KM.engine.live && KM.engine.live.has(inp.id));
+          line = 'dcard ' + cid + ' ' + eidOf(inp) + ' ' + c.sz + ' ' + (live ? 1 : 10); // tayang / bergerak: tiap frame; diam: ±3 fps
+        }
+      }
+      if (line) {
+        const d = dispOf(name, card._th, 'cdisp', inp.rt.thumb.nextSibling); d.sz = c.sz;
+        if (line !== c.line) { c.line = line; cmd(line); }
+        const was = c.shown; c.want = true; c.shown = dispFresh(d);
+        if (c.shown !== was) UI_cardLive(); // <video> live kartu dilepas / dipasang lagi
+      } else if (c.line) { c.line = ''; c.want = c.shown = false; cmd('dcard ' + cid + ' - 0 0 1'); dispOff(name); if (inp.rt) inp.rt.thumbAt = 0; }
+    }
+    for (const [cid, c] of cards) if (!seen.has(cid)) { if (c.line !== undefined) cmd('dcardoff ' + cid); const d = disp.get('@' + cid); if (d && d.cv) d.cv.remove(); disp.delete('@' + cid); cards.delete(cid); }
+  }
+
   // ---------- kartu daftar input native (Fase 10) ----------
   // Tiap kartu yang sumbernya bisa digambar mesin native mendapat jendela kecil di atas thumbnail-nya, digambar mesin native
   // setiap frame (semulus Preview/Program, tanpa beban thread utama KLM). Lencana kartu dikirim sebagai gambar raster.
@@ -448,6 +525,8 @@
     return c.ovlPrev || '-';
   }
   function cardSync(geo) {
+    if (inPage()) return cardSyncPage(geo);
+    if (!cardsWin) { cardsWin = true; cmd('dcardoff *'); for (const [k, d] of disp) if (k !== '@pvw' && k !== '@pgm') { if (d.cv) d.cv.remove(); disp.delete(k); } cards.clear(); }
     const on = KM.settings.nativeCards !== false && !document.hidden, d = window.devicePixelRatio || 1, seen = new Set();
     const px = (v) => Math.round(v * d);
     for (const inp of KM.state.inputs) {
@@ -482,7 +561,7 @@
   // menu dibuka → jendela native yang tertimpa LANGSUNG disembunyikan (dicek ±12×/detik di luar frame mesin JS;
   // di mode diam mesin JS hanya 6 fps + cek tiap 3 frame + jeda 2 frame → menu sempat tertutup hampir 1 detik)
   function coverTick() {
-    if (!running || !ready || document.hidden) return;
+    if (!running || !ready || document.hidden || (inPage() && !teleOn)) return; // tampilan dalam halaman: tidak ada jendela yang perlu disembunyikan
     const fl = floats(); if (!fl.length) return;
     let any = false;
     for (const k of ['pvw', 'pgm']) {
@@ -572,6 +651,18 @@
     for (const k of ['pvw', 'pgm']) {
       const b = bus[k], cv = document.getElementById(k);
       const why = !cv ? 'tidak ada kanvas' : document.hidden ? 'jendela tersembunyi' : (k === 'pgm' ? pgWhy : pvwWhy());
+      if (cv && inPage() && !(k === 'pgm' && teleOn)) { // tampilan dalam halaman (telestrator tetap memakai jendela native)
+        if (b.want || b.rect) { b.want = false; b.hideAt = -1; b.rect = ''; cmd('rect ' + k + ' 0 0 0 0 0'); }
+        const d = dispOf('@' + k, cv.parentElement, 'mondisp', cv.nextSibling);
+        N.why[k] = why;
+        if (!why) {
+          if (geo || !d.sz) { const sz = dispSize(cv); if (sz !== d.sz) { d.sz = sz; cmd('dexp ' + k + ' ' + (sz || '0 0')); } }
+          N[k] = dispFresh(d);
+        } else { if (d.sz) cmd('dexp ' + k + ' 0 0'); dispOff('@' + k); N[k] = false; }
+        if (!N[k] && d.at && !dispFresh(d)) dispShow(d, false); // mesin tersendat > 0,4 dtk → JS menggambar lagi di bawahnya
+        continue;
+      }
+      { const d = disp.get('@' + k); if (d && d.sz) { cmd('dexp ' + k + ' 0 0'); dispOff('@' + k); } }
       let want = !why;
       if (want && geo) b.cov = covered(cv);
       if (want && b.cov) want = false;
@@ -608,6 +699,7 @@
     else if (t === 'probe') { const f = probeWait.shift(); if (f) f(rest.split(' ').map(Number)); }
     else if (t === 'click') clickFwd(rest.split(' '));
     else if (t === 'uready') { uready.add(rest); if (rest[0] === 'w') wready.add(rest); }
+    else if (t === 'camerr' && rest[0] === '@') { if (!dispErr) { dispErr = rest.slice(rest.indexOf(' ') + 1) || 'ekspor tampilan gagal'; console.warn('[nengine] tampilan dalam halaman dimatikan:', dispErr); dispResetAll(); KM.changed('nengine'); } }
     else if (t === 'camok' || t === 'camerr') camEv(t, rest);
     else if (t === 'kok' || t === 'kerr') kEv(t, rest);
     else if (t === 'monok' || t === 'monerr' || t === 'monoff' || t === 'monis') monEv(t, rest);
@@ -632,7 +724,7 @@
     else if (t === 'uerr') { utcErr = rest.replace(/^\S+ /, '').slice(0, 80); KM.log && KM.log('mesin native UTC: ' + rest); }
     else if (t === 'exit' || t === 'restart') { if (t === 'exit') N.restarts = (N.restarts || 0) + 1; for (const x of outs.values()) { x.err = 'mesin native berhenti'; if (x.wait) x.wait.rej(new Error(x.err)); if (x.stopWait) x.stopWait(); else if (x.onEnd) x.onEnd(x); } outs.clear(); RB.state = false; rings.clear(); if (ndis.size) { ndis.clear(); if (KM.rec && KM.rec.ndiEngLost) KM.rec.ndiEngLost(); } if (KM.replay && KM.replay.native) KM.replay.nativeLost(); audStop(); if (mons.size) { mons.clear(); if (KM.engine.extSync) KM.engine.extSync(); } ready = false; N.pvw = N.pgm = false; N.state = t === 'exit' ? 'berhenti' : 'memulai ulang'; resetSent(); camLost(); KM.changed('nengine'); }
   }
-  function resetSent() { wready.clear(); comps.clear(); mixCompSent.clear(); labels.clear(); ovlSent = ''; for (const [id, m] of media) if (m.aud) pcmStop(m.owner, id); media.clear(); avSent = null; srcSent.clear(); out = ''; transKey = ''; tbarSent = ''; ftbSent = ''; bsizeSent = ''; gridSent = ''; gridLabels.clear(); cards.clear(); stPlaying = -1; for (const st of sting) { st.src = ''; st.ok = false; } attrSent.clear(); uready.clear(); ulaySent = null; if (utcWant) { utcWant = false; if (el()) window.klm.send('nengine:utc', false); } for (const k in bus) Object.assign(bus[k], { want: false, shown: false, hideAt: -1, rect: '', id: null }); N.pvw = N.pgm = false; }
+  function resetSent() { dispResetAll(); wready.clear(); comps.clear(); mixCompSent.clear(); labels.clear(); ovlSent = ''; for (const [id, m] of media) if (m.aud) pcmStop(m.owner, id); media.clear(); avSent = null; srcSent.clear(); out = ''; transKey = ''; tbarSent = ''; ftbSent = ''; bsizeSent = ''; gridSent = ''; gridLabels.clear(); cards.clear(); stPlaying = -1; for (const st of sting) { st.src = ''; st.ok = false; } attrSent.clear(); uready.clear(); ulaySent = null; if (utcWant) { utcWant = false; if (el()) window.klm.send('nengine:utc', false); } for (const k in bus) Object.assign(bus[k], { want: false, shown: false, hideAt: -1, rect: '', id: null }); N.pvw = N.pgm = false; }
   // klik di jendela native diteruskan ke kanvas di bawahnya (pilih kotak grid, klik kanan menu monitor, dll.)
   const cardInp = (cid) => KM.state.inputs.find((i) => cidOf(i) === cid);
   // kartu baru tampil native → <video> thumbnail live di kartu itu dilepas (tidak perlu didekode dua kali)
@@ -1358,6 +1450,7 @@
     }
   }
   N.camFrame = function (imp, id, meta) {
+    if (id && id[0] === '@') { N.dispFrame(id, imp); return; } // tampilan dalam halaman
     const c = cams.get(id);
     if (!c) { try { imp.release(); } catch (e) {} return; }
     let vf; try { vf = imp.getVideoFrame(); } catch (e) { try { imp.release(); } catch (x) {} return; }
@@ -1426,6 +1519,7 @@
     if (!running) return;
     if (utcWant) { utcWant = false; window.klm.send('nengine:utc', false); } utcErr = '';
     N.pvw = N.pgm = false; // JS langsung menggambar monitor lagi
+    for (const d of disp.values()) { dispShow(d, false); d.sz = ''; d.at = 0; }
     for (const k in bus) cmd('rect ' + k + ' 0 0 0 0 0');
     running = false; ready = false; N.state = 'off';
     camLost(); // kamera kembali dibuka jalur biasa
