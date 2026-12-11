@@ -1,6 +1,5 @@
-/* KLM → Layar TV Masjid: Program dikirim langsung lewat WebRTC (WHEP di server lokal KLM, /klm/whep).
-   Tanpa SRT / ffmpeg: gateway Layar TV di PC ini (MediaMTX) menarik whep://127.0.0.1:8620/klm/whep dan meneruskannya
-   ke TV (juga TV di jaringan lain lewat internet); TV di Wi-Fi yang sama bisa menarik langsung dari KLM. */
+/* KLM → Layar TV Masjid, jalur tambahan (opsional): TV / gateway menarik Program langsung dari KLM lewat WebRTC (WHEP
+   /klm/whep di server lokal KLM). Jalur utama sekarang sama dengan vMix: SRT ke gateway di PC ini (record.js tvConnect). */
 'use strict';
 (function (KM) {
   const T = KM.tvout = { peers: new Map(), seq: 0 };
@@ -8,7 +7,8 @@
   // fitur KHUSUS PEMILIK: tanpa lisensi pemilik Program tidak pernah dibagikan ke Layar TV (server juga menolak WHEP)
   // fitur khusus: lisensi pemilik atau lisensi yang diterbitkan dengan fitur Layar TV Masjid
   const owner = () => !!(KM.license && KM.license.can && KM.license.can('tv'));
-  const on = () => owner() && KM.settings.tvOut !== false;
+  // TV menarik langsung dari KLM (encode WebRTC per TV) — kini hanya bila dinyalakan sendiri; cara utama = SRT ke gateway seperti vMix
+  const on = () => owner() && KM.settings.tvOut === true;
   T.owner = owner;
   T.on = on;
   T.count = () => [...T.peers.values()].filter((p) => p.pc.connectionState === 'connected').length;
@@ -178,6 +178,8 @@
 
   // dulu Layar TV memakai SRT publish:klm → kini tidak perlu (SRT tetap bisa dipakai untuk tujuan lain)
   function migrate() {
+    // v1.22.0-beta.15: gateway menerima SRT seperti vMix → tarikan WebRTC langsung (2 encode terus-menerus di KLM) dimatikan sekali
+    if (!KM.settings.tvSrtMig) { KM.settings.tvSrtMig = 1; if (KM.settings.tvOut) { KM.settings.tvOut = false; pushState(); } KM.saveSettings(); }
     const c = KM.settings.srt;
     if (c && c.streamid === 'publish:klm' && c.autoStart) { c.autoStart = false; KM.saveSettings(); }
   }

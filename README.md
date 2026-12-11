@@ -143,6 +143,12 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.15 — Layar TV Masjid sama seperti vMix
+- Tombol **📺 Sambungkan ke Layar TV Masjid** kini memasang gateway dengan pemasang yang sama dengan vMix, lalu KLM mengirim Program persis seperti vMix: SRT caller 127.0.0.1:8890, Stream ID `publish:vmix`, encoder H.264 GPU mesin native, keyframe tiap 1 detik. Gateway meneruskan ke semua TV tanpa encode ulang.
+- SRT ke gateway menyala sendiri setiap KLM dibuka; gateway menyala sendiri saat KLM terbuka (pengawas gateway).
+- Dulu gateway menarik Program dari KLM lewat WebRTC (dua encode terus-menerus di KLM, berat & patah-patah) — kini dimatikan; masih bisa dinyalakan manual di Pengaturan → SRT / TV.
+- Pengaturan GOP SRT yang tidak pernah dipakai dihapus; pilihan latensi 20 ms untuk gateway di PC yang sama.
+
 ### Baru di v1.22.0-beta.14 — Tampilan input mulus seperti KLM PRO
 - Preview, Program, dan thumbnail di daftar input kini disusun mesin native lalu digambar **di dalam halaman KLM** (cara yang sama dengan KLM PRO), bukan lagi jendela native yang melayang di atas KLM.
 - Hasilnya: tidak ada bayang-bayang yang tertinggal saat daftar input digulir atau jendela digeser, dan tidak ada kedip saat menu/dialog dibuka di atas monitor.

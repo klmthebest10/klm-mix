@@ -7,7 +7,7 @@ window.KM = window.KM || {};
     const orig = Element.prototype[fn];
     Element.prototype[fn] = function (...kids) { return orig.apply(this, kids.filter((x) => x != null && x !== false)); };
   }
-  KM.version = '1.22.0-beta.14';
+  KM.version = '1.22.0-beta.15';
   KM.isElectron = !!(window.klm && window.klm.isElectron);
 
   // ---------- event bus ----------
@@ -71,7 +71,7 @@ window.KM = window.KM || {};
         { enabled: false, name: 'Custom', url: '', key: '' }
       ]
     },
-    tvOut: true, tvKbps: 4000, // Layar TV Masjid: Program ditarik lewat WebRTC (/klm/whep)
+    tvOut: false, tvKbps: 4000, // Layar TV Masjid: TV boleh menarik langsung dari KLM lewat WebRTC (/klm/whep) — opsional; jalur utama SRT ke gateway
     srt: { mode: 'caller', host: '', port: 9000, latency: 200, passphrase: '', pbkeylen: 16, streamid: '', encoder: 'auto', preset: 'veryfast', videoBitrate: 6000, audioBitrate: 192, audioCodec: 'aac', res: 'same', gop: 1, cbr: true, autoStart: false },
     replay: { source: 'program', seconds: 15, width: 640, height: 360 },
     transitions: [

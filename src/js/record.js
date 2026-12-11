@@ -531,7 +531,7 @@
       KM.toast('Isi IP / host gateway SRT dulu', 'warn'); KM.dialogs.settings('srt'); return false;
     }
     // gateway Layar TV di PC ini: pastikan pengawasnya berjalan (gateway menyala sendiri selama KLM terbuka)
-    if (KM.isElectron && c.streamid === 'publish:klm' && KM.tvout && KM.tvout.owner() && /^(127\.0\.0\.1|localhost)$/.test(String(c.host).trim())) window.klm.invoke('tvgw:ensure').catch(() => {});
+    if (KM.isElectron && R.tvSrtOn() && KM.tvout && KM.tvout.owner()) window.klm.invoke('tvgw:ensure').catch(() => {});
     if (c.passphrase && (c.passphrase.length < 10 || c.passphrase.length > 79)) { KM.toast('Passphrase SRT harus 10–79 karakter', 'warn'); KM.dialogs.settings('srt'); return false; }
     const h264 = H264_WEBM.find((m) => MediaRecorder.isTypeSupported(m));
     let encoder = c.encoder || 'auto';
@@ -582,9 +582,13 @@
   };
   R.toggleSrt = () => (S.srt ? R.stopSrt() : R.startSrt());
 
-  // ---------- LAYAR TV MASJID: Program dikirim lewat WebRTC (lihat tvout.js) — tanpa SRT ----------
-  // TV satu Wi-Fi menarik langsung dari KLM. Tombol ini memastikan gateway Layar TV di PC ini menyala & versi baru
-  // (menarik whep://127.0.0.1:8620/klm/whep) supaya TV di jaringan lain (internet) juga menampilkan Program KLM.
+  // ---------- LAYAR TV MASJID: sama persis dengan vMix ----------
+  // Gateway Layar TV (MediaMTX) dipasang di PC ini dengan pemasang yang sama dengan vMix (PASANG-GATEWAY-VMIX.bat).
+  // KLM lalu mengirim Program seperti vMix: SRT caller 127.0.0.1:8890, Stream ID publish:vmix, encoder H.264 GPU mesin
+  // native, GOP 1 dtk. Gateway meneruskannya TANPA encode ulang ke semua TV (Wi-Fi sama lewat WebRTC, jaringan lain
+  // lewat internet). Dulu gateway menarik Program dari KLM lewat WebRTC (encode ulang di KLM, berat & patah-patah).
+  const TV_SRT = { mode: 'caller', host: '127.0.0.1', port: 8890, streamid: 'publish:vmix', latency: 20, passphrase: '', encoder: 'auto', res: 'same', videoBitrate: 8000, cbr: true, autoStart: true };
+  R.tvSrtOn = () => { const c = R.srtCfg(); return c.streamid === TV_SRT.streamid && +c.port === TV_SRT.port && /^(127\.0\.0\.1|localhost)$/.test(String(c.host || '').trim()); };
   let tvBusy = false;
   R.tvStep = '';
   R.tvConnect = async function () {
@@ -594,31 +598,30 @@
     tvBusy = true;
     const step = (t) => { R.tvStep = t; KM.changed('srt'); if (t) KM.toast('📺 ' + t, 'info', 6000); };
     try {
-      if (KM.tvout && !KM.tvout.on()) KM.tvout.set(true);
-      const c = R.srtCfg(); // cara lama (SRT publish:klm) tidak dipakai lagi
-      if (c.streamid === 'publish:klm') { if (S.srt) R.stopSrt(true); c.autoStart = false; KM.saveSettings(); }
       step('Memeriksa gateway Layar TV di PC ini…');
       const f = await window.klm.invoke('tvgw:find', { lan: false });
-      const install = async (q, label) => {
-        if (!(await UI().confirm(q, label))) return null;
-        const r = await window.klm.invoke('tvgw:install'); if (!r.ok) throw new Error(r.msg); return r;
-      };
-      let gw = false;
-      if (f.platform !== 'win32') gw = false;
-      else if (!f.installed && !f.local.ok) gw = !!(await install('Program KLM sudah tampil langsung di TV yang satu Wi-Fi dengan PC ini. Pasang juga gateway Layar TV di PC ini agar TV di jaringan lain (lewat internet) ikut menampilkan? Sekali saja, ± 1 menit.', 'Pasang'));
-      else if (!f.whep || (f.local.ok && f.local.klm === 'lama')) gw = !!(await install('Gateway Layar TV di PC ini perlu diperbarui agar menarik Program KLM langsung (tanpa SRT). Perbarui sekarang? Jendela pemasang terbuka sebentar.', 'Perbarui'));
-      else if (!f.local.ok) { step('Menyalakan gateway Layar TV…'); const r = await window.klm.invoke('tvgw:start'); if (!r.ok) throw new Error(r.msg); gw = true; }
-      else gw = true;
-      if (gw) {
-        step('Gateway menarik Program KLM…');
-        const r = await window.klm.invoke('tvgw:wait', 20);
-        R.tvStep = '';
-        if (r.ok && r.klm === 'tayang') { KM.toast('📺 Program KLM tampil di Layar TV Masjid — TV satu Wi-Fi & jaringan lain (lewat gateway PC ini). Selama KLM terbuka, TV menampilkannya otomatis.', 'ok', 9000); return true; }
-        KM.toast('📺 Gateway belum menarik Program KLM — TV satu Wi-Fi tetap bisa langsung. Coba tekan tombol ini lagi sebentar lagi.', 'warn', 9000); return false;
+      if (f.platform !== 'win32') throw new Error('Gateway Layar TV hanya bisa dipasang di Windows');
+      if (!f.installed && !f.local.ok) {
+        if (!(await UI().confirm('Pasang gateway Layar TV di PC ini (sama seperti untuk vMix)? Sekali saja, ± 1 menit — setujui izin administrator bila muncul.', 'Pasang'))) { R.tvStep = ''; return false; }
+        const r = await window.klm.invoke('tvgw:install'); if (!r.ok) throw new Error(r.msg);
+      } else if (!f.local.ok) {
+        step('Menyalakan gateway Layar TV…');
+        const r = await window.klm.invoke('tvgw:start'); if (!r.ok) throw new Error(r.msg);
+      } else if (f.local.klm === 'tayang' && !(S.srt && R.tvSrtOn())) {
+        if (!(await UI().confirm('Gateway sedang menerima siaran lain (mis. vMix masih mengirim SRT). Hentikan dulu output SRT di vMix, lalu lanjutkan. Lanjutkan sekarang?', 'Lanjutkan'))) { R.tvStep = ''; return false; }
       }
+      // Program KLM dikirim seperti vMix. TV tidak lagi menarik langsung dari KLM (encode WebRTC terpisah per TV)
+      if (KM.tvout && KM.tvout.on()) KM.tvout.set(false);
+      const c = R.srtCfg(), same = R.tvSrtOn();
+      Object.assign(c, TV_SRT, { videoBitrate: same && +c.videoBitrate >= 4000 ? +c.videoBitrate : TV_SRT.videoBitrate });
+      KM.saveSettings();
+      if (S.srt && !same) R.stopSrt(true);
+      if (!S.srt) { step('Mengirim Program KLM ke gateway (SRT)…'); if (!(await R.startSrt())) throw new Error('Output SRT ke gateway gagal dimulai'); }
+      step('Menunggu gateway menerima Program KLM…');
+      const r = await window.klm.invoke('tvgw:wait', 25);
       R.tvStep = '';
-      KM.toast('📺 Program KLM tampil di TV yang satu Wi-Fi dengan PC ini (langsung dari KLM, otomatis selama KLM terbuka).', 'ok', 8000);
-      return true;
+      if (r.ok && r.klm === 'tayang') { KM.toast('📺 Program KLM tampil di Layar TV Masjid (seperti vMix). Mulai sekarang SRT ke gateway menyala sendiri setiap KLM dibuka.', 'ok', 9000); return true; }
+      KM.toast('📺 Gateway belum menerima Program KLM — lihat status SRT di Pengaturan → SRT / TV, lalu tekan tombol ini lagi.', 'warn', 9000); return false;
     } catch (e) {
       R.tvStep = ''; KM.toast('📺 ' + (e.message || e), 'err', 9000); return false;
     } finally { tvBusy = false; KM.changed('srt'); }

@@ -2173,7 +2173,7 @@ static bool oStart(const std::string& id, bool ts, UINT W, UINT H, UINT F, UINT 
       vSet(api.Get(), CODECAPI_AVEncCommonRateControlMode, cbr ? eAVEncCommonRateControlMode_CBR : eAVEncCommonRateControlMode_PeakConstrainedVBR);
       vSet(api.Get(), CODECAPI_AVEncCommonMeanBitRate, vk * 1000);
       if (!cbr) vSet(api.Get(), CODECAPI_AVEncCommonMaxBitRate, vk * 1500);
-      vSet(api.Get(), CODECAPI_AVEncMPVGOPSize, o->fps * 2);
+      vSet(api.Get(), CODECAPI_AVEncMPVGOPSize, ts ? o->fps : o->fps * 2); // siaran realtime (SRT / Layar TV): keyframe tiap 1 dtk seperti anjuran vMix → TV cepat mengunci gambar
       if (ts) { vSetB(api.Get(), CODECAPI_AVLowLatencyMode, true); vSet(api.Get(), CODECAPI_AVEncMPVDefaultBPictureCount, 0); }
       o->api = api;
   } }

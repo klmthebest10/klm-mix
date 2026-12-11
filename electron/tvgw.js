@@ -1,6 +1,7 @@
 'use strict';
 // Layar TV Masjid (sayyidinabilal.com/tv): cari / nyalakan / pasang gateway MediaMTX supaya Program KLM tampil di TV.
-// KLM mengirim SRT caller ke gateway port 8890 dengan Stream ID publish:klm; TV menariknya lewat WebRTC (8889) / internet.
+// Sama persis dengan vMix: KLM mengirim Program lewat SRT caller ke gateway di PC ini (127.0.0.1:8890, Stream ID
+// publish:vmix, encoder H.264 GPU mesin native) → gateway meneruskan TANPA encode ulang ke TV (WebRTC 8889 / internet).
 const http = require('http');
 const net = require('net');
 const os = require('os');
@@ -9,15 +10,13 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const SITE = 'https://sayyidinabilal.com';
-const PATH = 'klm';
+const PATH = 'vmix'; // jalur gateway yang dipakai vMix — TV sudah mengenalnya (LAN, jalur internet, HLS)
 const gwDir = () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'LayarTV', 'gateway');
 const installed = () => process.platform === 'win32' && fs.existsSync(path.join(gwDir(), 'jalan.vbs'));
-// gateway versi baru menarik Program KLM lewat WHEP (path klm: source whep://127.0.0.1:8620/klm/whep)
-const whepReady = () => { try { return /whep:\/\/127\.0\.0\.1:8620\/klm\/whep/.test(fs.readFileSync(path.join(gwDir(), 'mediamtx.yml'), 'utf8')); } catch (e) { return false; } };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// POST SDP kosong ke WHEP gateway: 404 = siap tapi KLM belum mengirim, 400 = sedang tayang,
-// 400 "path 'klm' is not configured" = gateway versi lama (belum menerima KLM), tanpa jawaban = gateway mati.
+// POST SDP kosong ke WHEP gateway: 404 = siap tapi belum ada yang mengirim, 400 = sedang tayang,
+// 400 "path ... is not configured" = gateway versi lama, tanpa jawaban = gateway mati.
 function probe(host, timeout = 1500) {
   return new Promise((resolve) => {
     let done = false; const fin = (v) => { if (!done) { done = true; resolve(v); } };
@@ -85,8 +84,8 @@ async function waitLocal(sec, okFn) {
 
 async function find(o = {}) {
   const local = await probe('127.0.0.1');
-  const res = { platform: process.platform, installed: installed(), whep: whepReady(), local, lan: [] };
-  if (o.lan !== false && !(local.ok && local.klm !== 'lama')) res.lan = await scanLan();
+  const res = { platform: process.platform, installed: installed(), local, lan: [] };
+  if (o.lan !== false && !local.ok) res.lan = await scanLan();
   return res;
 }
 
@@ -114,7 +113,7 @@ async function install(onStep) {
   for (let i = 0; i < 240; i++) {
     await wait(1000);
     const r = await probe('127.0.0.1', 1200);
-    if (r.ok && r.klm !== 'lama' && whepReady() && i >= 3) return r; // pemasang menghentikan gateway lama dulu
+    if (r.ok && i >= 3) return r; // pemasang menghentikan gateway lama dulu
     if (i % 10 === 9) step('Memasang gateway… (' + (i + 1) + ' dtk)');
   }
   return { ok: false, msg: 'Pemasangan belum selesai — lihat jendela pemasang, lalu tekan tombol Layar TV lagi' };
@@ -128,8 +127,8 @@ function register(ipcMain, isOwner) {
   ipcMain.handle('tvgw:start', () => ok() ? start() : deny);
   ipcMain.handle('tvgw:install', (e) => ok() ? install((t) => { try { e.sender.send('tvgw:step', t); } catch (x) {} }) : deny);
   ipcMain.handle('tvgw:ensure', () => ok() ? runCmd('pengawas') : deny);
-  // tunggu gateway selesai menarik Program KLM (WHEP) — 400 = sedang tayang
+  // tunggu gateway menerima Program KLM (SRT) — 400 = sedang tayang
   ipcMain.handle('tvgw:wait', async (e, sec) => { if (!ok()) return deny; for (let i = 0; i < (+sec || 20); i++) { const r = await probe('127.0.0.1', 1200); if (r.ok && r.klm === 'tayang') return r; await wait(1000); } return probe('127.0.0.1', 1200); });
 }
 
-module.exports = { register, probe, find, scanLan, lanHosts, whepReady };
+module.exports = { register, probe, find, scanLan, lanHosts };
