@@ -2433,6 +2433,7 @@ static void rbSave(const std::string& path) { ringSave(g_rb, path, g_rb ? g_rb->
 #include "klm-audio.inl"
 #include "klm-ndi.inl"
 
+static bool dispRelease(const std::string& id, int gen, int slot); // klm-disp.inl
 static void camCommand(const std::string& c, std::istringstream& is) {
   if (c == "camlist") {
     for (auto& d : listCams()) emit("camdev %s %s", hexOf(narrow(d.name.c_str())).c_str(), hexOf(narrow(d.link.c_str())).c_str());
@@ -2444,7 +2445,8 @@ static void camCommand(const std::string& c, std::istringstream& is) {
   else if (c == "camoff") camClose(id);
   else if (c == "camexp") { int v = 0; is >> v; auto it = g_cams.find(id); if (it != g_cams.end()) { it->second->exp = v != 0; if (v) it->second->fresh = true; } }
   else if (c == "crel") {
-    int gen = 0, slot = -1; is >> gen >> slot; auto it = g_cams.find(id);
+    int gen = 0, slot = -1; is >> gen >> slot; if (dispRelease(id, gen, slot)) return;
+    auto it = g_cams.find(id);
     if (it != g_cams.end() && it->second->gen == gen && slot >= 0 && slot < 3) it->second->ring[slot].busy = false;
   }
 }
@@ -2706,6 +2708,8 @@ static void cardsRender() {
   }
 }
 
+#include "klm-disp.inl"
+
 // ---------------------------------------------------------------- perintah
 static int g_frames = 0; static double g_msAcc = 0;
 static void sendStats(int fps, double ms) {
@@ -2728,6 +2732,7 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   std::istringstream is(line); std::string c; is >> c;
   if (c == "utex" || c == "stex" || c == "ptex" || c == "ulay" || c == "uclear" || c == "ureset" || c == "utk" || c == "ublob" || c == "utkgeo" || c == "utklive") { utcCommand(c, is, data); return; }
   if (c == "cam" || c == "camtest" || c == "camoff" || c == "camexp" || c == "crel" || c == "camlist") { camCommand(c, is); return; }
+  if (dispCommand(c, is)) return; // tampilan dalam halaman (klm-disp.inl)
   if (c == "kenc") {
     std::string id; int key = 0; long long ts = 0; size_t n = 0; is >> id >> key >> ts >> n;
     if (!id.empty() && id.size() <= 64 && !data.empty()) kFeed(id, key != 0, (LONGLONG)ts, std::vector<uint8_t>(data.begin(), data.end()));
@@ -2997,6 +3002,7 @@ static void frame(double now) {
     };
     ref(g_pvw.id, 0); ref(g_pgm.id, 0); if (g_tr.on) { ref(g_tr.from, 0); ref(g_tr.to, 0); } for (auto& o : g_ovl) ref(o.src, 0);
     for (auto& kv : g_cards) if (kv.second->want) ref(kv.second->src, 0); // kartu daftar input native
+    for (auto& kv : g_dexp) if (!kv.second.src.empty()) ref(kv.second.src, 0); // kartu tampilan dalam halaman
     for (auto& kv : g_src) if (kv.second->kind == "screen" && used.count(kv.first)) tickScreen(*kv.second, kv.first, now);
     segTick(now, used);
   }
@@ -3004,14 +3010,15 @@ static void frame(double now) {
   pipeline();
   kPresentAll(now); // KLMCAM: frame yang jatuh tempo ke tekstur kamera (jitter buffer)
   camTick();
-  if (g_pgm.want || !g_parent || !g_out.empty() || !g_mons.empty()) compose(g_pgm, true);
-  if (g_pvw.want || !g_parent || !g_mons.empty()) compose(g_pvw, false); // monitor luar / MultiView memakai @pvw
+  if (g_pgm.want || !g_parent || !g_out.empty() || !g_mons.empty() || dexpOn("@pgm")) compose(g_pgm, true);
+  if (g_pvw.want || !g_parent || !g_mons.empty() || dexpOn("@pvw")) compose(g_pvw, false); // monitor luar / MultiView memakai @pvw
   isoCompose();
   delayTick(now);
   for (auto it = g_mons.begin(); it != g_mons.end();) { // jendela ditutup pengguna (Alt+F4) → lepas
     Bus& b = it->second->b; if (!IsWindow(b.hwnd)) { emit("monoff %d", it->first); it = g_mons.erase(it); continue; }
     compose(b, false); ++it;
   }
+  dispTick(); // Preview / Program / kartu ke halaman KLM (tekstur bersama)
   oVideo(now);
   ndiTick(now);
   present(g_pgm);
@@ -3200,6 +3207,29 @@ static int selftest(bool warp) {
     emit("  %s kamera di monitor Program: (%d,%d,%d) / (%d,%d,%d) harap latar (32,160,224)", okc ? "OK " : "GAGAL", p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]); if (!okc) ok = 0;
     command("camoff c1"); command("pgm a"); run(2);
     emit("  %s kamera ditutup", g_cams.empty() ? "OK " : "GAGAL"); if (!g_cams.empty()) ok = 0;
+    // ---- tampilan dalam halaman (cara KLM PRO): Preview / Program / kartu diekspor ke KLM sebagai tekstur bersama
+    {
+      command("src dt colour 200 40 40 200 40 40 0"); command("pgm dt"); command("pvw dt");
+      command("dexp pgm 480 270"); command("dexp pvw 480 270"); command("dcard qt dt 192 108 1"); run(3);
+      auto st = [&](const char* n, unsigned long long& sq, int& busy) { auto it = g_dexp.find(n); sq = 0; busy = 0; if (it == g_dexp.end()) return false; for (auto& sl : it->second.ring) busy += sl.busy ? 1 : 0; sq = it->second.seq; return true; };
+      unsigned long long q1 = 0, q2 = 0, q3 = 0; int b1 = 0, b2 = 0, b3 = 0;
+      const bool h1 = st("@pgm", q1, b1), h2 = st("@pvw", q2, b2), h3 = st("@qt", q3, b3);
+      const bool okE = h1 && h2 && h3 && q1 >= 1 && q2 >= 1 && q3 >= 1 && b1 == 3 && b2 == 3 && b3 == 3;
+      emit("  %s ekspor tampilan: pgm seq=%llu, pvw seq=%llu, kartu seq=%llu (cincin penuh → frame dilewati)", okE ? "OK " : "GAGAL", q1, q2, q3); if (!okE) ok = 0;
+      int px[3] = { -1, -1, -1 };
+      { // isi slot 0 Program = warna sumber
+        auto& sl = g_dexp["@pgm"].ring[0]; D3D11_TEXTURE2D_DESC d{}; sl.tex->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> stg; D3D11_MAPPED_SUBRESOURCE m{};
+        if (SUCCEEDED(g_dev->CreateTexture2D(&d, nullptr, &stg))) { g_ctx->CopyResource(stg.Get(), sl.tex.Get()); if (SUCCEEDED(g_ctx->Map(stg.Get(), 0, D3D11_MAP_READ, 0, &m))) { const uint8_t* q = (const uint8_t*)m.pData + (d.Height / 2) * m.RowPitch + (d.Width / 2) * 4; px[0] = q[2]; px[1] = q[1]; px[2] = q[0]; g_ctx->Unmap(stg.Get(), 0); } }
+      }
+      const bool okP = std::abs(px[0] - 200) <= 3 && std::abs(px[1] - 40) <= 3 && std::abs(px[2] - 40) <= 3;
+      emit("  %s isi ekspor Program: (%d,%d,%d) harap (200,40,40)", okP ? "OK " : "GAGAL", px[0], px[1], px[2]); if (!okP) ok = 0;
+      const int g1 = g_dexp["@pgm"].gen; char rl[64]; snprintf(rl, sizeof rl, "crel @pgm %d 1", g1); command(rl); run(1);
+      unsigned long long q4 = 0; int b4 = 0; st("@pgm", q4, b4);
+      emit("  %s slot dilepas KLM → frame baru dikirim (seq %llu → %llu)", q4 == q1 + 1 ? "OK " : "GAGAL", q1, q4); if (q4 != q1 + 1) ok = 0;
+      command("dexp pgm 0 0"); command("dexp pvw 0 0"); command("dcardoff *"); command("del dt"); command("pgm a"); command("pvw a"); run(1);
+      emit("  %s ekspor tampilan dimatikan", g_dexp.empty() ? "OK " : "GAGAL"); if (!g_dexp.empty()) ok = 0;
+    }
     auto devs = listCams();
     emit("  (info) Media Foundation: %s, %d kamera, pengelola DXGI %s", g_mf ? "aktif" : "gagal", (int)devs.size(), g_mfMgr ? "ada" : "tidak ada");
     command("cam c2 1280 720 30 -"); run(1);
