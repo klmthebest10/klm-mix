@@ -18,7 +18,6 @@ function create() {
   const M = { port: 0 };
 
   M.newToken = (name) => { const t = crypto.randomBytes(6).toString('hex'); tokens.set(t, { name: name || '', at: Date.now() }); return t; };
-  M.pcmTap = new Map(); // token → fn(pcm s16 48 kHz stereo): suara PC (klm-procaudio) dikirim ke mesin, tidak ke tampilan
   M.allow = (t, name) => { if (/^[a-f0-9]{8,32}$/.test(t || '')) tokens.set(t, { name: name || '', at: Date.now() }); };
   M.revoke = (t) => { tokens.delete(t); const s = sessions.get(t); if (s) { try { s.sock.destroy(); } catch (e) {} } };
   M.status = () => [...sessions.entries()].map(([t, s]) => ({ token: t, info: s.info, feeds: s.feeds.size, bytes: s.bytes, frames: s.frames }));
@@ -64,7 +63,6 @@ function create() {
         if (type === 2) { ses.gop = [[pts, Buffer.from(data)]]; ses.gopBytes = len; ses.gopKey = 2; }
         else if (type === 3 && ses.gop) { if (ses.gopBytes + len > 24e6 || ses.gop.length > 900) ses.gop = null; else { ses.gop.push([pts, Buffer.from(data)]); ses.gopBytes += len; } }
         if (type === 4) { try { Object.assign(ses.info, JSON.parse(data.toString('utf8'))); state(token, { t: 'info', info: ses.info }); } catch (e) {} continue; }
-        if (type === 5) { const tap = M.pcmTap.get(token); if (tap) { try { tap(data); } catch (e) {} continue; } } // suara PC → mixer mesin langsung (Tahap 2)
         tell(ses, type, pts, data);
       }
     });

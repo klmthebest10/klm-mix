@@ -16,7 +16,7 @@ function findExe() {
   return c.find((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || '';
 }
 
-function setup({ win, server, nEngine }) {
+function setup({ win, server }) {
   const P = new Map(); // token → { proc, st, want, restarts }
   const send = (token) => { const w = win(); const I = P.get(token); if (w && !w.isDestroyed()) w.webContents.send('procaudio:status', { token, st: I ? I.st : { ev: 'off' } }); };
   function start(token, name) {
@@ -48,12 +48,6 @@ function setup({ win, server, nEngine }) {
   ipcMain.handle('procaudio:start', (e, o) => start(o && o.token, o && o.name));
   ipcMain.handle('procaudio:stop', (e, o) => { stop(o && o.token); return true; });
   ipcMain.handle('procaudio:available', () => !!findExe());
-  // Tahap 2: suara PC untuk input tangkap layar / Miracast langsung ke mixer mesin (sumber "P<token>"), tidak lewat tampilan
-  ipcMain.handle('procaudio:engine', (e, o) => {
-    const token = o && o.token; if (!/^[a-f0-9]{8,32}$/.test(token || '')) return false;
-    if (o.on && nEngine && nEngine.apcm) server.mirror.pcmTap.set(token, (pcm) => nEngine.apcm('P' + token.slice(0, 16), pcm)); else server.mirror.pcmTap.delete(token);
-    return true;
-  });
   return { start, stop, shutdown: () => [...P.keys()].forEach(stop), findExe };
 }
 module.exports = { setup, findExe };

@@ -1,9 +1,5 @@
 /* KLM - mixer audio: per-input gain, EQ 3-band, kompresor, noise gate, delay, pan, fader, mute, solo,
-   bus Master / A / B, audio-follow-video (Auto), VU meter stereo, monitor headphone.
-   Tahap 1 mixer native penuh: selama mesin native aktif, panel ini hanya PENGATUR & PENAMPIL. Suara sumber mesin (file video,
-   aliran, capture card, mic) dicampur di mesin; meter, monitor headphone, output bus A/B ke perangkat, loudness (LUFS),
-   limiter Master, reverb, solo dan mix-minus tamu Call juga dari mesin. Grafik audio di bawah tetap dipakai untuk sumber yang
-   hanya ada di KLM (KLMCAM/Call yang dipegang tampilan, Web Browser, input ber-efek/VST) dan sebagai cadangan bila mesin mati. */
+   bus Master / A / B, audio-follow-video (Auto), VU meter stereo, monitor headphone */
 'use strict';
 (function (KM) {
   const A = KM.audio = { strips: new Map(), ready: false };
@@ -22,13 +18,9 @@
   function readMeter(m) {
     // dibaca dari beberapa tempat (kartu input, mixer, ducking) → cukup sekali per ±15 ms
     const t = performance.now(); if (t - (m._at || 0) < 15) return m; m._at = t;
+    m.L.getFloatTimeDomainData(m.bufL); m.R.getFloatTimeDomainData(m.bufR);
     let pl = 0, pr = 0;
-    const N = KM.nengine, nk = m.natKey;
-    if (nk && N && N.lvlFresh && N.lvlFresh()) { const v = N.lvl.get(nk); if (v) { pl = v[0]; pr = v[1]; } } // meter dari mixer mesin
-    else {
-      m.L.getFloatTimeDomainData(m.bufL); m.R.getFloatTimeDomainData(m.bufR);
-      for (let i = 0; i < 1024; i++) { const a = Math.abs(m.bufL[i]), b = Math.abs(m.bufR[i]); if (a > pl) pl = a; if (b > pr) pr = b; }
-    }
+    for (let i = 0; i < 1024; i++) { const a = Math.abs(m.bufL[i]), b = Math.abs(m.bufR[i]); if (a > pl) pl = a; if (b > pr) pr = b; }
     m.peakL = Math.max(pl, m.peakL * 0.85); m.peakR = Math.max(pr, m.peakR * 0.85);
     m.holdL = Math.max(pl, m.holdL - 0.005); m.holdR = Math.max(pr, m.holdR - 0.005);
     return m;
@@ -60,7 +52,7 @@
     // KLM Native: bus "khusus KLM" — hanya strip yang TIDAK dicampur mesin native (KLMCAM, Call, Web Browser, input ber-efek/VST,
     // reverb). Dikirim ke mixer audio mesin sebagai sumber _klmM/_klmA/_klmB; sumber mesin dicampur langsung di mesin.
     A.kx = {};
-    ['M', 'A', 'B', 'S'].forEach((b) => { A.kx[b] = { g: ctx.createGain() }; }); // disadap AudioWorklet (nengine.js) saat mixer native aktif; S = solo → monitor mesin
+    ['M', 'A', 'B'].forEach((b) => { A.kx[b] = { g: ctx.createGain() }; }); // disadap AudioWorklet (nengine.js) saat mixer native aktif
     A.setLimiter(KM.settings.masterLimiter !== false);
     // reverb bersama (send/return)
     A.reverb = ctx.createConvolver(); A.reverb.buffer = impulse(2.2, 2.5);
@@ -96,7 +88,7 @@
     if (!deviceId) { if (el) { el.pause(); el.srcObject = null; } return; }
     if (!el) { el = A.busOutEls[b] = new Audio(); }
     el.srcObject = A.busOf(b).dest.stream;
-    if (A.natOn || !A.busOn(b)) { el.pause(); return; } // mixer native: bus dikirim mesin langsung ke perangkat (natSync); bus nonaktif: tidak dikirim
+    if (!A.busOn(b)) { el.pause(); return; } // bus nonaktif (Pengaturan → Audio): tidak dikirim ke perangkat
     try { if (el.setSinkId) await el.setSinkId(deviceId); await el.play(); } catch (e) { KM.toast('Gagal output bus ' + b + ': ' + e.message, 'warn'); }
   };
   A.busOf = (n) => (n === 'A' ? A.busA : n === 'B' ? A.busB : A.master);
@@ -113,8 +105,7 @@
   A.setOutDelay = (ms) => { if (!ctx) return; for (const b of [A.master, A.busA, A.busB]) if (b && b.odly) b.odly.delayTime.setTargetAtTime(KM.clamp((ms || 0) / 1000, 0, 2), ctx.currentTime, 0.02); };
   A.setBusVol = (n, v) => { const b = A.busOf(n); b.vol = KM.clamp(v, 0, 100); b.gain.gain.setTargetAtTime(A.volToGain(b.vol), ctx.currentTime, 0.02); KM.changed('audio-vol'); }; // 'audio-vol': panel tidak disusun ulang saat fader Master/Bus digeser
   A.setBusMute = (n, m) => { const b = A.busOf(n); b.muted = m == null ? !b.muted : !!m; b.mute.gain.setTargetAtTime(b.muted ? 0 : 1, ctx.currentTime, 0.01); KM.changed('audio'); };
-  // monitor headphone: dari mesin selama mixer native aktif (A.natOn), dari grafik audio KLM bila tidak
-  A.setMonitor = (on) => { KM.settings.monitorAudio = !!on; if (A.monitor) A.monitor.gain.value = on && !A.natOn ? 1 : 0; };
+  A.setMonitor = (on) => { KM.settings.monitorAudio = !!on; if (A.monitor) A.monitor.gain.value = on ? 1 : 0; };
   A.setOutputDevice = async (id) => { KM.settings.audioOutDevice = id; KM.saveSettings(); if (ctx && ctx.setSinkId) try { await ctx.setSinkId(id || ''); } catch (e) { KM.toast('Gagal ganti output audio', 'warn'); } };
 
   // Elemen <video>/<audio> yang suaranya dialirkan ke Web Audio HARUS terus "ditarik" grafik audio: begitu node sumbernya
@@ -123,7 +114,6 @@
   // waktu elemen) ikut membeku. Kini setiap sumber elemen juga tersambung permanen ke penarik bisu (gain 0 → keluaran).
   function nullSink() { if (!A.nullSink) { A.nullSink = ctx.createGain(); A.nullSink.gain.value = 0; A.nullSink.connect(ctx.destination); } return A.nullSink; }
   function elSrc(el) {
-    if (el && el.isNMedia) el = el.realEl(); // pemutar maya (Tahap 2): yang ditangkap elemen aslinya (hanya terpakai bila mesin tidak membawa suaranya)
     if (!el._klmSrc) { el._klmSrc = ctx.createMediaElementSource(el); try { el._klmSrc.connect(nullSink()); } catch (e) {} }
     return el._klmSrc;
   }
@@ -139,7 +129,7 @@
     // Suara video dikerjakan mesin native (PCM) → elemen <video>/<audio> TIDAK ditangkap AudioContext (elemen yang ditangkap
     // berhenti maju = gambar beku bila AudioContext tertahan) dan selalu dibisukan (elMute) supaya tidak berbunyi langsung ke
     // speaker (suara dobel). Jalur KLM biasa (tanpa mesin): elemen ditangkap seperti biasa.
-    const engAud = engMedia(inp);
+    const engAud = !!(KM.nengine && KM.nengine.mediaAudOn && KM.nengine.mediaAudOn(inp));
     elMute(inp);
     let src = null;
     try {
@@ -157,8 +147,6 @@
         }
       } else if (inp.rt.pcmNode) src = inp.rt.pcmNode; // suara Mirroring (AirPlay) dari AudioWorklet
       else if (inp.rt.toneSrc) src = inp.rt.toneSrc;
-      // sumber dicampur mixer mesin tanpa salinan di KLM (mis. audio capture card kamera native) → strip tetap ada untuk fader & meter
-      if (!src && KM.nengine && KM.nengine.audioIdOf && KM.nengine.audioIdOf(inp)) { src = ctx.createGain(); src._klmWait = true; }
     } catch (e) { console.warn('audio attach', e); }
     if (!src) return null;
     elMute(inp);
@@ -179,7 +167,7 @@
     const live = ctx.createGain();
     const mute = ctx.createGain();
     const out = ctx.createGain();
-    const toM = ctx.createGain(), toA = ctx.createGain(), toB = ctx.createGain(), toSolo = ctx.createGain(), toMM = ctx.createGain();
+    const toM = ctx.createGain(), toA = ctx.createGain(), toB = ctx.createGain(), toSolo = ctx.createGain();
     // rantai
     src.connect(trim); trim.connect(hpf); hpf.connect(lo); lo.connect(mid); mid.connect(hi);
     const compWet = ctx.createGain();
@@ -190,10 +178,10 @@
     gatePre.connect(gate); gate.connect(rack.input); rack.output.connect(delay); delay.connect(pan); pan.connect(fader); fader.connect(live); live.connect(duck); duck.connect(mute); mute.connect(out);
     out.connect(toRv); toRv.connect(A.reverb);
     out.connect(toM); out.connect(toA); out.connect(toB); out.connect(toSolo);
-    out.connect(toMM); toM.connect(A.master.gain); toMM.connect(A.mmBus); toA.connect(A.busA.gain); toB.connect(A.busB.gain); toSolo.connect(A.soloBus);
-    const kM = ctx.createGain(), kA = ctx.createGain(), kB = ctx.createGain(), kS = ctx.createGain(); // → bus khusus KLM (lihat A.kx)
-    out.connect(kM); out.connect(kA); out.connect(kB); out.connect(kS); kM.connect(A.kx.M.g); kA.connect(A.kx.A.g); kB.connect(A.kx.B.g); kS.connect(A.kx.S.g);
-    st = { inp, src, rack, trim, hpf, duck, toRv, duckVal: 1, lo, mid, hi, comp, compWet, compBypass, gate, gateMeter, gateBuf: new Float32Array(512), delay, pan, fader, live, mute, out, toM, toA, toB, toSolo, toMM, kM, kA, kB, kS, nat: '', meter: meterNodes(out), liveVal: 1 };
+    toM.connect(A.master.gain); toM.connect(A.mmBus); toA.connect(A.busA.gain); toB.connect(A.busB.gain); toSolo.connect(A.soloBus);
+    const kM = ctx.createGain(), kA = ctx.createGain(), kB = ctx.createGain(); // → bus khusus KLM (lihat A.kx)
+    out.connect(kM); out.connect(kA); out.connect(kB); kM.connect(A.kx.M.g); kA.connect(A.kx.A.g); kB.connect(A.kx.B.g);
+    st = { inp, src, rack, trim, hpf, duck, toRv, duckVal: 1, lo, mid, hi, comp, compWet, compBypass, gate, gateMeter, gateBuf: new Float32Array(512), delay, pan, fader, live, mute, out, toM, toA, toB, toSolo, kM, kA, kB, nat: '', meter: meterNodes(out), liveVal: 1 };
     A.strips.set(inp.id, st);
     A.apply(inp);
     if (inp.audio.fx && inp.audio.fx.length) Promise.resolve(KM.afx.ready).then(() => rack.sync(inp.audio.fx));
@@ -235,12 +223,9 @@
     st.mute.gain.setTargetAtTime(a.mute ? 0 : 1, t, 0.01);
     st.toM.gain.value = a.M ? 1 : 0; st.toA.gain.value = a.A ? 1 : 0; st.toB.gain.value = a.B ? 1 : 0;
     st.toSolo.gain.value = a.solo ? 1 : 0;
-    st.kM.gain.value = a.M && !st.nat ? 1 : 0; st.kA.gain.value = a.A && !st.nat ? 1 : 0; st.kB.gain.value = a.B && !st.nat ? 1 : 0; st.kS.gain.value = a.solo && !st.nat ? 1 : 0;
-    // mix-minus: sumber mesin yang tidak punya salinan di KLM datang lewat "_nat" (A.natFeed) — jangan dihitung dua kali
-    st.toMM.gain.value = a.M && (!st.nat || (KM.nengine && KM.nengine.klmHasAud && KM.nengine.klmHasAud(st.nat))) ? 1 : 0;
-    st.meter.natKey = st.nat || '';
+    st.kM.gain.value = a.M && !st.nat ? 1 : 0; st.kA.gain.value = a.A && !st.nat ? 1 : 0; st.kB.gain.value = a.B && !st.nat ? 1 : 0;
     st.hpf.frequency.setTargetAtTime(a.hpf ? (a.hpfFreq || 90) : 10, t, 0.02);
-    st.toRv.gain.setTargetAtTime(st.nat ? 0 : KM.clamp(a.rv || 0, 0, 1), t, 0.02); // sumber mesin: reverb dikerjakan mesin (rv)
+    st.toRv.gain.setTargetAtTime(KM.clamp(a.rv || 0, 0, 1), t, 0.02);
     A.updateSolo();
   };
 
@@ -275,24 +260,19 @@
       elMute(inp); // juga mengikuti perubahan suara mesin (naud)
       // suara mesin tidak ada (file tanpa audio / galat / mesin mati) → strip dari elemen seperti biasa
       const st0 = A.strips.get(inp.id);
-      if ((!st0 || (st0.src && st0.src._klmWait)) && (inp.type === 'video' || inp.type === 'audiofile' || inp.type === 'urlvideo' || inp.type === 'list' || inp.type === 'stream') && !engMedia(inp)) {
+      if ((!st0 || (st0.src && st0.src._klmWait)) && (inp.type === 'video' || inp.type === 'audiofile' || inp.type === 'urlvideo' || inp.type === 'list' || inp.type === 'stream') && !(KM.nengine && KM.nengine.mediaAudOn && KM.nengine.mediaAudOn(inp))) {
         const el = inp.rt.el || inp.rt.v; if (el && el.readyState >= 1) { try { A.attach(inp, !!st0); } catch (e) {} }
       }
     }
   }
-  /** suara input media dari mesin native (atau mesin sedang menyala/menyala ulang dan sebentar lagi mengambil alih) */
-  function engMedia(inp) { const N = KM.nengine; return !!(N && ((N.mediaAudOn && N.mediaAudOn(inp)) || (N.mediaAudSoon && N.mediaAudSoon(inp)))); }
-  A.engMedia = engMedia;
   /** elemen media input dibisukan bila suaranya dari mesin native atau AudioContext sedang tidak berjalan */
   function elMute(inp) {
-    const eng = engMedia(inp);
+    const N = KM.nengine, eng = !!(N && N.mediaAudOn && N.mediaAudOn(inp));
     for (const el of [inp.rt.el, inp.rt.v]) if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') && !el.srcObject) {
       const st = A.strips.get(inp.id), m = eng || !ctxOk() || !!(inp.rt.pcmNode && st && st.src === inp.rt.pcmNode);
       if (el.muted !== m) el.muted = m;
       // elemen yang sudah tertangkap & macet karena AudioContext tertahan: bisukan lalu "tendang" (lompat ke posisinya sendiri)
-      const r = el.isNMedia ? el._el : el; // pemutar maya: yang bisa macet hanya elemen aslinya (mode cadangan)
-      if (r && r._klmSrc && !ctxOk() && !r.paused && r.readyState >= 2) {
-        const el = r;
+      if (el._klmSrc && !ctxOk() && !el.paused && el.readyState >= 2) {
         const t = el.currentTime;
         if (el._klmLastT === t) { if ((el._klmStuck = (el._klmStuck || 0) + 1) === 2) { try { el.currentTime = t + 0.001; } catch (e) {} } else if (el._klmStuck === 4) { try { el.pause(); el.play().catch(() => {}); } catch (e) {} } }
         else el._klmStuck = 0;
@@ -336,67 +316,26 @@
 
   // ---- KLM Native M2: pengaturan strip → mixer audio mesin ----
   const r1 = (v) => Math.round(v * 10) / 10;
-  let outDevs = null, outDevAt = 0;
-  /** label perangkat keluaran Chromium (deviceId) → nama perangkat untuk mesin ('default' = bawaan Windows; '' = daftar belum siap) */
-  function outLabel(id) {
-    const now = performance.now();
-    if (!outDevs || now - outDevAt > 15000) { outDevAt = now; navigator.mediaDevices.enumerateDevices().then((d) => { outDevs = d.filter((x) => x.kind === 'audiooutput'); }).catch(() => { outDevs = outDevs || []; }); }
-    if (!id || id === 'default') return 'default';
-    if (!outDevs) return '';
-    const d = outDevs.find((x) => x.deviceId === id);
-    return (d && (d.label || '').replace(/^(Communications|Komunikasi) - /, '')) || 'default';
-  }
   function natSync() {
     const N = KM.nengine; if (!N || !N.mixTick) return;
     const on = N.mixTick();
-    if (on !== !!A.natOn) { // pindah jalur: monitor & output bus ke perangkat diambil mesin / dikembalikan ke grafik audio KLM
-      A.natOn = on; A.setMonitor(KM.settings.monitorAudio);
-      ['A', 'B'].forEach((b) => { const el = A.busOutEls[b], d = (KM.settings.busDevice || {})[b]; if (el && d) { if (on) el.pause(); else A.setBusDevice(b, d); } });
-      for (const [k, b] of [['#0', A.master], ['#1', A.busA], ['#2', A.busB]]) b.meter.natKey = on ? k : '';
-      KM.changed('audio');
-    }
-    let anySoloK = false;
-    if (on) for (const inp of KM.state.inputs) if (!A.strips.has(inp.id) && N.audioIdOf(inp)) { try { A.attach(inp); } catch (e) {} } // sumber mesin tanpa strip (PCM tidak lagi ke KLM)
     for (const st of A.strips.values()) {
       const inp = st.inp, a = inp.audio;
-      // rak efek: efek bawaan dijalankan mesin; hanya plugin .js eksternal / VST yang membuat strip diproses tampilan
-      const fx = (a.fx || []).some((x) => x.on !== false) && !(KM.afx && KM.afx.nativeOk(a.fx));
-      const eid = on ? N.audioIdOf(inp) : '', id = fx ? '' : eid;
+      const fx = (a.fx || []).some((x) => x.on !== false); // rak efek/VST hanya ada di KLM → strip tetap diproses KLM
+      const id = on && !fx ? N.audioIdOf(inp) : '';
       if (id !== st.nat) { if (st.nat && on) N.aset(st.nat, 's=0,r=1'); st.nat = id; A.apply(inp); }
-      if (st.rack && st.rack.setNative) st.rack.setNative(!!id, id);
-      if (id) N.afx(id, KM.afx ? KM.afx.spec(a.fx) : '-');
-      if (!id) { if (eid) N.aset(eid, 's=0,r=1'); if (a.solo) anySoloK = true; continue; } // ber-efek: PCM mesin diteruskan ke KLM (r=1) dan diproses di sini
+      if (!id) continue;
       const trim = a.gain || 0, lin = A.volToGain(a.vol) * (st.liveVal == null ? 1 : st.liveVal) * (st.duckVal == null ? 1 : st.duckVal);
       const eq = a.eq && a.eq.on ? a.eq : null, cp = a.comp && a.comp.on ? a.comp : null, gt = a.gate && a.gate.on ? a.gate : null;
       N.aset(id, ['r=0', 'g=' + (lin > 0.00002 ? r1(trim + 20 * Math.log10(lin)) : -100), 'm=' + (a.mute ? 1 : 0), 'p=' + Math.round(KM.clamp(a.pan || 0, -1, 1) * 100) / 100,
         'd=' + Math.round(KM.clamp(a.delay || 0, 0, 2000)), 's=' + ((a.M ? 1 : 0) | (a.A ? 2 : 0) | (a.B ? 4 : 0)), 'solo=' + (a.solo ? 1 : 0),
         'hp=' + (a.hpf ? (a.hpfFreq || 90) : 0), 'eql=' + (eq ? eq.low : 0), 'eqm=' + (eq ? eq.mid : 0), 'eqh=' + (eq ? eq.high : 0),
         // ambang gate/kompresor relatif terhadap trim (di KLM keduanya dipasang SETELAH trim, di mesin sebelum gain)
-        'gt=' + (gt ? r1(gt.thr - trim) : -100), 'ct=' + (cp ? r1(cp.thr - trim) : 0), 'cr=' + (cp ? cp.ratio : 1), 'ca=5,cl=150',
-        'rv=' + Math.round(KM.clamp(a.rv || 0, 0, 1) * 100) / 100].join(','));
+        'gt=' + (gt ? r1(gt.thr - trim) : -100), 'ct=' + (cp ? r1(cp.thr - trim) : 0), 'cr=' + (cp ? cp.ratio : 1), 'ca=5,cl=150'].join(','));
     }
-    if (A.masterRack && A.masterRack.setNative) A.masterRack.setNative(on, '_master');
     if (!on) return;
-    N.afx('_master', KM.afx ? KM.afx.spec(KM.settings.masterFx) : '-');
-    const LD = KM.loud, ceil = LD && LD.ceiling ? LD.ceiling() : -1;
-    [A.master, A.busA, A.busB].forEach((b, n) => N.abus(n, 'g=' + (b.vol > 0 ? r1(20 * Math.log10(A.volToGain(b.vol))) : -100) + ',m=' + (b.muted ? 1 : 0) +
-      (n === 0 ? ',lim=' + (KM.settings.masterLimiter !== false ? 1 : 0) + ',lc=' + r1(ceil) + ',lr=' + Math.round(+KM.settings.limRelease || 150) : '')));
-    N.aset('_klmS', 'g=0,s=0,solo=' + (anySoloK ? 1 : 0));
-    // monitor headphone & output bus A/B ke perangkat: langsung dari mesin (tidak bergantung pada AudioContext tampilan)
-    const mon = KM.settings.monitorAudio ? outLabel(KM.settings.audioOutDevice) : null;
-    if (mon !== '') N.aout(8, mon || '');
-    const bd = KM.settings.busDevice || {};
-    ['A', 'B'].forEach((b, k) => { const l = bd[b] && A.busOn(b) ? outLabel(bd[b]) : null; if (l !== '') N.aout(k + 1, l || ''); });
-    N.amm(KM.state.inputs.some((i) => i.rt.mm)); // mix-minus tamu Call butuh jumlah sumber mesin
-    // tamu KLM Call di proses kamera: mix-minus dihitung mesin & dikirim langsung ke proses kamera
-    const mmIds = new Set(); for (const i of KM.state.inputs) if (i.type === 'call' && i.rt.host) { const id = N.audioIdOf(i); if (id) mmIds.add(id); }
-    if (N.amm2) N.amm2(mmIds);
+    [A.master, A.busA, A.busB].forEach((b, n) => N.abus(n, 'g=' + (b.vol > 0 ? r1(20 * Math.log10(A.volToGain(b.vol))) : -100) + ',m=' + (b.muted ? 1 : 0) + (n === 0 ? ',lim=' + (KM.settings.masterLimiter !== false ? 1 : 0) : '')));
   }
-  // mix-minus: jumlah sumber mesin (tanpa salinan di KLM) → bus mix-minus KLM
-  A.natFeed = function (pcm) {
-    if (!A.natNode) { if (A.natWait || !KM.pcmMake) return; A.natWait = true; KM.pcmMake(48000).then((n) => { A.natNode = n; n.connect(A.mmBus); }).catch(() => {}).then(() => { A.natWait = false; }); return; }
-    A.natNode.port.postMessage(pcm.slice().buffer, []);
-  };
   A.natSync = natSync;
 
   A.set = function (inp, key, val) {

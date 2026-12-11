@@ -10,8 +10,3 @@ if(MSVC)
   target_compile_options(klm-engine PRIVATE /W3 /utf-8 /O2 /EHsc /bigobj)
 endif()
 target_link_libraries(klm-engine d3d11 dxgi d3dcompiler user32 gdi32 psapi winmm ole32 mfplat mf mfreadwrite mfuuid wmcodecdspuuid windowscodecs propsys windowsapp)
-# uji inti mixer audio native (DSP portabel: loudness, limiter true-peak, reverb, mix-minus, solo) — dijalankan CI
-add_executable(amix-test tools/amix-test.cpp)
-if(MSVC)
-  target_compile_options(amix-test PRIVATE /W3 /utf-8 /O2 /EHsc)
-endif()

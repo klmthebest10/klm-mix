@@ -443,14 +443,14 @@ static std::mutex g_fd4Mx;
 static std::atomic<unsigned long long> g_pcmBytes{ 0 };
 static std::vector<uint8_t> g_testPcm; static bool g_testPcmCapture = false; // uji mandiri: tangkap bingkai di memori
 static void amixFeed(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames); // klm-audio.inl
-static bool amixToKlm(const std::string& id); // klm-audio.inl
 static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames);
+static bool amixLocal(const std::string& id);
 // PCM sumber mesin: dicampur mixer native (rekam/live mesin tetap bersuara walau tampilan macet) DAN tetap dikirim ke KLM
 // (panel audio, monitor, meter LUFS, mix-minus, jalur rekam lama tetap lengkap seperti dulu)
 static void pcmOut(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!frames || id.size() > 255) return;
   amixFeed(id, rate, ch, pcm, frames);
-  if (amixToKlm(id)) pcmSend(id, rate, ch, pcm, frames); // mixer native aktif: hanya sumber ber-efek (r=1) / diminta (k=1) yang ke KLM
+  if (!amixLocal(id)) pcmSend(id, rate, ch, pcm, frames);
 }
 static void pcmSend(const std::string& id, UINT rate, UINT ch, const int16_t* pcm, size_t frames) {
   if (!frames || id.size() > 255) return;
@@ -654,11 +654,11 @@ static void vThread(std::shared_ptr<VPlay> v, std::wstring path) {
   if (FAILED(hr)) { emit("srcerr %s codec video tidak didukung Windows (0x%08lx)", v->id.c_str(), (unsigned long)hr); break; }
   UINT32 w = 0, h = 0; { ComPtr<IMFMediaType> cur; if (SUCCEEDED(rd->GetCurrentMediaType(ST, &cur))) MFGetAttributeSize(cur.Get(), MF_MT_FRAME_SIZE, &w, &h); }
   double dur = 0; { PROPVARIANT pv; PropVariantInit(&pv); if (SUCCEEDED(rd->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &pv)) && pv.vt == VT_UI8) dur = pv.uhVal.QuadPart / 1e7; PropVariantClear(&pv); }
-  ComPtr<IMFSample> pend; double pendPts = 0, lastPts = -1, seekT = -1; bool eos = false, okSent = false, endSent = false;
+  ComPtr<IMFSample> pend; double pendPts = 0, lastPts = -1, seekT = -1; bool eos = false, okSent = false;
   auto seek = [&](double t) {
     PROPVARIANT pv; PropVariantInit(&pv); pv.vt = VT_I8; pv.hVal.QuadPart = (LONGLONG)(std::max(0.0, t) * 1e7);
     rd->SetCurrentPosition(GUID_NULL, pv); PropVariantClear(&pv);
-    pend.Reset(); eos = false; endSent = false; lastPts = std::max(0.0, t) - 0.001; seekT = t;
+    pend.Reset(); eos = false; lastPts = std::max(0.0, t) - 0.001; seekT = t;
   };
   bool liveFail = false;
   while (!v->stop) {
@@ -689,7 +689,7 @@ static void vThread(std::shared_ptr<VPlay> v, std::wstring path) {
       DWORD si = 0, fl = 0; LONGLONG ts = 0; ComPtr<IMFSample> smp;
       hr = rd->ReadSample(ST, 0, &si, &fl, &ts, &smp);
       if (FAILED(hr) || (fl & MF_SOURCE_READERF_ERROR)) { emit("srcerr %s dekode video gagal (0x%08lx)", v->id.c_str(), (unsigned long)hr); break; }
-      if (fl & MF_SOURCE_READERF_ENDOFSTREAM) { eos = true; if (!endSent) { endSent = true; emit("vend %s %.3f", v->id.c_str(), std::max(0.0, lastPts)); } continue; } // Tahap 2: akhir file (durasi untuk pemutar maya bila MF tidak tahu, mis. MP4 terfragmentasi)
+      if (fl & MF_SOURCE_READERF_ENDOFSTREAM) { eos = true; continue; }
       if (!smp) continue;
       pend = smp; pendPts = ts / 1e7;
     }
@@ -730,28 +730,6 @@ static void vOpen(const std::string& id, const std::string& path, bool live = fa
   auto v = std::make_shared<VPlay>(); v->id = id; v->path = widen(path); v->live = live; v->cam = std::make_shared<Cam>(); v->cam->id = id; v->aWall = nowMs();
   g_vplay[id] = v; g_cams[id] = v->cam;
   std::thread(vThread, v, widen(path)).detach();
-}
-// Tahap 2: file audio (MP3/WAV/…) dibuka mesin tanpa gambar — jam putar & dekode suara sama dengan file video (vAudThread)
-static void aOpenThread(std::shared_ptr<VPlay> v) {
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-  ComPtr<IMFSourceReader> rd; double dur = 0;
-  if (FAILED(MFCreateSourceReaderFromURL(v->path.c_str(), nullptr, &rd))) { emit("srcerr %s file audio tidak bisa dibuka", v->id.c_str()); CoUninitialize(); return; }
-  rd->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE);
-  if (FAILED(rd->SetStreamSelection((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE))) { emit("srcerr %s file tanpa audio", v->id.c_str()); CoUninitialize(); return; }
-  PROPVARIANT pv; PropVariantInit(&pv);
-  if (SUCCEEDED(rd->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &pv))) dur = pv.uhVal.QuadPart / 1e7;
-  PropVariantClear(&pv);
-  { std::lock_guard<std::mutex> l(v->mx); v->odur = dur; v->okd = true; }
-  emit("vok %s 0 0 %.3f", v->id.c_str(), dur);
-  CoUninitialize();
-}
-static void aOpen(const std::string& id, const std::string& path) {
-  { auto it = g_vplay.find(id); if (it != g_vplay.end()) { VPlay& o = *it->second; if (!o.stop && o.okd && o.path == widen(path)) { emit("vok %s 0 0 %.3f %.3f", id.c_str(), o.odur, vClock(o)); return; } } }
-  vClose(id);
-  if (!initMF()) { emit("srcerr %s Media Foundation tidak tersedia", id.c_str()); return; }
-  auto v = std::make_shared<VPlay>(); v->id = id; v->path = widen(path); v->aWall = nowMs();
-  g_vplay[id] = v;
-  std::thread(aOpenThread, v).detach();
 }
 static void vAudio(const std::string& id, bool on) {
   auto it = g_vplay.find(id); if (it == g_vplay.end()) return;
@@ -2454,7 +2432,6 @@ static void ringSave(std::shared_ptr<RBuf> rb, const std::string& path, double s
 static void rbSave(const std::string& path) { ringSave(g_rb, path, g_rb ? g_rb->secs : 0, "rb", ""); }
 #include "klm-audio.inl"
 #include "klm-ndi.inl"
-#include "klm-vst.inl"
 
 static void camCommand(const std::string& c, std::istringstream& is) {
   if (c == "camlist") {
@@ -2764,7 +2741,6 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
   if (c == "kdecoff") { std::string id; is >> id; kOff(id); return; }
   if (c == "aud") { if (!g_amixOn) oAudio(data); return; } // mixer native aktif: audio KLM datang lewat apcm
   if (amixCommand(c, is, data)) return;
-  if (vstCommand(c, is)) return;
   if (c == "ostart") {
     std::string id, kind, ph, src; UINT w = 0, h = 0, f = 0, vk = 0, ak = 0; int cbr = 0;
     is >> id >> kind >> w >> h >> f >> vk >> ak >> cbr >> ph >> src; if (src == "-") src.clear();
@@ -2863,8 +2839,6 @@ static void command(const std::string& line, const std::vector<uint8_t>& data = 
       if (!openWin(*s, id, (HWND)(uintptr_t)hv)) return;
     } else if (kind == "video" || kind == "live") {
       std::string ph; is >> ph; vOpen(id, unhex(ph), kind == "live"); return; // ditampilkan lewat jalur kamera (tekstur dekoder)
-    } else if (kind == "audio") {
-      std::string ph; is >> ph; aOpen(id, unhex(ph)); return;
     } else if (kind == "delay") { std::string src; double ms = 2000; is >> src >> ms; if (src.empty() || src == id) return; delaySet(id, src, ms); return;
     } else { emit("srcerr %s jenis tidak didukung", id.c_str()); return; }
     g_src[id] = std::move(s);
@@ -3487,40 +3461,6 @@ static int selftest(bool warp) {
         while (nowMs() < end) { amixFeed("tA", 48000, 2, sn.data(), 480); Sleep(10); }
         { const float r = g_amix.bus[0].pk[0]; emit("  %s sumber remote tidak dicampur ganda: Master %.3f", r < 0.05f ? "OK " : "GAGAL", r); if (r >= 0.05f) ok = 0; }
         { std::lock_guard<std::mutex> l(g_qMx); g_q.clear(); }
-        // Tahap 1 mixer native penuh: PCM sumber mesin tidak lagi ke tampilan KLM (kecuali r=1 / k=1), loudness & mix-minus dari mesin
-        {
-          const bool toR = amixToKlm("tA"); command("aset tA r=0,hp=0,g=-6"); const bool toN = amixToKlm("tA"); command("aset tA k=1"); const bool toK = amixToKlm("tA"); command("aset tA k=0");
-          { std::lock_guard<std::mutex> l(g_fd4Mx); g_testPcmCapture = true; g_testPcm.clear(); }
-          command("amm 1"); command("aloudreset"); command("abus 0 g=0,m=0,lim=1,lc=-1,lr=150");
-          end = nowMs() + 1600;
-          while (nowMs() < end) { for (int i = 0; i < 480; i++) { int16_t v = (int16_t)(16383 * std::sin(ph)); ph += 2 * 3.14159265358979 * 1000 / 48000; sn[i * 2] = sn[i * 2 + 1] = v; } pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
-          command("amm 0");
-          size_t nNat = 0, nA = 0;
-          { std::lock_guard<std::mutex> l(g_fd4Mx); g_testPcmCapture = false;
-            for (size_t k = 0; k + 5 < g_testPcm.size();) { uint32_t body; memcpy(&body, &g_testPcm[k], 4); const uint8_t il = g_testPcm[k + 4]; const std::string id((const char*)&g_testPcm[k + 5], il);
-              if (id == "_nat") nNat++; else if (id == "tA") nA++; k += 4 + body; } g_testPcm.clear(); }
-          const float lm = g_amix.loud.M;
-          const bool t1 = toR && !toN && toK, t2 = nNat > 50 && nA == 0, t3 = std::fabs(lm + 12.f) < 1.5f;
-          emit("  %s PCM ke tampilan KLM hanya untuk sumber ber-efek (r=1 %d, biasa %d, k=1 %d)", t1 ? "OK " : "GAGAL", toR, toN, toK); if (!t1) ok = 0;
-          emit("  %s mix-minus dari mesin: %zu blok _nat, %zu blok sumber ke KLM (harap 0)", t2 ? "OK " : "GAGAL", nNat, nA); if (!t2) ok = 0;
-          emit("  %s loudness Master native: %.1f LUFS (harap ±−12)", t3 ? "OK " : "GAGAL", lm); if (!t3) ok = 0;
-          command("aset tA rv=0.5,s=0"); end = nowMs() + 400;
-          while (nowMs() < end) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); }
-          const float rvp = g_amix.bus[0].pk[0]; command("aset tA rv=0");
-          emit("  %s reverb native: Master %.3f dari kirim reverb saja", rvp > 0.02f ? "OK " : "GAGAL", rvp); if (!(rvp > 0.02f)) ok = 0;
-          // rak efek native: Gain −12 dB di input & Limiter di Master (dulu dua-duanya hanya bisa di tampilan)
-          // puncak tertinggi selama jendela ukur (runner CI lambat: blok bisa tersendat → satu sampel meter tidak cukup)
-          // bus A untuk uji gain (ekor reverb uji sebelumnya hanya kembali ke Master), Master untuk limiter
-          auto feedMax = [&](int bus, double ms, double settle) { float mx = 0; const double t1 = nowMs() + settle, t2 = t1 + ms; while (nowMs() < t2) { pcmOut("tA", 48000, 2, sn.data(), 480); Sleep(10); if (nowMs() >= t1) mx = std::max(mx, g_amix.bus[bus].pk[0]); } return mx; };
-          command("aset tA s=2,g=0"); const float p0 = feedMax(1, 400, 300);
-          command("afx tA 73317c6761696e7c317c317c64623d2d31322c696e763d30"); const float p1 = feedMax(1, 400, 500);
-          command("afx tA -"); command("aset tA s=1,g=0"); Sleep(50);
-          command("afx #0 6d317c6c696d697465727c317c317c64726976653d31322c6365696c3d2d32302c72656c656173653d3830"); const float p2 = feedMax(0, 400, 600);
-          command("afx tA -"); command("afx #0 -"); // "-" = rak kosong
-          const float d1 = amix::linDb(p1) - amix::linDb(p0), d2 = amix::linDb(p2);
-          const bool tf = std::fabs(d1 + 12) < 1.5f && d2 < -4.f && d2 > -13.f; // limiter rak = DynamicsCompressor Web Audio (makeup otomatis): +6 dBFS masuk → ±−7 dBFS
-          emit("  %s rak efek native: gain input %.1f dB (harap −12), limiter Master %.1f dBFS (harap ±−7)", tf ? "OK " : "GAGAL", d1, d2); if (!tf) ok = 0;
-        }
         command("amix 0"); command("adel tA"); command("adel tB");
       }
       // ---- KLM Native N3: Video Delay — merah, lalu biru; keluaran tertunda ±600 ms
@@ -3742,7 +3682,6 @@ static int selftest(bool warp) {
 int wmain(int argc, wchar_t** argv) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); // Media Foundation (kamera)
-  vstInit(); // efek "vst" di rak mesin (klm-vst.inl)
   _set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {}); // fd 3 tidak ada → jangan berhenti
   { intptr_t h3 = _get_osfhandle(3); if (h3 != -1 && h3 != -2) g_fd3 = (HANDLE)h3; } // pipa keluaran MPEG-TS dari KLM (libuv)
   { intptr_t h4 = _get_osfhandle(4); if (h4 != -1 && h4 != -2) g_fd4 = (HANDLE)h4; } // pipa PCM sumber native → KLM

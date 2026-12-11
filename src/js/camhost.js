@@ -45,12 +45,7 @@
     process(inp) { const c = inp[0], l = c && c[0], r = c && (c[1] || c[0]); if (!l) return true;
       for (let i = 0; i < l.length; i++) { this.b[this.n * 2] = Math.max(-1, Math.min(1, l[i])) * 32767 | 0; this.b[this.n * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767 | 0;
         if (++this.n >= 1024) { this.port.postMessage(this.b.buffer, [this.b.buffer]); this.b = new Int16Array(2048); this.n = 0; } }
-      return true; } } registerProcessor('klm-hpcm', P);
-    // pemutar PCM mix-minus dari mesin (s16 48 kHz stereo) — penyangga ±60 ms, kurang data = sunyi
-    class Q extends AudioWorkletProcessor { constructor() { super(); this.q = []; this.off = 0; this.len = 0; this.port.onmessage = (e) => { const a = new Int16Array(e.data); this.q.push(a); this.len += a.length / 2; while (this.len > 9600) { const x = this.q.shift(); this.len -= (x.length / 2) - this.off / 2; this.off = 0; } }; this.go = false; }
-      process(i, o) { const L = o[0][0], R = o[0][1] || o[0][0]; if (!this.go && this.len < 2880) { L.fill(0); R.fill(0); return true; } this.go = true;
-        for (let k = 0; k < L.length; k++) { const a = this.q[0]; if (!a) { L[k] = R[k] = 0; this.go = this.len > 0; continue; } L[k] = a[this.off] / 32768; R[k] = a[this.off + 1] / 32768; this.off += 2; this.len--; if (this.off >= a.length) { this.q.shift(); this.off = 0; } }
-        return true; } } registerProcessor('klm-mmplay', Q);`;
+      return true; } } registerProcessor('klm-hpcm', P);`;
   async function ctx() {
     if (!actx) { actx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); }
     if (actx.state !== 'running') { try { await actx.resume(); } catch (e) {} }
@@ -131,27 +126,12 @@
     else if (m.stop && r) { try { r.pc.close(); } catch (e) {} pvs.delete(m.iid); }
   }
 
-  // ---------- KLM Call: mix-minus dari mesin native (Tahap 1) ----------
-  const mms = new Map(); // id audio tamu (H…) → { node, dest, track }
-  if (window.klmh.onMm) window.klmh.onMm(async (id, pcm) => {
-    let m = mms.get(id);
-    if (!m) {
-      m = { wait: true }; mms.set(id, m);
-      try { const cx = await ctx(); m.node = new AudioWorkletNode(cx, 'klm-mmplay', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] }); m.dest = cx.createMediaStreamDestination(); m.node.connect(m.dest); m.track = m.dest.stream.getAudioTracks()[0]; }
-      catch (e) { console.error('[camhost] mix-minus: ' + e.message); }
-      m.wait = false; for (const c of conns.values()) if (c.aid === id) { c.mmTrack = m.track; rfApply(c); }
-    }
-    m.at = performance.now();
-    if (m.node) { const b = pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm); m.node.port.postMessage(b.slice().buffer, []); }
-  });
-  // mesin berhenti mengirim (> 3 dtk) → kembali ke mix-minus dari tampilan
-  setInterval(() => { const t = performance.now(); for (const [id, m] of mms) if (m.track && t - (m.at || 0) > 3000) { mms.delete(id); try { m.node.disconnect(); } catch (e) {} for (const c of conns.values()) if (c.aid === id) { c.mmTrack = null; rfApply(c); } } }, 1000);
   // ---------- KLM Call: return feed (Program + mix-minus) dari tampilan KLM lewat loopback lokal ----------
   function rfApply(c) {
     const r = rfs.get(c.iid); if (!c.pc || c.type !== 'call') return;
     for (const t of c.pc.getTransceivers()) {
       const kind = t.receiver.track && t.receiver.track.kind; if (kind !== 'video' && kind !== 'audio') continue;
-      const tr = kind === 'video' ? (r ? r.v : null) : (c.mmTrack || (r ? r.a : null)); // suara: mix-minus mesin bila ada
+      const tr = r ? (kind === 'video' ? r.v : r.a) : null;
       try { if (t.direction !== 'sendrecv') t.direction = 'sendrecv'; t.sender.replaceTrack(tr || null); } catch (e) {}
       if (kind === 'video' && tr) setTimeout(() => { try { const p = t.sender.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}]; p.encodings[0].maxBitrate = (c.rfKbps || 1500) * 1000; p.encodings[0].maxFramerate = 25; t.sender.setParameters(p).catch(() => {}); } catch (e) {} }, 400);
     }
@@ -184,7 +164,7 @@
     const p = peers.get(b.peer); if (!p) return;
     close(b.peer, 'sambung ulang');
     const pc = new RTCPeerConnection(Object.assign({ iceServers: [], bundlePolicy: 'max-bundle' }, cert ? { certificates: [cert] } : {}));
-    const c = { pc, iid: b.iid, kid: b.kid, aid: b.aid, type: b.type, state: 'new', fails: (conns.get(b.peer) || {}).fails || 0, talk: false, rfKbps: b.rfKbps, audio: null, vkid: '', mmTrack: (mms.get(b.aid) || {}).track || null };
+    const c = { pc, iid: b.iid, kid: b.kid, aid: b.aid, type: b.type, state: 'new', fails: (conns.get(b.peer) || {}).fails || 0, talk: false, rfKbps: b.rfKbps, audio: null, vkid: '' };
     conns.set(b.peer, c);
     pc.onicecandidate = (e) => { if (e.candidate) send({ t: 'signal', to: b.peer, data: { ice: e.candidate } }); };
     pc.ontrack = (e) => {
@@ -229,7 +209,7 @@
       c.orphanAt = 0;
       if (b.type !== c.type) { close(pid, 'jenis berubah'); continue; }
       if (c.iid !== b.iid) { c.iid = b.iid; pvApply(c); }
-      c.aid = b.aid; c.rfKbps = b.rfKbps; c.mmTrack = (mms.get(b.aid) || {}).track || null;
+      c.aid = b.aid; c.rfKbps = b.rfKbps;
       if (c.kid !== b.kid) { c.kid = b.kid; const vt = c.pc.getReceivers().map((r) => r.track).find((t) => t && t.kind === 'video' && t.readyState === 'live'); vDetach(c); if (vt) vAttach(c, vt); } // id input berubah
       if (c.type === 'call') rfApply(c);
     }

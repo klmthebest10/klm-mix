@@ -143,35 +143,10 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
-### Baru di v1.22.0-beta.12 — Tampilan video & kamera mulus lagi
-- Kedip "Memuat video…" hilang: frame terakhir dari mesin native tidak lagi dilepas saat ekspor frame berhenti, dan input di Preview/Program selalu siap digambar ulang KLM saat monitor native tertutup menu/dialog.
-- Kartu video yang diputar mesin native digambar terjadwal 30 fps (sebelumnya 15 fps bergiliran → patah-patah).
-- Pemberitahuan "input berubah" tidak lagi dikirim setiap kali ekspor frame menyala (dulu memicu pembaruan kartu berulang).
-- Kode mati dibersihkan (variabel & baris yang tidak pernah dijalankan).
-
-### Baru di v1.22.0-beta.11 — Tahap 1 & 2 dituntaskan, Tahap 3: pemulihan dipegang proses inti
-Versi uji (beta, PC):
-- **Rak efek audio (per input & Master) sekarang dijalankan mesin native.** Ke-19 efek bawaan (EQ 5-band, Filter, Penghilang Dengung, Kompresor, Limiter, Noise Gate, Peredam Bising, De-esser, AGC, Reverb termasuk file impulse response, Delay, Chorus, Flanger, Tremolo, Saturasi, Pitch Shift, Stereo Width, Gain) ditulis ulang di C++. Hasilnya diuji setara dengan versi lama. Mengaktifkan FX Master tidak lagi memindahkan seluruh campuran ke tampilan.
-- **Plugin VST3/VST2 di rak yang dicampur mesin sekarang dijalankan mesin langsung.** Editor, parameter, state, dan muat ulang tetap sama. Kalau plugin crash, suara asli tetap diteruskan.
-- **Mix-minus tamu KLM Call dihitung mesin** dan dikirim langsung ke proses kamera.
-- **File Audio (MP3/WAV/…) didekode mesin.** Tangkap Layar/Jendela hanya ditangkap mesin, dan suara PC (tanpa suara KLM) langsung masuk mixer mesin.
-- **Pemulihan otomatis kini juga dipegang proses inti aplikasi.** Kalau mesin berhenti saat tampilan sedang crash atau dimuat ulang, rekaman dilanjutkan ke file baru dan live disambung lagi ke tujuan yang sama. Tampilan yang kembali langsung mengambil alih.
-- Yang tetap di tampilan: plugin audio format .js buatan sendiri (berbasis JavaScript) dan rekaman audio sistem lama ("ikut suara KLM").
-
-### Baru di v1.22.0-beta.10 — Tahap 2 (bagian 1): file video & stream masuk hanya didekode mesin
-Versi uji (beta, PC):
-- **File video, Video dari URL, Daftar Putar, dan Stream Masuk (RTMP/SRT/RTSP/NDI) sekarang hanya didekode mesin native.** Dulu file yang sama didekode dua kali: oleh mesin dan oleh tampilan KLM. Sekarang tampilan hanya memegang jam putar (play, jeda, lompat, loop, kecepatan, mark in/out). Beban CPU/GPU berkurang, terutama dengan banyak video.
-- Kalau mesin mati lebih dari ±25 detik, atau Windows tidak bisa mendekode codec file tersebut, tampilan otomatis memutar file itu sendiri seperti dulu, mulai dari posisi yang sama.
-- **Loudness (LUFS) dipindah ke Pengaturan → Audio.** Mixer jadi lebih ringkas.
-- **Bus A dan Bus B hanya tampil kalau diaktifkan** (Pengaturan → Audio → "Aktifkan Bus A/B"). Bus yang sudah dipakai sebelumnya tetap aktif.
-
-### Baru di v1.22.0-beta.9 — Tahap 1: mixer audio native penuh
-Versi uji (beta, PC):
-- **Suara dicampur sepenuhnya di mesin native.** Suara file video, aliran, capture card, dan mic tidak lagi lewat mixer audio tampilan KLM. Tampilan hanya mengirim pengaturan (fader, mute, EQ, kompresor, gate, pan, delay, kirim bus) dan menampilkan meter.
-- **Monitor headphone dan output Bus A/B ke perangkat sekarang diputar mesin** (WASAPI), tidak lagi dari tampilan. Kalau perangkatnya dicabut atau belum ada, mesin mencoba lagi otomatis tiap 5 detik.
-- **Meter strip, meter Master/Bus, meter LUFS (Momentary, Short-term, Integrated, True Peak), dan limiter Master true-peak** dikerjakan mesin. Plafon dan release limiter dari Pengaturan tetap berlaku, dan limiter bisa dimatikan seperti biasa.
-- **Reverb bersama, solo ke monitor, dan mix-minus tamu KLM Call** juga dari mesin.
-- Masih diproses tampilan: input yang memakai rak efek/VST, KLMCAM/Call yang dipegang tampilan, Web Browser, dan rak efek Master (kalau rak efek Master aktif, seluruh campuran kembali ke tampilan seperti dulu).
+### Baru di v1.22.0-beta.13 — Kembali stabil (dasar beta.8)
+- Seluruh perubahan "tahap native" (beta.9–beta.12) ditarik: aplikasi kembali memakai dasar beta.8 yang ringan dan semua fiturnya normal. Pekerjaan native disimpan di cabang `native-tahap` dan akan dibangun ulang terpisah, dirilis hanya setelah tiap bagian terbukti.
+- Tetap dipertahankan: Loudness (LUFS) di Pengaturan → Audio; Bus A / Bus B hanya tampil di mixer bila diaktifkan.
+- Kode mati kecil dibersihkan.
 
 ### Baru di v1.22.0-beta.8 — Perbaikan input video beku
 Versi uji (beta, PC):

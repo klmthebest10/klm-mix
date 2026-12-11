@@ -60,17 +60,12 @@
       return true; } }
   registerProcessor('klm-pcm', KlmPcm);`;
   let pcmMod = null;
-  /** pemutar PCM s16 stereo (AudioWorklet) tanpa strip — dipakai juga untuk mix-minus dari mesin */
-  async function pcmMake(rate) {
+  async function pcmNode(inp, rate) {
     const A = KM.audio; A.init(); const ctx = A.ctx;
     if (!pcmMod) pcmMod = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET], { type: 'text/javascript' })));
     await pcmMod;
-    return new AudioWorkletNode(ctx, 'klm-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { rate: rate || 44100, target: 0.08 } });
-  }
-  KM.pcmMake = pcmMake;
-  async function pcmNode(inp, rate) {
-    const node = await pcmMake(rate);
-    inp.rt.pcmNode = node; KM.audio.attach(inp, true); KM.changed('audio');
+    const node = new AudioWorkletNode(ctx, 'klm-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { rate: rate || 44100, target: 0.08 } });
+    inp.rt.pcmNode = node; A.attach(inp, true); KM.changed('audio');
     return node;
   }
 
@@ -91,13 +86,6 @@
     let rate = 48000;
     const connect = () => {
       if (rt.gone || rt.pcStop) return;
-      // Tahap 2: mixer mesin aktif → PCM langsung ke mesin (proses utama), tampilan tidak menerima suara ini
-      const N = KM.nengine;
-      if (N && N.engPcAudio && N.engPcAudio(inp)) {
-        if (!rt.pcEng) { rt.pcEng = true; window.klm.invoke('procaudio:engine', { token: o.audioToken, on: true }).catch(() => {}); KM.audio && KM.audio.attach(inp); KM.changed('audio'); }
-        setTimeout(connect, 1000); return;
-      }
-      if (rt.pcEng) { rt.pcEng = false; window.klm.invoke('procaudio:engine', { token: o.audioToken, on: false }).catch(() => {}); }
       const ws = rt.aws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/mirror-feed?t=' + o.audioToken + '&n=' + encodeURIComponent(inp.title || ''));
       ws.binaryType = 'arraybuffer';
       ws.onmessage = (e) => {
@@ -112,7 +100,6 @@
   };
   MR.pcAudioStop = function (inp) {
     const rt = inp.rt; rt.pcStop = true;
-    if (rt.pcEng && inp.opts.audioToken) { rt.pcEng = false; window.klm.invoke('procaudio:engine', { token: inp.opts.audioToken, on: false }).catch(() => {}); }
     try { rt.aws && rt.aws.close(); } catch (e) {}
     if (rt.pcmNode) { try { rt.pcmNode.port.close(); rt.pcmNode.disconnect(); } catch (e) {} rt.pcmNode = null; rt.pcmWait = false; }
     if (inp.opts.audioToken && window.klm && window.klm.invoke) window.klm.invoke('procaudio:stop', { token: inp.opts.audioToken }).catch(() => {});

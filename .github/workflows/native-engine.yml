@@ -38,11 +38,6 @@ jobs:
           }
           python native/engine/tools/seg_ref.py "$env:RUNNER_TEMP\seg.tflite" "$env:RUNNER_TEMP\segref" $ph
           if ($LASTEXITCODE -ne 0) { Write-Host "::warning::referensi TensorFlow gagal dibuat" }
-      - name: Uji inti mixer audio native
-        shell: pwsh
-        run: |
-          & native/engine/build/Release/amix-test.exe
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::uji mixer audio native gagal"; exit 1 }
       - name: Uji mandiri (selftest)
         shell: pwsh
         run: |

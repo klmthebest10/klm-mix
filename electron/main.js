@@ -170,7 +170,6 @@ function createMain() {
   };
   setInterval(() => blankCheck(false), 45000);
   mainWin.webContents.on('render-process-gone', (e, d) => {
-    uiEpochN++; // Tahap 3: tampilan yang mengetahui output yang sedang berjalan sudah hilang
     reveal('renderer-gone');
     if (quitting || !d || d.reason === 'clean-exit' || d.reason === 'killed') return;
     console.warn('[KLM] proses tampilan berhenti:', d.reason, d.exitCode);
@@ -253,7 +252,7 @@ function createMain() {
     asking = true;
     askClose().catch(() => {}).finally(() => { asking = false; });
   });
-  mainWin.webContents.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !inPlace) uiEpochN++; if (isMain && !inPlace && vstMgr) vstMgr.resetFor(mainWin.webContents.id); });
+  mainWin.webContents.on('did-start-navigation', (e, url, inPlace, isMain) => { if (isMain && !inPlace && vstMgr) vstMgr.resetFor(mainWin.webContents.id); });
   mainWin.on('closed', () => { mainWin = null; hardQuit('closed'); });
 }
 
@@ -284,13 +283,8 @@ process.on('unhandledRejection', (e) => { console.warn('[KLM] unhandledRejection
 // ---------------- IPC ----------------
 const vstMgr = require('./vst').setup({ win: () => mainWin });
 const airplay = require('./airplay').setup({ win: () => mainWin, server, configDir: server.configDir });
-const procAudio = require('./procaudio').setup({ win: () => mainWin, server, nEngine: { apcm: (id, b) => nEngine.apcm(id, b) } }); // nEngine dibuat di baris berikut
-let uiEpochN = 0; // bertambah tiap tampilan crash / dimuat ulang (Tahap 3)
-const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } },
-  // Tahap 3: tampilan dianggap hidup bila jendela ada, tidak crash, dan detak jantungnya (nengine:hb) masih datang
-  uiAlive: () => { try { return !!(mainWin && !mainWin.isDestroyed() && !mainWin.webContents.isCrashed() && Date.now() - nEngine.lastHb() < 8000); } catch (e) { return false; } },
-  uiEpoch: () => uiEpochN,
-  onResumed: (r) => { if (r && r.ts) try { server.hub.restartNative('mesin native dijalankan ulang saat tampilan tidak ada'); } catch (e) {} } }); // mesin video native
+const procAudio = require('./procaudio').setup({ win: () => mainWin, server });
+const nEngine = require('./nengine').setup({ win: () => mainWin, log: (m) => { console.log(m); if (global.__smokeLog) { try { global.__smokeLog(m); } catch (e) {} } } }); // mesin video native (eksperimen)
 try { server.hub.setNativeTap(nEngine.tsTap); server.hub.setNativeStop((id) => nEngine.ostop(id)); server.hub.setNativePipe(nEngine.pipeTap); } catch (e) {}
 // output yang sedang berjalan (streaming / rekam native): tampilan tidak dimuat ulang otomatis selama ada siaran
 const liveOutputs = () => { let n = 0; try { n += server.hub.activeOutputs(); } catch (e) {} try { n += nEngine.outs().length; } catch (e) {} return n; };
@@ -1223,39 +1217,9 @@ function smokeTest() {
             // --- Fase 6: audio file video native, daftar putar, SVG, gambar dari URL (http), geser A/V ---
             await js('(() => { const v = KM.getInput(window.__nvid); v.rt.el.currentTime = 0.2; v.rt.el.play().catch(() => {}); return 1; })()');
             await wait(2500);
-            // Tahap 1 mixer native penuh: suara file video dicampur mesin (PCM tidak lagi dikirim ke tampilan); strip & meter dari mesin
-            const na = JSON.parse(await js('JSON.stringify((() => { const v = KM.getInput(window.__nvid), N = KM.nengine, st = KM.audio.strips.get(v.id), id = N.audioIdOf(v), l = id && N.lvl.get(id), m = st && KM.audio.readMeter(st.meter); return { mix: N.mixOn(), id, nat: st ? st.nat : null, eng: l ? Math.round(KM.audio.toDb(Math.max(l[0], l[1]))) : null, meter: m ? Math.round(KM.audio.toDb(Math.max(m.peakL, m.peakR))) : null, pcmNode: !!v.rt.pcmNode, playing: !v.rt.el.paused }; })())'));
+            const na = JSON.parse(await js('JSON.stringify((() => { const v = KM.getInput(window.__nvid); return { nAudio: !!v.rt.nAudio, pcmNode: !!v.rt.pcmNode, playing: !v.rt.el.paused }; })())'));
             log('audio native file video: ' + JSON.stringify(na));
-            // file uji = rekaman Program (sunyi): −60 = lantai meter mesin, −100 = analyser tampilan
-            if (!na.mix || !na.id || na.nat !== na.id || !(na.eng > -61) || !(na.meter > -61)) { fail++; log('GAGAL: suara file video tidak dicampur mixer mesin / meter strip tidak dari mesin'); }
-            else if (na.pcmNode) { fail++; log('GAGAL: PCM sumber mesin masih dikirim ke tampilan (mixer audio tampilan masih dipakai)'); }
-            else log('audio native: OK — suara file video didekode & dicampur mesin native, meter strip dari mesin');
-            // Tahap 2 semua input native: file video hanya didekode mesin — elemen <video> tampilan tidak memuat file; jam putar
-            // dipegang pemutar maya (nmedia.js); gambar untuk tampilan (bila perlu) = tekstur bersama dari mesin
-            const t2 = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms)); const v = KM.getInput(window.__nvid), el = v.rt.el;
-              const r = { isN: !!el.isNMedia, eng: !!el.engine, elLoaded: !!(el._el && el._el.getAttribute('src')), rs: el.readyState, dur: el.duration, paused: el.paused };
-              if (el.paused) el.play(); const a = el.currentTime; await w(1000); r.adv = +(el.currentTime - a).toFixed(2);
-              let f = null; for (let i = 0; i < 40 && !(f && f.src && f.src.constructor.name === 'VideoFrame'); i++) { f = KM.inputs.source(v); await w(100); }
-              r.frame = f && f.src ? f.src.constructor.name + ' ' + f.w + 'x' + f.h : null;
-              el.pause(); const p0 = el.currentTime; await w(400); r.pauseOk = el.currentTime === p0; el.currentTime = 0.5; r.seek = el.currentTime; el.play();
-              return JSON.stringify(r); })()`));
-            log('Tahap 2 file video native: ' + JSON.stringify(t2));
-            if (!t2.isN || !t2.eng || t2.elLoaded) { fail++; log('GAGAL: file video masih didekode peramban (elemen <video> memuat file)'); }
-            else if (!(t2.rs >= 4) || !(t2.dur > 0) || !(t2.adv > 0.5) || !t2.pauseOk || t2.seek !== 0.5) { fail++; log('GAGAL: jam putar pemutar maya (durasi / maju / jeda / lompat) tidak benar'); }
-            else if (!/VideoFrame/.test(t2.frame || '')) { fail++; log('GAGAL: frame file video dari mesin tidak sampai ke tampilan (tekstur bersama)'); }
-            else log('Tahap 2 file video native: OK — hanya mesin yang mendekode, jam & frame tampilan dari mesin');
-            // Tahap 2: tangkap layar penuh hanya oleh mesin (DXGI) — peramban tidak membuka getUserMedia
-            try {
-              const scs = await require('electron').desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } });
-              if (scs[0]) {
-                const sc = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms)); const i = KM.inputs.create('screen', { title: 'uji layar', opts: { sourceId: ${JSON.stringify(scs[0].id)} } });
-                  let sp = null; for (let k = 0; k < 40 && !sp; k++) { await w(150); sp = KM.nengine.specOf(i); }
-                  const r = { engCap: !!i.rt.engCap, stream: !!i.rt.stream, ready: !!i.rt.ready, spec: sp }; KM.inputs.remove(i); return JSON.stringify(r); })()`));
-                log('Tahap 2 tangkap layar native: ' + JSON.stringify(sc));
-                if (!sc.engCap || sc.stream || !/^screen /.test(sc.spec || '')) { fail++; log('GAGAL: tangkap layar masih dibuka peramban / tidak ditangkap mesin'); }
-                else log('Tahap 2 tangkap layar native: OK — hanya mesin yang menangkap layar');
-              }
-            } catch (e) { fail++; log('GAGAL uji tangkap layar: ' + e.message); }
+            if (!na.nAudio || !na.pcmNode) { fail++; log('GAGAL: audio file video tidak datang dari mesin native'); } else log('audio native: OK — suara file video didekode mesin native & masuk mixer');
             await js('KM.inputs.remove(window.__nvid); KM.inputs.remove(window.__nimg); 1');
             const svg = path.join(out, 'native.svg');
             fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#14a050"/></svg>');
@@ -1391,11 +1355,9 @@ function smokeTest() {
               else {
                 await js(`(() => { const v = KM.inputs.create('video', { title: 'Stinger uji', opts: { url: KM.fileUrl(${JSON.stringify(stFile)}) } }); window.__stv = v.id; window.__sg0 = Object.assign({}, KM.settings.stingers[0]); KM.settings.stingers[0] = { inputId: v.id, cut: 300 }; KM.engine.cut(window.__f8a); KM.engine.setPreview(window.__f8b); return 1; })()`);
                 await wait(6000);
-                const sd = await js('(() => { const m = KM.inputs.media(KM.getInput(window.__stv)); const d0 = { mode: m && m._mode, d: m && m.duration, rs: m && m.readyState, ended: m && m.ended, paused: m && m.paused, t: m && m.currentTime, fail: m && m._fail }; KM.engine.transition("stinger1", 0); const tr = KM.state.trans; window.__std = setInterval(() => { if (!KM.state.trans && !window.__stEnd) window.__stEnd = { at: Math.round(KM.now() - tr.t0), ended: m.ended, t: m.currentTime, d: m.duration }; }, 10); return JSON.stringify({ d0, dur: tr && tr.dur }); })()');
-                log('Fase 9 stinger: media sebelum transisi ' + sd);
-                await wait(700);
+                await js('KM.engine.transition("stinger1", 0); 1'); await wait(700);
                 const s9 = JSON.parse(await js(`KM.nengine.probe('pgm', 0.5, 0.5).then((p) => JSON.stringify({ p, pgm: KM.nengine.pgm, why: KM.nengine.why.pgm, tr: KM.state.trans && KM.state.trans.type }))`));
-                log('Fase 9 stinger native (sedang berjalan): ' + JSON.stringify(s9) + ' • selesai JS: ' + await js('(() => { clearInterval(window.__std); return JSON.stringify(window.__stEnd || null); })()'));
+                log('Fase 9 stinger native (sedang berjalan): ' + JSON.stringify(s9));
                 if (!s9.pgm || s9.tr !== 'stinger1' || near(s9.p, [255, 0, 0], 20) || near(s9.p, [0, 255, 0], 20)) { fail++; log('GAGAL: transisi stinger tidak native / video stinger tidak tampil'); } else log('Stinger native: OK');
                 await wait(4000);
                 await js('KM.settings.stingers[0] = window.__sg0; KM.inputs.remove(window.__stv); 1');
@@ -1706,46 +1668,6 @@ function smokeTest() {
           if (!(fz.adv > 1.5)) { fail++; log('GAGAL: video beku saat AudioContext KLM tertahan'); }
           else if (fz.eng && !fz.engMuted) { fail++; log('GAGAL: elemen video tidak dibisukan padahal suaranya dari mesin native'); }
           else log('Video tidak beku karena audio: OK');
-          // Tahap 1 mixer audio native penuh: meter, monitor, loudness, reverb & mix-minus dari mesin (bukan dari AudioContext tampilan)
-          const t1 = JSON.parse(await js(`(async () => { const w = (ms) => new Promise((x) => setTimeout(x, ms)); const A = KM.audio, N = KM.nengine, v = KM.getInput(window.__nada), st = A.strips.get(v.id);
-            const db = (x) => (x ? Math.round(A.toDb(Math.max(x[0], x[1])) * 10) / 10 : null), mt = (m) => Math.round(A.toDb(Math.max(m.peakL, m.peakR)) * 10) / 10;
-            A.readMeter(st.meter); await w(200);
-            const r = { natOn: !!A.natOn, klmMon: A.monitor.gain.value, mon: N.aoutSt.get(8) ? Object.assign({}, N.aoutSt.get(8), { retry: undefined }) : null, natKey: st.meter.natKey, nat: st.nat, meter: mt(A.readMeter(st.meter)), master: mt(A.readMeter(A.master.meter)), eng0: db(N.lvl.get('#0')), loud: { src: KM.loud.src, m: KM.loud.m, s: KM.loud.s } };
-            v.audio.M = false; v.audio.rv = 0.6; A.apply(v); await w(1500); r.rvOnly = db(N.lvl.get('#0')); v.audio.rv = 0; await w(5500); r.rvOff = db(N.lvl.get('#0')); v.audio.M = true; A.apply(v);
-            const an = A.ctx.createAnalyser(); an.fftSize = 2048; A.mixMinus(v); A.mmBus.connect(an); await w(2500); const buf = new Float32Array(2048); an.getFloatTimeDomainData(buf); let pk = 0; for (const x of buf) pk = Math.max(pk, Math.abs(x)); r.mm = Math.round(A.toDb(pk) * 10) / 10; r.natNode = !!A.natNode; A.mmBus.disconnect(an);
-            try { v.rt.mm.dest.disconnect(); } catch (e) {} delete v.rt.mm;
-            // rak efek bawaan dijalankan mesin: Master tetap dicampur mesin, strip ber-efek tetap native, GR kompresor dari mesin
-            const m0 = db(N.lvl.get('#0')); KM.settings.masterFx = [KM.afx.newItem('gain', { db: -6 })]; await w(1200); r.mfxMix = N.mixOn(); r.mfxDb = Math.round((db(N.lvl.get('#0')) - m0) * 10) / 10;
-            const ci = KM.afx.newItem('comp', { thr: -45, ratio: 10 }); v.audio.fx = [ci]; await w(1200); r.fxNat = st.nat === N.audioIdOf(v) && !!st.nat; r.fxGr = N.fxGr.get(st.nat + ':' + ci.id); r.rackHold = !!st.rack.nativeHold;
-            KM.settings.masterFx = []; v.audio.fx = []; await w(400);
-            // Tahap 2: File Audio didekode mesin (pemutar maya, elemen <audio> tidak memuat file)
-            const af = KM.inputs.create('audiofile', { title: 'nada file audio', opts: { url: v.opts.url } }); await w(2500); KM.inputs.play(af); await w(2000);
-            const afId = N.audioIdOf(af), afEl = af.rt.el; const t0a = afEl.currentTime; await w(800);
-            r.af = { isN: !!afEl.isNMedia, eng: !!afEl.engine, loaded: !!(afEl._el && afEl._el.getAttribute('src')), id: afId, lvl: afId ? db(N.lvl.get(afId)) : null, adv: Math.round((afEl.currentTime - t0a) * 10) / 10, dur: afEl.duration };
-            KM.inputs.remove(af); await w(300);
-            // plugin VST di rak input yang dicampur mesin → helper dijalankan mesin (bukan tampilan)
-            const vp = ${JSON.stringify(process.env.KLM_VSTTEST || '')};
-            if (vp && (await KM.vst.ready())) {
-              const it = KM.vst.newItem({ path: vp, name: 'KLM Test Gain', format: 'VST3' }); v.audio.fx = [it];
-              let vi = null; for (let i = 0; i < 150; i++) { vi = KM.vst.nat.get(it.id); if (vi && vi.status !== 'loading') break; await w(100); }
-              await w(1500); const a0 = db(N.lvl.get('#0'));
-              r.vst = { status: vi && vi.status, err: vi && vi.error, nat: !!st.nat && !!st.rack.nativeHold, inKlm: !!st.rack.inst.get(it.id) };
-              if (vi && vi.status === 'ok') { KM.vst.setParam(vi, 0, 1); await w(2000); r.vst.gain = Math.round((db(N.lvl.get('#0')) - a0) * 10) / 10; const pl = await KM.vst.params(vi).catch(() => []); r.vst.params = pl.length; }
-              v.audio.fx = []; await w(4500); r.vst.gone = !KM.vst.nat.get(it.id);
-            }
-            return JSON.stringify(r); })()`));
-          log('Mixer audio native tahap 1: ' + JSON.stringify(t1));
-          if (!t1.natOn || t1.klmMon !== 0) { fail++; log('GAGAL: monitor headphone masih dari AudioContext tampilan'); }
-          else if (!t1.mon || t1.mon.label !== 'default' || !(t1.mon.ok || /tidak ada|tidak bisa/.test(t1.mon.err || ''))) { fail++; log('GAGAL: monitor headphone tidak dibuka mesin (aout 8)'); }
-          else if (t1.natKey !== t1.nat || !t1.nat || !(t1.meter > -30) || !(t1.master > -30) || Math.abs(t1.master - t1.eng0) > 4) { fail++; log('GAGAL: meter strip/Master tidak dari mixer mesin'); }
-          else if (t1.loud.src !== 'mesin' || !(t1.loud.m > -30 && t1.loud.m < -10)) { fail++; log('GAGAL: meter loudness (LUFS) tidak dari mesin'); }
-          else if (!(t1.rvOnly > -40) || !(t1.rvOff < -55)) { fail++; log('GAGAL: reverb native (kirim reverb tanpa bus Master harus terdengar, lalu hilang)'); }
-          else if (!t1.natNode || !(t1.mm > -30)) { fail++; log('GAGAL: mix-minus tamu Call tidak berisi suara sumber mesin'); }
-          else if (!t1.mfxMix || !(t1.mfxDb < -4.5 && t1.mfxDb > -7.5)) { fail++; log('GAGAL: rak efek Master tidak dijalankan mesin (campuran kembali ke tampilan / gain tidak berpengaruh)'); }
-          else if (!t1.fxNat || !t1.rackHold || !(t1.fxGr < -1)) { fail++; log('GAGAL: rak efek input (kompresor) tidak dijalankan mesin'); }
-          else if (!t1.af || !t1.af.isN || !t1.af.eng || t1.af.loaded || !t1.af.id || !(t1.af.lvl > -40) || !(t1.af.adv > 0.4)) { fail++; log('GAGAL: File Audio tidak didekode mesin (Tahap 2)'); }
-          else if (t1.vst && (t1.vst.status !== 'ok' || !t1.vst.nat || t1.vst.inKlm || Math.abs(t1.vst.gain - 6) > 1.5 || !t1.vst.params || !t1.vst.gone)) { fail++; log('GAGAL: plugin VST di rak yang dicampur mesin tidak dijalankan mesin dengan benar'); }
-          else log('Mixer audio native tahap 1: OK — meter, monitor, LUFS, reverb, mix-minus, rak efek (input + Master)' + (t1.vst ? ' & plugin VST' : '') + ' dari mesin');
           await js(`(() => { const v = KM.getInput(window.__nada); if (v) KM.inputs.remove(v); for (const id of window.__mutedOthers || []) { const i = KM.getInput(id); if (i) { i.audio.mute = false; KM.audio.apply && KM.audio.apply(i); } } return 1; })()`);
           const near = (x) => x != null && x < (src0.max || -20) + 3.5; // dobel ≈ +6 dB
           if (!l1.el) { fail++; log('GAGAL: elemen video tidak ditangkap grafik audio (berbunyi langsung ke speaker → dobel)'); }
@@ -1871,26 +1793,6 @@ function smokeTest() {
         log('M1 tampilan crash saat rekam native: tampilan kembali ' + up + ', diambil alih ' + adopted + ' (' + Math.round(back / 100) / 10 + ' dtk), file ' + file + ' durasi ' + dur.toFixed(1) + ' dtk (harus ≥ ' + need.toFixed(1) + ')');
         if (!r0.native || !up || !adopted || pr.code !== 0 || dur < need) { fail++; log('GAGAL: rekaman native tidak bertahan saat tampilan crash'); }
         else log('M1: OK — rekaman native tetap berjalan selama tampilan crash & dipulihkan');
-        // Tahap 3: tampilan crash DAN mesin berhenti bersamaan → proses utama yang melanjutkan rekaman ke file baru, tampilan yang
-        // kembali mengambil alih (dulu: rekaman berhenti karena pemulihan otomatis hanya ada di tampilan)
-        try {
-          await js('KM.rec.startRecording()'); await wait(2500);
-          const f1 = (nEngine.outs().find((o) => o.kind === 'file') || {}).path || '';
-          try { mainWin.webContents.forcefullyCrashRenderer(); } catch (e) {}
-          nEngine.write('quit');
-          let rs = null; for (let i = 0; i < 50 && !rs; i++) { await wait(400); rs = nEngine.outs().find((o) => o.kind === 'file' && /-lanjut1/.test(o.path || '')) || null; }
-          let up3 = false; for (let i = 0; i < 60 && !up3; i++) { await wait(500); up3 = await jsT('!!(window.KM && KM.readyAt)').catch(() => false); }
-          if (!up3) { try { mainWin.loadURL(`http://127.0.0.1:${netInfo.ports.http}/#pulih`); } catch (e) {} for (let i = 0; i < 60 && !up3; i++) { await wait(500); up3 = await jsT('!!(window.KM && KM.readyAt)').catch(() => false); } }
-          let ad3 = false; for (let i = 0; i < 40 && up3 && !ad3; i++) { await wait(500); ad3 = await jsT('!!(KM.state.recording && KM.rec.recNative)').catch(() => false); }
-          await wait(2500);
-          const f2 = ad3 ? await js('(async () => { KM.rec.stopRecording(); return await KM.rec.recDone; })()') : '';
-          await wait(800);
-          const probe = (f) => (f ? new Promise((res) => { let o = ''; const q = require('child_process').spawn(server.hub.ffmpegPath(), ['-hide_banner', '-i', f, '-map', '0', '-f', 'null', '-'], { windowsHide: true }); q.stderr.on('data', (d) => { o += d; }); q.on('close', (c) => { const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(o); res({ code: c, dur: m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0 }); }); }) : Promise.resolve({ code: -1, dur: 0 }));
-          const p1 = await probe(f1), p2 = await probe(f2);
-          log('Tahap 3 tampilan crash + mesin berhenti saat rekam: file1 ' + f1 + ' ' + p1.dur.toFixed(1) + ' dtk • dilanjutkan proses utama ' + !!rs + ' → ' + ((rs && rs.path) || '-') + ' • tampilan kembali ' + up3 + ', mengambil alih ' + ad3 + ' • file2 ' + f2 + ' ' + p2.dur.toFixed(1) + ' dtk');
-          if (!rs || !up3 || !ad3 || !(p1.dur > 1.5) || !(p2.dur > 2) || p2.code !== 0) { fail++; log('GAGAL: rekaman tidak dilanjutkan proses utama saat tampilan & mesin berhenti bersamaan'); }
-          else log('Tahap 3: OK — rekaman dilanjutkan proses utama ke file baru, tampilan yang kembali mengambil alih');
-        } catch (e) { fail++; log('GAGAL Tahap 3: ' + e.message); }
       } else log('M1: mesin native tidak tersedia — dilewati');
     } catch (e) { fail++; log('GAGAL M1 crash tampilan: ' + e.message); }
     // --- urutan penutupan: rekaman yang sedang jalan harus selesai tertulis sebelum keluar ---

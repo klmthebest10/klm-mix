@@ -356,8 +356,20 @@ function stopSess(sess, why) {
   const p = sess.proc; if (p) { try { p.stdin.end(); } catch (e) {} setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 4000); }
   if (sess.native && sess.out && nativeStop && sess.detached && !sess.nStop) { sess.nStop = true; try { nativeStop(sess.out); } catch (e) {} } // tidak ada tampilan yang menghentikan output mesin
 }
-// pasang penangan ffmpeg sumber sesi (dipakai juga saat sumber dijalankan ulang — Tahap 3)
-function hookSource(sess, proc) {
+function startStream(m, ws, tell0) {
+  const sess = { id: 's' + Date.now().toString(36) + (++sSeq), ws, native: !!m.native, out: '', cfg: m.cfg || {}, t0: Date.now(), proc: null, untap: null, netT: null, detT: null, detached: 0, stopping: false, tail: '', logAt: 0, dests: new Map() };
+  sess.tell = (o) => { const w = sess.ws; if (w && w.readyState === 1) { try { w.send(JSON.stringify(o)); } catch (e) {} } };
+  // tahap 1 — sumber: WebM (MediaRecorder) / MPEG dari mesin native → MPEG-TS sekali encode / salin
+  const args = buildSourceArgs(sess.cfg);
+  let proc;
+  try { proc = spawn(ffmpegPath(), args, { windowsHide: true }); } catch (e) { tell0({ t: 'error', msg: e.message }); return null; }
+  sess.proc = proc; streams.set(sess.id, sess);
+  const list = (sess.cfg.destinations || []).filter((d) => d.enabled !== false && d.url);
+  slog('[' + sess.id + '] mulai ' + (sess.native ? 'native' : 'biasa (' + (sess.cfg.encoder || '?') + ')') + ' • video ' + (sess.cfg.videoBitrate || '?') + ' kbps • audio ' + (sess.cfg.audioBitrate || '?') + ' kbps • ' + (sess.cfg.fps || '?') + ' fps • ' + list.length + ' tujuan: ' + list.map((d) => hostOf(d.url)).join(', '));
+  // telemetri jaringan (tiap detik): antrean data yang belum diterima ffmpeg tujuan (tertahan = upload internet lebih lambat
+  // dari bitrate), data yang terpaksa dibuang, dan laju yang benar-benar terkirim (tujuan paling lambat) → bitrate dinamis
+  const net = sess.net = { wr: 0, drop: 0, lastC: 0, lastT: Date.now(), dropLog: 0 };
+  sess.feed = (b) => { const p = sess.proc; if (p && p.stdin.writable && p.stdin.writableLength < 32e6) { net.wr += b.length; p.stdin.write(b); } else net.drop += b.length; };
   proc.stdin.on('error', () => {});
   proc.stdout.on('data', (b) => { // satu aliran MPEG-TS → semua tujuan
     for (const d of sess.dests.values()) {
@@ -377,7 +389,6 @@ function hookSource(sess, proc) {
     if (/failed|error|refused|denied|broken pipe|timed out|end of file|I\/O/i.test(s) && !/update header|Qavg/i.test(s) && Date.now() - sess.logAt > 3000) { sess.logAt = Date.now(); slog('[' + sess.id + '] sumber: ' + s.replace(/\s+/g, ' ').trim().slice(0, 400)); }
   });
   proc.on('close', (code) => {
-    if (sess.proc !== proc) return; // sumber diganti (mesin native dijalankan ulang) — sesi tetap
     const last = sess.tail.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l && !/^frame=|^size=/.test(l)).slice(-3).join(' | ');
     slog('[' + sess.id + '] sumber berhenti, kode ' + code + ' setelah ' + dur(Date.now() - sess.t0) + (sess.stopping ? '' : ' (TIDAK diminta)') + (last ? ' • ' + last.slice(0, 500) : ''));
     sess.proc = null; if (sess.untap) { sess.untap(); sess.untap = null; } if (sess.netT) { clearInterval(sess.netT); sess.netT = null; }
@@ -388,22 +399,6 @@ function hookSource(sess, proc) {
     if (sess.detached && sess.native && sess.out && nativeStop && !sess.nStop) { sess.nStop = true; try { nativeStop(sess.out); } catch (e) {} }
   });
   proc.on('error', (e) => { slog('[' + sess.id + '] ffmpeg galat: ' + e.message); sess.tell({ t: 'error', msg: 'ffmpeg: ' + e.message }); });
-}
-function startStream(m, ws, tell0) {
-  const sess = { id: 's' + Date.now().toString(36) + (++sSeq), ws, native: !!m.native, out: '', cfg: m.cfg || {}, t0: Date.now(), proc: null, untap: null, netT: null, detT: null, detached: 0, stopping: false, tail: '', logAt: 0, dests: new Map() };
-  sess.tell = (o) => { const w = sess.ws; if (w && w.readyState === 1) { try { w.send(JSON.stringify(o)); } catch (e) {} } };
-  // tahap 1 — sumber: WebM (MediaRecorder) / MPEG dari mesin native → MPEG-TS sekali encode / salin
-  const args = buildSourceArgs(sess.cfg);
-  let proc;
-  try { proc = spawn(ffmpegPath(), args, { windowsHide: true }); } catch (e) { tell0({ t: 'error', msg: e.message }); return null; }
-  sess.proc = proc; streams.set(sess.id, sess);
-  const list = (sess.cfg.destinations || []).filter((d) => d.enabled !== false && d.url);
-  slog('[' + sess.id + '] mulai ' + (sess.native ? 'native' : 'biasa (' + (sess.cfg.encoder || '?') + ')') + ' • video ' + (sess.cfg.videoBitrate || '?') + ' kbps • audio ' + (sess.cfg.audioBitrate || '?') + ' kbps • ' + (sess.cfg.fps || '?') + ' fps • ' + list.length + ' tujuan: ' + list.map((d) => hostOf(d.url)).join(', '));
-  // telemetri jaringan (tiap detik): antrean data yang belum diterima ffmpeg tujuan (tertahan = upload internet lebih lambat
-  // dari bitrate), data yang terpaksa dibuang, dan laju yang benar-benar terkirim (tujuan paling lambat) → bitrate dinamis
-  const net = sess.net = { wr: 0, drop: 0, lastC: 0, lastT: Date.now(), dropLog: 0 };
-  sess.feed = (b) => { const p = sess.proc; if (p && p.stdin.writable && p.stdin.writableLength < 32e6) { net.wr += b.length; p.stdin.write(b); } else net.drop += b.length; };
-  hookSource(sess, proc);
   // output native (mesin video native): MPEG dari klm-engine langsung ke ffmpeg, bukan dari WebSocket
   if (sess.native && nativeTap) sess.untap = nativeTap(sess.feed);
   sess.netT = setInterval(() => {
@@ -514,21 +509,6 @@ function natStop(x, why) {
   slog('[' + x.out + '] ' + x.kind.toUpperCase() + ' native berhenti: ' + why);
   try { x.tell({ t: 'closed-native', why }); } catch (e) {}
 }
-/** Tahap 3: mesin native dijalankan ulang tanpa tampilan → ffmpeg sumber tiap siaran native dimulai baru (aliran MPEG-TS baru
- *  dari mesin), sambungan ke tujuan live disambung ulang. Sesi (tujuan, statistik) tetap sama. */
-function restartNative(why) {
-  let n = 0;
-  for (const sess of streams.values()) {
-    if (!sess.native || sess.stopping || !sess.proc) continue;
-    const old = sess.proc; let proc;
-    try { proc = spawn(ffmpegPath(), buildSourceArgs(sess.cfg), { windowsHide: true }); } catch (e) { slog('[' + sess.id + '] sumber gagal dijalankan ulang: ' + e.message); continue; }
-    sess.proc = proc; hookSource(sess, proc); n++;
-    try { old.stdin.end(); } catch (e) {} setTimeout(() => { try { old.kill('SIGKILL'); } catch (e) {} }, 3000);
-    for (const d of sess.dests.values()) { d.synced = false; const p = d.proc; if (p) { d.tries = 0; try { p.stdin.end(); } catch (e) {} setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, 1500); } } // tujuan menyambung ulang (jeda 1 dtk)
-    slog('[' + sess.id + '] sumber dimulai ulang: ' + (why || 'mesin native dijalankan ulang'));
-  }
-  return n;
-}
 /** jumlah output yang sedang berjalan (streaming / SRT) — proses utama tidak memuat ulang tampilan saat siaran */
 function activeOutputs() { return [...streams.values()].filter((x) => x.proc && !x.stopping).length + natOuts.size; }
 
@@ -569,4 +549,4 @@ function shutdown() {
 }
 
 let nativeTap = null;
-module.exports = { restartNative, handle, wssOut, ffmpegPath, setConfig: (fn) => { cfgFn = fn; }, shutdown, setNativeTap: (fn) => { nativeTap = fn; }, setNativeStop: (fn) => { nativeStop = fn; }, setNativePipe: (fn) => { nativePipe = fn; }, activeOutputs, slog, natOuts: () => [...natOuts.values()].map((x) => ({ kind: x.kind, out: x.out, t0: x.t0 })) };
+module.exports = { handle, wssOut, ffmpegPath, setConfig: (fn) => { cfgFn = fn; }, shutdown, setNativeTap: (fn) => { nativeTap = fn; }, setNativeStop: (fn) => { nativeStop = fn; }, setNativePipe: (fn) => { nativePipe = fn; }, activeOutputs, slog, natOuts: () => [...natOuts.values()].map((x) => ({ kind: x.kind, out: x.out, t0: x.t0 })) };
