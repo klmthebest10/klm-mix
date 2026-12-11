@@ -143,6 +143,10 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.16 — SRT ke Layar TV Masjid tersambung
+- Perbaikan: Stream ID (dan passphrase) SRT tidak pernah sampai ke gateway — gateway menerima Stream ID kosong lalu menolak sambungan ("Ditolak gateway", hanya "menyambung ulang"). Kini ditulis di alamat SRT seperti vMix (`srt://127.0.0.1:8890?...&streamid=publish:vmix`).
+- Berlaku juga untuk tujuan Streaming SRT dengan stream key dan untuk passphrase enkripsi.
+
 ### Baru di v1.22.0-beta.15 — Layar TV Masjid sama seperti vMix
 - Tombol **📺 Sambungkan ke Layar TV Masjid** kini memasang gateway dengan pemasang yang sama dengan vMix, lalu KLM mengirim Program persis seperti vMix: SRT caller 127.0.0.1:8890, Stream ID `publish:vmix`, encoder H.264 GPU mesin native, keyframe tiap 1 detik. Gateway meneruskan ke semua TV tanpa encode ulang.
 - SRT ke gateway menyala sendiri setiap KLM dibuka; gateway menyala sendiri saat KLM terbuka (pengawas gateway).

@@ -53,6 +53,12 @@ function srtUrl(c) {
   const host = mode === 'listener' ? '0.0.0.0' : String(c.host || '').trim().replace(/^srt:\/\//i, '').replace(/[/?].*$/, '');
   const q = ['mode=' + mode, 'transtype=live', 'latency=' + Math.round((+c.latency || 200) * 1000), 'pkt_size=1316'];
   if (mode !== 'listener') q.push('connect_timeout=' + Math.round((+c.timeout || 5) * 1000));
+  // stream ID & passphrase di URL (didekode libsrt). Dulu dikirim sebagai opsi -streamid / -passphrase dan TIDAK sampai ke
+  // protokol SRT: gateway Layar TV (MediaMTX) menerima stream ID kosong lalu menolak sambungan ("invalid stream ID ''").
+  // Ditulis apa adanya (libsrt tidak mendekode %XX); hanya '&' yang tidak boleh karena memisahkan parameter.
+  const raw = (v) => String(v).replace(/[&\s]/g, '');
+  if (c.streamid) q.push('streamid=' + raw(c.streamid));
+  if (c.passphrase) q.push('passphrase=' + raw(c.passphrase), 'pbkeylen=' + ([16, 24, 32].includes(+c.pbkeylen) ? +c.pbkeylen : 16));
   return 'srt://' + host + ':' + (+c.port || 9000) + '?' + q.join('&');
 }
 function buildSrtArgs(c) {
@@ -76,8 +82,6 @@ function buildSrtArgs(c) {
   else a.push('-c:a', 'aac', '-b:a', ab, '-ar', '48000', '-ac', '2');
   a.push('-f', 'mpegts', '-mpegts_flags', '+resend_headers', '-pcr_period', '20', '-muxdelay', '0', '-muxpreload', '0', '-flush_packets', '1');
   if (enc !== 'copy' && c.cbr !== false) a.push('-muxrate', Math.round((vbk + Math.max(abk, c.audioCodec === 'mp2' ? 192 : 0)) * 1.18) + 'k');
-  if (c.passphrase) a.push('-passphrase', String(c.passphrase), '-pbkeylen', String([16, 24, 32].includes(+c.pbkeylen) ? +c.pbkeylen : 16));
-  if (c.streamid) a.push('-streamid', String(c.streamid));
   a.push(srtUrl(c));
   return a;
 }

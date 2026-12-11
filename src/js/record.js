@@ -480,7 +480,7 @@
 
   function joinKey(url, key) {
     if (!key) return url;
-    if (/^srt:/i.test(url)) return url + (url.includes('?') ? '&' : '?') + 'streamid=' + encodeURIComponent(key);
+    if (/^srt:/i.test(url)) return url + (url.includes('?') ? '&' : '?') + 'streamid=' + String(key).replace(/[&\s]/g, ''); // apa adanya: libsrt tidak mendekode %XX
     return url.replace(/\/+$/, '') + '/' + key;
   }
   // ---------- akun live ditambah / diubah / dilepas SAAT live (panel Live) ----------
