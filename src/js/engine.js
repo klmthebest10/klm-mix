@@ -423,6 +423,9 @@
   };
   E.liveThumb = (inp) => !!E.liveStream(inp);
   E.updateThumbs = (now) => updateThumbs(now);
+  // video yang diputar & didekode mesin native (Tahap 2) tidak punya <video> untuk thumbnail live → kartunya digambar terjadwal
+  // seperti kamera (30 fps) dari frame mesin, bukan 15 fps bergiliran (dulu tampak patah-patah)
+  const engPlaying = (inp) => { const md = KM.inputs.media(inp); return !!(md && md.isNMedia && md.engine && !md.paused && md.tagName === 'VIDEO'); };
   /** input gabungan (layer / virtual set) yang isinya bergerak: kamera, KLMCAM, video diputar, latar video… */
   function compMoving(inp, depth) {
     if ((depth || 0) > 3) return false;
@@ -471,7 +474,7 @@
       const cv = inp.rt.thumb; if (!cv || !cv.isConnected || E.liveThumb(inp)) continue;
       if (KM.nengine && KM.nengine.cardOn && KM.nengine.cardOn(inp)) continue; // kartu digambar mesin native
       if (onAir && cv._vis !== false && onAir(inp)) { drawThumb(inp, cv, now); inp.rt.airAt = now; anim++; continue; }
-      if (now - (inp.rt.compAt || 0) > 500) { inp.rt.compAt = now; inp.rt.comp = compMoving(inp); } // dicek 2×/detik, bukan tiap frame
+      if (now - (inp.rt.compAt || 0) > 500) { inp.rt.compAt = now; inp.rt.comp = compMoving(inp) || engPlaying(inp); } // dicek 2×/detik, bukan tiap frame
       if (!inp.rt.comp || cv._vis === false) continue;
       anim++;
       if (now - (inp.rt.thumbAt || 0) >= compIv - 4) drawThumb(inp, cv, now);

@@ -3,7 +3,7 @@
  * lewat jalur tampilan KLM — beserta sebabnya. Klik lencana → panel status + sakelar cepat. */
 'use strict';
 (function (KM) {
-  const h = KM.h, S = KM.state;
+  const h = KM.h;
   const N = () => KM.nengine;
   function snap() {
     const n = N(); if (!n) return null;

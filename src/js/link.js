@@ -323,7 +323,6 @@
     const js = JSON.stringify(msg); const changed = force || js !== H.sent;
     if (changed) { H.sent = js; send(msg); }
     for (const i of S.inputs) if (i.rt.host && i.rt.camId) pvEnsure(i); // sesudah "set": proses kamera sudah tahu input-nya
-    return; if (!force && js === H.sent) return; H.sent = js; send(msg);
   }
   L.hostSync = hostSync;
   function hostEv(m) {

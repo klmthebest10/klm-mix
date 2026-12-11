@@ -358,7 +358,6 @@ function stopSess(sess, why) {
 }
 // pasang penangan ffmpeg sumber sesi (dipakai juga saat sumber dijalankan ulang — Tahap 3)
 function hookSource(sess, proc) {
-  const net = sess.net;
   proc.stdin.on('error', () => {});
   proc.stdout.on('data', (b) => { // satu aliran MPEG-TS → semua tujuan
     for (const d of sess.dests.values()) {

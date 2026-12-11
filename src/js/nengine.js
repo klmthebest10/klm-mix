@@ -798,7 +798,11 @@
       // audio sumber native: hanya entri yang sedang tampil, berhenti saat jeda
       const aOn = !!(e.aud && e.cur && audioWanted() && !m.noAudio);
       if (aOn !== m.aud) { m.aud = aOn; cmd('naud ' + id + ' ' + (aOn ? 1 : 0)); if (!aOn) pcmStop(e.owner, id); }
-      if (m.exp && now - (m.wantAt || 0) > 2000) { m.exp = false; cmd('camexp ' + id + ' 0'); mFree(m); }
+      // ekspor frame ke tampilan: input di Preview / Program selalu siap (monitor native bisa tertutup menu kapan saja → kanvas
+      // KLM langsung menggambar tanpa kedip "Memuat video…"); lainnya hanya selama diminta. Frame terakhir TIDAK dilepas saat
+      // ekspor berhenti — dulu dilepas sehingga tampilan sempat kosong/teks setiap kali ekspor menyala lagi (kedip)
+      if (e.cur && m.ok && ready && (e.owner === KM.state.previewId || e.owner === KM.state.programId)) { m.wantAt = now; if (!m.exp) { m.exp = true; cmd('camexp ' + id + ' 1'); } }
+      if (m.exp && now - (m.wantAt || 0) > 4000) { m.exp = false; cmd('camexp ' + id + ' 0'); }
       if (e.cur && e.kind === 'live' && m.ok) { const si = KM.getInput(e.owner); if (si && !si.rt.ready) { si.rt.ready = true; KM.changed('input'); } }
       if (e.vEl && e.vEl.isNMedia && e.cur) e.vEl._engSync(m); // pemutar maya: durasi / ukuran / galat dari mesin
       if (e.vEl) { // posisi putar elemen video KLM → mesin native
@@ -835,7 +839,6 @@
   N.engVideo = (src) => !!(engUp() && videoEntry(src));
   /** aliran masuk (RTMP/SRT/RTSP/NDI) cukup dibuka mesin? (galat mesin → peramban membuka lewat MSE) */
   N.engStream = (inp) => { if (!engUp()) return false; const m = media.get(nid(inp)); return !(m && m.err && !m.ok); };
-  /** frame terakhir media ini dari mesin (tekstur bersama) untuk digambar tampilan — ekspor dinyalakan hanya selama diminta */
   /** Tahap 2: layar penuh / jendela cukup ditangkap mesin (DXGI / WGC) — peramban tidak ikut menangkap */
   if (window.klm && window.klm.send) setInterval(() => { try { window.klm.send('nengine:hb'); } catch (e) {} }, 1500); // detak jantung tampilan (Tahap 3)
   N.specOf = (inp) => { try { return spec(inp); } catch (e) { return null; } }; // diagnosa / uji
@@ -847,6 +850,7 @@
   };
   /** suara PC (klm-procaudio) input ini langsung ke mixer mesin? */
   N.engPcAudio = (inp) => !!(N.mixOn() && inp.opts && inp.opts.pcAudio && /^[a-f0-9]{8,32}$/.test(inp.opts.audioToken || ''));
+  /** frame terakhir media ini dari mesin (tekstur bersama) untuk digambar tampilan — ekspor dinyalakan selama diminta */
   N.mediaFrame = (inp) => {
     const id = curId.get(inp.id), m = id && media.get(id); if (!m) return null;
     m.wantAt = performance.now();
@@ -1445,7 +1449,7 @@
       const m = media.get(id); // Tahap 2: frame file video / aliran dari mesin
       if (!m || !m.exp) { try { imp.release(); } catch (e) {} return; }
       let vf; try { vf = imp.getVideoFrame(); } catch (e) { try { imp.release(); } catch (x) {} return; }
-      const first = !m.cur; mFree(m); m.cur = { imp, vf }; if (first) KM.changed('input');
+      const first = !m.seen; m.seen = true; mFree(m); m.cur = { imp, vf }; if (first) KM.changed('input'); // sekali saja (bukan tiap ekspor menyala)
       return;
     }
     let vf; try { vf = imp.getVideoFrame(); } catch (e) { try { imp.release(); } catch (x) {} return; }
