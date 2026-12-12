@@ -143,6 +143,10 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.17 — Suara tidak tersendat lagi
+- Suara yang diputar lewat tampilan KLM (file audio, video bersuara elemen, dll.) kini dikirim LANGSUNG dari thread audio ke mesin native lewat jalur khusus (MessagePort), tidak lagi menunggu thread utama tampilan. Dulu setiap tampilan macet 100–350 ms (membuka panel/tab, menggambar ulang) suara ikut putus.
+- Penyangga jitter mixer native kini adaptif: mulai 30 ms, naik sendiri sampai 160 ms bila sumber datang tersendat, turun lagi saat lancar; ujung potongan dipudarkan (tanpa klik) dan kelebihan data tidak lagi dibuang mendadak.
+
 ### Baru di v1.22.0-beta.16 — SRT ke Layar TV Masjid tersambung
 - Perbaikan: Stream ID (dan passphrase) SRT tidak pernah sampai ke gateway — gateway menerima Stream ID kosong lalu menolak sambungan ("Ditolak gateway", hanya "menyambung ulang"). Kini ditulis di alamat SRT seperti vMix (`srt://127.0.0.1:8890?...&streamid=publish:vmix`).
 - Berlaku juga untuk tujuan Streaming SRT dengan stream key dan untuk passphrase enkripsi.
