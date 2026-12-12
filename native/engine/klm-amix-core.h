@@ -39,6 +39,7 @@ struct Biquad {
 struct Src {
   std::string id; std::mutex mx;
   std::deque<float> q; double pos = 0; float last[2] = { 0, 0 }; bool prebuf = true;
+  size_t tgtB = 3; unsigned okN = 0; // penyangga jitter adaptif (blok 10 ms): naik saat kehabisan data, turun pelan saat lancar
   // parameter (ditulis utas perintah, dibaca utas mixer — keduanya di bawah mx)
   bool local = false;  // mic yang ditangkap mesin (ain): PCM tidak dikirim ke KLM (KLM membuka mic sendiri)
   bool remote = false; // diproses KLM (efek/VST): PCM diteruskan ke KLM, tidak dicampur di sini
@@ -75,12 +76,20 @@ struct Src {
   }
   // satu blok BLK frame → out (stereo interleaved). false = tidak ada data sama sekali (diam)
   bool pull(float* out) {
-    const size_t need = BLK * 2, target = need * 3; // tunda awal 30 ms (penyangga jitter)
+    // Penyangga jitter adaptif: mulai 30 ms; setiap kali sumber terlambat (mis. PCM dari tampilan KLM tersendat) naik 20 ms
+    // sampai 160 ms, lalu turun 10 ms setiap 20 dtk lancar. Dulu tetap 30 ms dan kelebihan > 150 ms langsung dibuang →
+    // sumber yang datang tersendat berbunyi putus-putus + loncat.
+    const size_t need = BLK * 2, target = need * tgtB;
     if (prebuf) { if (q.size() < target) { std::fill(out, out + need, 0.f); return false; } prebuf = false; }
-    if (q.size() > target * 5) { const size_t ex = q.size() - target * 2; drop += ex / 2; q.erase(q.begin(), q.begin() + (ex & ~(size_t)1)); } // > 150 ms → kembali ke 60 ms
+    const size_t hi = target * 2 + need * 10; // lebih dari target×2 + 100 ms → kembali ke target (jam sumber lebih cepat / lonjakan)
+    if (q.size() > hi) { const size_t ex = q.size() - target; drop += ex / 2; q.erase(q.begin(), q.begin() + (ex & ~(size_t)1)); }
     const size_t n = std::min(need, q.size());
     std::copy(q.begin(), q.begin() + n, out); q.erase(q.begin(), q.begin() + n);
-    if (n < need) { std::fill(out + n, out + need, 0.f); under++; prebuf = true; }
+    if (n < need) {
+      // ujung blok dipudarkan (tanpa klik), lalu menunggu penyangga terisi lagi dengan target yang lebih besar
+      for (size_t i = 0; i < n; i += 2) { const float g = 1.f - (float)i / (float)std::max<size_t>(n, 2); out[i] *= g; out[i + 1] *= g; }
+      std::fill(out + n, out + need, 0.f); under++; prebuf = true; okN = 0; if (tgtB < 16) tgtB = std::min<size_t>(16, tgtB + 2);
+    } else if (++okN >= 2000 && tgtB > 3) { okN = 0; tgtB--; } // 2000 blok = 20 dtk lancar
     return true;
   }
   void process(float* b) {

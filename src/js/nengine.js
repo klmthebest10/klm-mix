@@ -977,14 +977,18 @@
   };
   // penyadap bus khusus KLM → mesin (_klmM / _klmA / _klmB): SATU AudioWorklet di grafik audio KLM sendiri (tanpa
   // AudioContext / MediaStream tambahan), dikirim per 1024 frame (±21 ms, ±47 pesan/dtk); bus yang diam tidak dikirim.
+  // Dikirim LANGSUNG dari thread audio ke proses utama lewat MessagePort (this.out); thread utama tampilan yang sedang
+  // sibuk tidak lagi menahan suara. Belum ada port → cara lama (lewat tampilan).
   const KXW = `class P extends AudioWorkletProcessor {
-    constructor() { super(); this.n = 0; this.b = [0, 1, 2].map(() => new Int16Array(2048)); this.z = [true, true, true]; }
+    constructor() { super(); this.n = 0; this.b = [0, 1, 2].map(() => new Int16Array(2048)); this.z = [true, true, true]; this.out = null;
+      this.port.onmessage = (e) => { if (e.data && 'out' in e.data) { if (this.out && this.out !== e.data.out) this.out.close(); this.out = e.data.out; } }; }
     process(inp) {
       for (let k = 0; k < 3; k++) { const c = inp[k], o = this.b[k]; const l = c && c[0], r = c && (c[1] || c[0]);
         for (let i = 0; i < 128; i++) { const a = l ? Math.max(-1, Math.min(1, l[i])) * 32767 | 0 : 0, b = r ? Math.max(-1, Math.min(1, r[i])) * 32767 | 0 : 0;
           o[(this.n + i) * 2] = a; o[(this.n + i) * 2 + 1] = b; if (a || b) this.z[k] = false; } }
       this.n += 128;
-      if (this.n >= 1024) { this.port.postMessage({ b: this.b.map((x, k) => (this.z[k] ? null : x.buffer)) }, this.b.filter((x, k) => !this.z[k]).map((x) => x.buffer));
+      if (this.n >= 1024) { const m = { b: this.b.map((x, k) => (this.z[k] ? null : x.buffer)) };
+        if (this.out) { if (!this.z[0] || !this.z[1] || !this.z[2]) this.out.postMessage(m); } else this.port.postMessage(m, this.b.filter((x, k) => !this.z[k]).map((x) => x.buffer));
         this.b = this.b.map((x, k) => (this.z[k] ? x : new Int16Array(2048))); this.z = [true, true, true]; this.n = 0; }
       return true; } } registerProcessor('klm-kx', P);`;
   let kx = null;
@@ -1000,9 +1004,13 @@
       ['M', 'A', 'B'].forEach((b, k) => A.kx[b].g.connect(t.node, 0, k));
       const z = A.ctx.createGain(); z.gain.value = 0; t.node.connect(z); z.connect(A.ctx.destination); t.z = z; // tetap "ditarik" grafik audio
       t.node.port.onmessage = (e) => { if (!N.mixOn()) return; e.data.b.forEach((buf, k) => { if (buf) window.klm.send('nengine:apcm', '_klm' + 'MAB'[k], buf); }); };
+      if (KM.isElectron) { // port langsung ke proses utama → diserahkan ke AudioWorklet
+        const onPort = (ev) => { if (!ev.data || !ev.data.klmPcmPort || !ev.ports[0]) return; window.removeEventListener('message', onPort); if (kx === t && t.node) t.node.port.postMessage({ out: ev.ports[0] }, [ev.ports[0]]); };
+        window.addEventListener('message', onPort); window.klm.send('nengine:pcmport');
+      }
     } catch (e) { console.warn('[nengine] penyadap bus KLM', e); if (kx === t) kx = null; }
   }
-  function tapStop() { const t = kx; kx = null; if (!t || !t.node) return; try { t.node.port.onmessage = null; t.node.disconnect(); t.z.disconnect(); for (const b of ['M', 'A', 'B']) KM.audio.kx[b].g.disconnect(t.node); } catch (e) {} }
+  function tapStop() { const t = kx; kx = null; if (!t || !t.node) return; try { t.node.port.postMessage({ out: null }); t.node.port.onmessage = null; t.node.disconnect(); t.z.disconnect(); for (const b of ['M', 'A', 'B']) KM.audio.kx[b].g.disconnect(t.node); } catch (e) {} }
   /** dipanggil tiap ±40 ms dari audio.js */
   N.mixTick = function () {
     const on = N.mixOn();

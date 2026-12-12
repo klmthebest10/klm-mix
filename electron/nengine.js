@@ -2,7 +2,7 @@
  * Monitor Preview / Program dirender native di jendela anak yang ditempel di atas jendela utama KLM.
  * Renderer mengirim perintah teks (lihat native/engine/klm-engine.cpp), kejadian dari mesin diteruskan ke renderer. */
 'use strict';
-const { app, ipcMain, screen, desktopCapturer, net } = require('electron');
+const { app, ipcMain, screen, desktopCapturer, net, MessageChannelMain } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -334,6 +334,16 @@ function setup({ win, log = () => {} }) {
     P.stdin.write('apcm ' + id + ' 48000 2 ' + b.length + '\n'); P.stdin.write(b);
   }
   ipcMain.on('nengine:apcm', (e, id, data) => apcm(id, data));
+  // Jalur langsung AudioWorklet → proses utama (MessagePort): suara bus KLM tidak lagi menunggu thread utama tampilan, yang
+  // sesekali macet 100–350 ms (membuka panel / tab, menggambar ulang) → dulu mixer native kehabisan data → suara tersendat.
+  let pcmPort = null;
+  ipcMain.on('nengine:pcmport', (e) => {
+    if (pcmPort) { try { pcmPort.close(); } catch (x) {} }
+    const { port1, port2 } = new MessageChannelMain();
+    port1.on('message', (m) => { const d = m.data; if (d && Array.isArray(d.b)) d.b.forEach((buf, k) => { if (buf && k < 3) apcm('_klm' + 'MAB'[k], buf); }); });
+    port1.start(); pcmPort = port1;
+    e.sender.postMessage('nengine:pcmport', null, [port2]);
+  });
   // Fase 4a/10: frame H.264 KLMCAM (dari WebRTC di mixer) → dekoder GPU mesin native. ts = cap waktu RTP (satuan 100 ns)
   const kst = { port: 0, ipc: 0, written: 0, skipped: 0, ports: 0, raw: 0 };
   function kencWrite(id, key, ts, data) {

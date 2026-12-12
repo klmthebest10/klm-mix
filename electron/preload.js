@@ -12,11 +12,13 @@ const INVOKE = ['camhost:status', 'camhost:set', 'nengine:outs', 'nengine:displa
   'procaudio:start', 'procaudio:stop', 'procaudio:available',
   'nengine:start', 'nengine:stop', 'nengine:status', 'nengine:screen-rect', 'nengine:download', 'browser:hwnd', 'stinger:prep', 'stinger:drop',
   'update:info', 'update:check', 'update:download', 'update:install', 'tvgw:find', 'tvgw:start', 'tvgw:install', 'tvgw:ensure', 'tvgw:wait'];
-const SEND = ['file:write-chunk', 'utc:start', 'utc:stop', 'utc:ack', 'utc:reload', 'utc:full', 'utc:pause', 'utc:resume', 'utc:zc-ready', 'utc:zc-set', 'nengine:cmd', 'nengine:utc', 'nengine:segm', 'nengine:lut', 'nengine:kenc', 'nengine:aud', 'nengine:apcm', 'nengine:raster', 'stinger:play', 'stinger:stop'];
+const SEND = ['file:write-chunk', 'utc:start', 'utc:stop', 'utc:ack', 'utc:reload', 'utc:full', 'utc:pause', 'utc:resume', 'utc:zc-ready', 'utc:zc-set', 'nengine:cmd', 'nengine:utc', 'nengine:segm', 'nengine:lut', 'nengine:kenc', 'nengine:aud', 'nengine:apcm', 'nengine:raster', 'stinger:play', 'stinger:stop', 'nengine:pcmport'];
 const ON = ['utc:frame', 'utc:tk', 'utc:zc', 'vst:event', 'airplay:status', 'procaudio:status', 'update:status', 'nengine:ev', 'nengine:pcm', 'tvgw:step', 'win:state'];
 
 // port audio plugin VST (MessagePort ke broker) diteruskan ke dunia halaman → AudioWorklet
 ipcRenderer.on('vst:port', (e, d) => { window.postMessage({ klmVstPort: d && d.id }, '*', e.ports); });
+// jalur langsung suara KLM → mixer native: port diteruskan ke AudioWorklet (tidak lewat thread utama tampilan)
+ipcRenderer.on('nengine:pcmport', (e) => { window.postMessage({ klmPcmPort: 1 }, '*', e.ports); });
 
 // jalur langsung frame KLMCAM: halaman mengirim MessagePort lewat window.postMessage → diteruskan ke proses utama
 window.addEventListener('message', (e) => { if (e.source === window && e.data === 'klm-kport' && e.ports && e.ports[0]) ipcRenderer.postMessage('nengine:kport', null, [e.ports[0]]); });
