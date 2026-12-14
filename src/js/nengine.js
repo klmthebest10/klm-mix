@@ -980,16 +980,20 @@
   // Dikirim LANGSUNG dari thread audio ke proses utama lewat MessagePort (this.out); thread utama tampilan yang sedang
   // sibuk tidak lagi menahan suara. Belum ada port → cara lama (lewat tampilan).
   const KXW = `class P extends AudioWorkletProcessor {
-    constructor() { super(); this.n = 0; this.b = [0, 1, 2].map(() => new Int16Array(2048)); this.z = [true, true, true]; this.out = null;
+    constructor() { super(); this.n = 0; this.b = [0, 1, 2].map(() => new Int16Array(2048)); this.z = [true, true, true]; this.h = [0, 0, 0]; this.out = null;
       this.port.onmessage = (e) => { if (e.data && 'out' in e.data) { if (this.out && this.out !== e.data.out) this.out.close(); this.out = e.data.out; } }; }
     process(inp) {
       for (let k = 0; k < 3; k++) { const c = inp[k], o = this.b[k]; const l = c && c[0], r = c && (c[1] || c[0]);
-        for (let i = 0; i < 128; i++) { const a = l ? Math.max(-1, Math.min(1, l[i])) * 32767 | 0 : 0, b = r ? Math.max(-1, Math.min(1, r[i])) * 32767 | 0 : 0;
+        for (let i = 0; i < 128; i++) { const a = l ? Math.max(-1, Math.min(1, l[i] * 0.5)) * 32767 | 0 : 0, b = r ? Math.max(-1, Math.min(1, r[i] * 0.5)) * 32767 | 0 : 0; // ruang kepala −6 dB (mesin mengembalikan ×2)
           o[(this.n + i) * 2] = a; o[(this.n + i) * 2 + 1] = b; if (a || b) this.z[k] = false; } }
       this.n += 128;
-      if (this.n >= 1024) { const m = { b: this.b.map((x, k) => (this.z[k] ? null : x.buffer)) };
-        if (this.out) { if (!this.z[0] || !this.z[1] || !this.z[2]) this.out.postMessage(m); } else this.port.postMessage(m, this.b.filter((x, k) => !this.z[k]).map((x) => x.buffer));
-        this.b = this.b.map((x, k) => (this.z[k] ? x : new Int16Array(2048))); this.z = [true, true, true]; this.n = 0; }
+      if (this.n >= 1024) {
+        // bus yang barusan bersuara tetap dikirim selama 10 dtk walau diam sesaat (jeda antar kata, gate mic menutup):
+        // dulu blok sunyi tidak dikirim → mixer native kehabisan data → awal kata terpotong / suara putus-putus
+        for (let k = 0; k < 3; k++) this.h[k] = this.z[k] ? Math.max(0, this.h[k] - 1) : 470;
+        const s = this.h.map((x) => x > 0), m = { b: this.b.map((x, k) => (s[k] ? x.buffer : null)) };
+        if (s[0] || s[1] || s[2]) { if (this.out) this.out.postMessage(m); else this.port.postMessage(m, this.b.filter((x, k) => s[k]).map((x) => x.buffer)); }
+        this.b = this.b.map((x, k) => (s[k] || !this.z[k] ? new Int16Array(2048) : x)); this.z = [true, true, true]; this.n = 0; }
       return true; } } registerProcessor('klm-kx', P);`;
   let kx = null;
   async function tapStart() {

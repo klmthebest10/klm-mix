@@ -39,7 +39,7 @@ struct Biquad {
 struct Src {
   std::string id; std::mutex mx;
   std::deque<float> q; double pos = 0; float last[2] = { 0, 0 }; bool prebuf = true;
-  size_t tgtB = 3; unsigned okN = 0; // penyangga jitter adaptif (blok 10 ms): naik saat kehabisan data, turun pelan saat lancar
+  size_t tgtB = 4; unsigned okN = 0; double rpos = 0, lvl = 0; // penyangga jitter (blok 10 ms) + posisi baca pecahan (koreksi jam)
   // parameter (ditulis utas perintah, dibaca utas mixer — keduanya di bawah mx)
   bool local = false;  // mic yang ditangkap mesin (ain): PCM tidak dikirim ke KLM (KLM membuka mic sendiri)
   bool remote = false; // diproses KLM (efek/VST): PCM diteruskan ke KLM, tidak dicampur di sini
@@ -55,7 +55,10 @@ struct Src {
   // PCM s16 (rate, ch) → antrean 48 kHz stereo float. Batas 500 ms (sisa 100 ms bila berlebih).
   void feed(unsigned rate, unsigned ch, const int16_t* p, size_t frames) {
     if (!frames || !ch) return;
-    auto at = [&](size_t i, int c) -> float { return p[i * ch + (ch > 1 ? c : 0)] / 32768.f; };
+    // bus dari tampilan KLM (_klmM/A/B) dikirim dengan ruang kepala −6 dB (tidak terpotong keras di 16-bit) → dikembalikan di sini;
+    // puncak di atas 0 dBFS lalu ditangani limiter Master yang halus, bukan pecah
+    const float sc = (id.compare(0, 4, "_klm") == 0 ? 2.f : 1.f) / 32768.f;
+    auto at = [&](size_t i, int c) -> float { return p[i * ch + (ch > 1 ? c : 0)] * sc; };
     if (rate == (unsigned)RATE) { for (size_t i = 0; i < frames; i++) { q.push_back(at(i, 0)); q.push_back(at(i, 1)); } }
     else {
       const double step = (double)rate / RATE;
@@ -76,20 +79,33 @@ struct Src {
   }
   // satu blok BLK frame → out (stereo interleaved). false = tidak ada data sama sekali (diam)
   bool pull(float* out) {
-    // Penyangga jitter adaptif: mulai 30 ms; setiap kali sumber terlambat (mis. PCM dari tampilan KLM tersendat) naik 20 ms
-    // sampai 160 ms, lalu turun 10 ms setiap 20 dtk lancar. Dulu tetap 30 ms dan kelebihan > 150 ms langsung dibuang →
-    // sumber yang datang tersendat berbunyi putus-putus + loncat.
-    const size_t need = BLK * 2, target = need * tgtB;
-    if (prebuf) { if (q.size() < target) { std::fill(out, out + need, 0.f); return false; } prebuf = false; }
-    const size_t hi = target * 2 + need * 10; // lebih dari target×2 + 100 ms → kembali ke target (jam sumber lebih cepat / lonjakan)
-    if (q.size() > hi) { const size_t ex = q.size() - target; drop += ex / 2; q.erase(q.begin(), q.begin() + (ex & ~(size_t)1)); }
-    const size_t n = std::min(need, q.size());
-    std::copy(q.begin(), q.begin() + n, out); q.erase(q.begin(), q.begin() + n);
-    if (n < need) {
-      // ujung blok dipudarkan (tanpa klik), lalu menunggu penyangga terisi lagi dengan target yang lebih besar
-      for (size_t i = 0; i < n; i += 2) { const float g = 1.f - (float)i / (float)std::max<size_t>(n, 2); out[i] *= g; out[i + 1] *= g; }
-      std::fill(out + n, out + need, 0.f); under++; prebuf = true; okN = 0; if (tgtB < 16) tgtB = std::min<size_t>(16, tgtB + 2);
-    } else if (++okN >= 2000 && tgtB > 3) { okN = 0; tgtB--; } // 2000 blok = 20 dtk lancar
+    // Penyangga jitter 40 ms (naik 20 ms tiap kali kehabisan data, maks 200 ms; turun lagi setelah 60 dtk lancar) +
+    // KOREKSI JAM: jam sumber (tampilan KLM, kartu suara mic, HP) tidak pernah persis sama dengan jam mixer. Dulu selisihnya
+    // membuat antrean pelan-pelan habis (→ celah sunyi + menunggu penyangga penuh lagi) atau menumpuk (→ dibuang mendadak):
+    // suara putus-putus / loncat. Kini kecepatan baca disesuaikan halus (maks ±0,3 %, tak terdengar) supaya antrean tetap di
+    // target — tanpa celah dan tanpa membuang data.
+    const size_t need = BLK * 2, tgtF = (size_t)BLK * tgtB;
+    size_t avail = q.size() / 2;
+    if (prebuf) { if (avail < tgtF) { std::fill(out, out + need, 0.f); return false; } prebuf = false; lvl = (double)avail; rpos = 0; }
+    if (avail > tgtF * 4 + RATE / 4) { const size_t ex = avail - tgtF; drop += ex; q.erase(q.begin(), q.begin() + ex * 2); avail = tgtF; lvl = (double)avail; } // lonjakan besar saja
+    lvl += ((double)avail - lvl) * 0.02; // rata-rata ±0,5 dtk
+    const double ratio = 1.0 + std::max(-0.003, std::min(0.003, (lvl - (double)tgtF) / (RATE * 8.0)));
+    if ((double)avail < rpos + BLK * ratio + 2) { // kehabisan data: pudarkan sisa, tunggu penyangga (sedikit lebih besar)
+      const size_t n = std::min(need, q.size() & ~(size_t)1);
+      std::copy(q.begin(), q.begin() + n, out);
+      for (size_t k = 0; k < n; k += 2) { const float g = 1.f - (float)k / (float)std::max<size_t>(n, 2); out[k] *= g; out[k + 1] *= g; }
+      std::fill(out + n, out + need, 0.f); q.erase(q.begin(), q.begin() + n);
+      under++; prebuf = true; okN = 0; tgtB = std::min<size_t>(20, tgtB + 2);
+      return true;
+    }
+    for (int k = 0; k < BLK; k++) {
+      const size_t i = (size_t)rpos; const float fr = (float)(rpos - (double)i);
+      const float l0 = q[i * 2], r0 = q[i * 2 + 1], l1 = q[i * 2 + 2], r1 = q[i * 2 + 3];
+      out[k * 2] = l0 + (l1 - l0) * fr; out[k * 2 + 1] = r0 + (r1 - r0) * fr;
+      rpos += ratio;
+    }
+    const size_t used = (size_t)rpos; q.erase(q.begin(), q.begin() + used * 2); rpos -= (double)used;
+    if (++okN >= 6000 && tgtB > 4) { okN = 0; tgtB--; } // 6000 blok = 60 dtk lancar
     return true;
   }
   void process(float* b) {
@@ -156,7 +172,7 @@ struct Mixer {
       const bool lim = b == 0 || B.lim; const float ceil = 0.891f; // −1 dBFS
       for (int i = 0; i < BLK; i++) {
         float l = o[i * 2] * g, r = o[i * 2 + 1] * g;
-        if (lim) { const float pk = std::max(std::fabs(l), std::fabs(r)) * B.limG; if (pk > ceil) B.limG *= ceil / pk; else B.limG = std::min(1.f, B.limG * 1.0002f); l *= B.limG; r *= B.limG; }
+        if (lim) { const float pk = std::max(std::fabs(l), std::fabs(r)) * B.limG; if (pk > ceil) B.limG *= ceil / pk; else B.limG += (1.f - B.limG) * 0.0001f; /* pulih ±200 ms (dulu ±70 ms: gain naik-turun cepat terdengar pecah) */ l *= B.limG; r *= B.limG; }
         o[i * 2] = l; o[i * 2 + 1] = r; m0 = std::max(m0, std::fabs(l)); m1 = std::max(m1, std::fabs(r));
       }
       B.pk[0] = std::max(B.pk[0] * 0.8f, m0); B.pk[1] = std::max(B.pk[1] * 0.8f, m1);
