@@ -587,7 +587,7 @@
   // KLM lalu mengirim Program seperti vMix: SRT caller 127.0.0.1:8890, Stream ID publish:vmix, encoder H.264 GPU mesin
   // native, GOP 1 dtk. Gateway meneruskannya TANPA encode ulang ke semua TV (Wi-Fi sama lewat WebRTC, jaringan lain
   // lewat internet). Dulu gateway menarik Program dari KLM lewat WebRTC (encode ulang di KLM, berat & patah-patah).
-  const TV_SRT = { mode: 'caller', host: '127.0.0.1', port: 8890, streamid: 'publish:vmix', latency: 20, passphrase: '', encoder: 'auto', res: 'same', videoBitrate: 8000, cbr: true, autoStart: true };
+  const TV_SRT = { mode: 'caller', host: '127.0.0.1', port: 8890, streamid: 'publish:vmix', latency: 20, passphrase: '', encoder: 'auto', res: 'same', videoBitrate: 8000, cbr: true, autoStart: false }; // tidak menyala sendiri saat KLM dibuka (permintaan pengguna)
   R.tvSrtOn = () => { const c = R.srtCfg(); return c.streamid === TV_SRT.streamid && +c.port === TV_SRT.port && /^(127\.0\.0\.1|localhost)$/.test(String(c.host || '').trim()); };
   let tvBusy = false;
   R.tvStep = '';
@@ -620,7 +620,7 @@
       step('Menunggu gateway menerima Program KLM…');
       const r = await window.klm.invoke('tvgw:wait', 25);
       R.tvStep = '';
-      if (r.ok && r.klm === 'tayang') { KM.toast('📺 Program KLM tampil di Layar TV Masjid (seperti vMix). Mulai sekarang SRT ke gateway menyala sendiri setiap KLM dibuka.', 'ok', 9000); return true; }
+      if (r.ok && r.klm === 'tayang') { KM.toast('📺 Program KLM tampil di Layar TV Masjid (seperti vMix). Saat KLM dibuka lagi, tekan tombol ini untuk menyambung.', 'ok', 9000); return true; }
       KM.toast('📺 Gateway belum menerima Program KLM — lihat status SRT di Pengaturan → SRT / TV, lalu tekan tombol ini lagi.', 'warn', 9000); return false;
     } catch (e) {
       R.tvStep = ''; KM.toast('📺 ' + (e.message || e), 'err', 9000); return false;

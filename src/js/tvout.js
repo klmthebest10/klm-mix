@@ -180,6 +180,8 @@
   function migrate() {
     // v1.22.0-beta.15: gateway menerima SRT seperti vMix → tarikan WebRTC langsung (2 encode terus-menerus di KLM) dimatikan sekali
     if (!KM.settings.tvSrtMig) { KM.settings.tvSrtMig = 1; if (KM.settings.tvOut) { KM.settings.tvOut = false; pushState(); } KM.saveSettings(); }
+    // v1.22.0-beta.19: SRT ke Layar TV tidak lagi menyala sendiri saat KLM dibuka (beta.15–18 menyalakannya otomatis)
+    if (!KM.settings.tvSrtAutoOff) { KM.settings.tvSrtAutoOff = 1; const t = KM.settings.srt; if (t && t.streamid === 'publish:vmix' && /^(127\.0\.0\.1|localhost)$/.test(String(t.host || '').trim())) t.autoStart = false; KM.saveSettings(); }
     const c = KM.settings.srt;
     if (c && c.streamid === 'publish:klm' && c.autoStart) { c.autoStart = false; KM.saveSettings(); }
   }
