@@ -143,6 +143,9 @@ Video (MP4/MOV/MKV/WebM), Gambar/GIF, **Daftar Putar** (video+foto), Kamera/capt
 - **Trigger** per input (saat masuk/keluar Program, saat video selesai, saat masuk Preview) dan **shortcut kustom** untuk semua 206 fungsi
 - **Plugin VST3 & VST2 asli** di rak efek input maupun Master (lihat *Baru di v1.8*), plus **efek audio bawaan**: high-pass filter, reverb, **auto-ducking** (musik turun saat mic bicara), **limiter master**, output Bus A/B ke perangkat audio lain
 
+### Baru di v1.22.0-beta.19 — SRT Layar TV tidak menyala sendiri
+- SRT ke Layar TV Masjid tidak lagi menyala otomatis saat KLM dibuka; tekan **📺 Sambungkan ke Layar TV Masjid** bila ingin tayang di TV. Pengaturan lama (beta.15–18) dimatikan sekali secara otomatis; pilihan "Mulai SRT otomatis" di Pengaturan → SRT / TV tetap bisa dicentang sendiri.
+
 ### Baru di v1.22.0-beta.18 — Suara jernih (perbaikan suara rusak di live)
 - Koreksi jam: jam sumber suara (tampilan KLM, kartu suara mic, HP) tidak pernah persis sama dengan jam mixer native. Dulu selisihnya membuat antrean habis (celah sunyi + menunggu penyangga) atau menumpuk (data dibuang mendadak) → suara putus-putus/loncat, dan beta.17 memperparahnya. Kini kecepatan baca disesuaikan halus (maks ±0,3 %, tak terdengar) — tanpa celah, tanpa membuang data.
 - Jeda antar kata / gate mic menutup tidak lagi memutus pengiriman suara bus KLM ke mesin (dulu awal kata terpotong).
